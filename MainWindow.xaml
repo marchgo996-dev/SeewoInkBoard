@@ -107,7 +107,7 @@
             <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"
                     Background="{DynamicResource DockBgBrush}" BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,6">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="🔦 聚光灯模式：拖动移动 · 滚轮缩放" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="聚光灯：拖动移动，滚轮缩放" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <Button Content="关闭聚光灯" Style="{StaticResource PillButtonStyle}" Background="#38EF4444" Foreground="#FFFCA5A5" Padding="8,4" Click="BtnCloseSpotlight_Click"/>
                 </StackPanel>
             </Border>
@@ -277,8 +277,8 @@
                     </Border.Effect>
                     <StackPanel Width="376">
                         <UniformGrid Columns="2" Margin="0,0,0,8">
-                            <Button Content="✨ 智能自动识别" Style="{StaticResource PillButtonStyle}" Background="#2A3B82F6" Foreground="#FFBAE6FD" Tag="AutoShape" Click="ShapeSelect_Click"/>
-                            <Button Content="ƒ(x) 函数表达式绘图" Style="{StaticResource PillButtonStyle}" Background="#2A22C55E" Foreground="#FFBBF7D0" Click="BtnOpenFunctionPlot_Click"/>
+                            <Button Content="自动识别图形" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Tag="AutoShape" Click="ShapeSelect_Click"/>
+                            <Button Content="函数绘图 f(x)" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click"/>
                         </UniformGrid>
                         <TextBlock Text="指定几何图形（按住 Shift 锁定正圆/正方形/45°）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,6"/>
                         <UniformGrid Columns="4" Rows="3">
@@ -328,18 +328,18 @@
                             <Button Content="纯净白" Style="{StaticResource PillButtonStyle}" Background="#FFF8FAFC" Foreground="#FF111827" Click="BgPreset_Click" Tag="#FFF8FAFC"/>
                             <Button Content="护眼米黄" Style="{StaticResource PillButtonStyle}" Background="#FFFDF6E3" Foreground="#FF1E293B" Click="BgPreset_Click" Tag="#FFFDF6E3"/>
                             <Button Content="淡雅灰" Style="{StaticResource PillButtonStyle}" Background="#FFE2E8F0" Foreground="#FF1E293B" Click="BgPreset_Click" Tag="#FFE2E8F0"/>
-                            <Button Content="🎨 自定义" Style="{StaticResource PillButtonStyle}" Click="BtnCustomBoardColor_Click"/>
+                            <Button Content="自定义" Style="{StaticResource PillButtonStyle}" Click="BtnCustomBoardColor_Click"/>
                         </UniformGrid>
-                        <ToggleButton x:Name="BtnGridToggle" Content="显示教学辅助网格" Style="{StaticResource ToolToggleStyle}" Margin="2,0,2,10" Click="BtnGridToggle_Click"/>
+                        <ToggleButton x:Name="BtnGridToggle" Content="显示辅助网格" Style="{StaticResource ToolToggleStyle}" Margin="2,0,2,10" Click="BtnGridToggle_Click"/>
 
-                        <TextBlock Text="PDF 讲义 / 动态视频 / 实物展台 / 手机无线传屏（批注时实时播放不定格）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="2,0,0,6"/>
+                        <TextBlock Text="媒体与文档背景" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="2,0,0,6"/>
                         <UniformGrid Columns="2" Margin="0,0,0,4">
-                            <Button Content="📄 打开 PDF 讲义" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Click="BtnLoadPdf_Click"/>
-                            <Button Content="📱 手机扫码传屏" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Click="BtnOpenPhoneCast_Click"/>
-                            <Button Content="📹 电脑实物展台" Style="{StaticResource PillButtonStyle}" Click="BtnToggleCamera_Click"/>
-                            <Button Content="🎬 本地视频背景" Style="{StaticResource PillButtonStyle}" Click="BtnLoadVideo_Click"/>
-                            <Button Content="🖼 本地图片背景" Style="{StaticResource PillButtonStyle}" Click="BtnLoadImage_Click"/>
-                            <Button Content="🧹 清除媒体背景" Style="{StaticResource PillButtonStyle}" Click="BtnClearMediaBg_Click"/>
+                            <Button Content="打开 PDF" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Click="BtnLoadPdf_Click"/>
+                            <Button Content="手机扫码投屏" Style="{StaticResource PillButtonStyle}" Click="BtnOpenPhoneCast_Click"/>
+                            <Button Content="电脑展台" Style="{StaticResource PillButtonStyle}" Click="BtnToggleCamera_Click"/>
+                            <Button Content="本地视频" Style="{StaticResource PillButtonStyle}" Click="BtnLoadVideo_Click"/>
+                            <Button Content="本地图片" Style="{StaticResource PillButtonStyle}" Click="BtnLoadImage_Click"/>
+                            <Button Content="清除背景" Style="{StaticResource PillButtonStyle}" Click="BtnClearMediaBg_Click"/>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -362,15 +362,15 @@
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="5" Opacity="0.5"/>
                     </Border.Effect>
                     <StackPanel Width="340">
-                        <TextBlock Text="课堂互动工具" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,8"/>
+                        <TextBlock Text="课堂工具" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,8"/>
                         <UniformGrid Columns="2">
-                            <Button Content="📱 手机扫码传摄像头/屏幕" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Click="BtnOpenPhoneCast_Click"/>
-                            <Button Content="📹 电脑实物展台" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Click="BtnToggleCamera_Click"/>
-                            <Button Content="⏱ 课堂倒计时" Style="{StaticResource PillButtonStyle}" Click="BtnOpenCountdown_Click"/>
-                            <Button Content="🎲 随机点名" Style="{StaticResource PillButtonStyle}" Click="BtnOpenRandomPicker_Click"/>
-                            <Button Content="🔦 课堂聚光灯" Style="{StaticResource PillButtonStyle}" Click="BtnToggleSpotlight_Click"/>
-                            <Button Content="📄 打开 PDF 讲义" Style="{StaticResource PillButtonStyle}" Click="BtnLoadPdf_Click"/>
-                            <Button Content="ƒ(x) 函数表达式绘图" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click"/>
+                            <Button Content="手机扫码投屏" Style="{StaticResource PillButtonStyle}" Click="BtnOpenPhoneCast_Click"/>
+                            <Button Content="电脑展台" Style="{StaticResource PillButtonStyle}" Click="BtnToggleCamera_Click"/>
+                            <Button Content="倒计时" Style="{StaticResource PillButtonStyle}" Click="BtnOpenCountdown_Click"/>
+                            <Button Content="随机点名" Style="{StaticResource PillButtonStyle}" Click="BtnOpenRandomPicker_Click"/>
+                            <Button Content="聚光灯" Style="{StaticResource PillButtonStyle}" Click="BtnToggleSpotlight_Click"/>
+                            <Button Content="打开 PDF" Style="{StaticResource PillButtonStyle}" Click="BtnLoadPdf_Click"/>
+                            <Button Content="函数绘图" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click"/>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -407,11 +407,11 @@
                         <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.28"/>
                     </Border.Effect>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="PdfFileNameText" Text="📄 讲义.pdf" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="4,0,8,0" MaxWidth="150" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="PdfFileNameText" Text="讲义.pdf" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="4,0,8,0" MaxWidth="150" TextTrimming="CharacterEllipsis"/>
                         <Button Content="◀" Style="{StaticResource ToolButtonStyle}" Padding="7,3" Click="BtnPdfPrev_Click" ToolTip="上一页"/>
                         <TextBlock x:Name="PdfPageIndicatorText" Text="1 / 1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"/>
                         <Button Content="▶" Style="{StaticResource ToolButtonStyle}" Padding="7,3" Click="BtnPdfNext_Click" ToolTip="下一页"/>
-                        <ToggleButton x:Name="BtnPdfScrollMode" Content="📜 连续滚动" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Margin="4,0,0,0" Click="BtnPdfScrollMode_Click" ToolTip="切换连续滚动模式 / 单页翻页模式"/>
+                        <ToggleButton x:Name="BtnPdfScrollMode" Content="连续滚动" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Margin="4,0,0,0" Click="BtnPdfScrollMode_Click" ToolTip="切换连续滚动 / 单页翻页"/>
                         <Button Content="－" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnPdfZoomOut_Click" ToolTip="缩小 PDF"/>
                         <Button x:Name="BtnPdfZoomReset" Content="100%" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="11" Click="BtnPdfZoomReset_Click" ToolTip="重置 PDF 缩放"/>
                         <Button Content="＋" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnPdfZoomIn_Click" ToolTip="放大 PDF"/>
@@ -433,21 +433,21 @@
                         <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.28"/>
                     </Border.Effect>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="CameraNameText" Text="📹 实物展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="4,0,8,0" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="CameraNameText" Text="实物展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="4,0,8,0" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
                         <Button x:Name="BtnCameraSwitch" Content="切换镜头" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Click="BtnCameraSwitch_Click"/>
                         <Button x:Name="BtnPhoneQrReopen" Content="二维码" Visibility="Collapsed" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Click="BtnOpenPhoneCast_Click"/>
                         <StackPanel x:Name="PhonePhotoNavPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0">
-                            <Button Content="◀" Style="{StaticResource ToolButtonStyle}" Padding="6,3" Click="BtnPrevPhonePhoto_Click" ToolTip="上一张手机照片"/>
-                            <TextBlock x:Name="PhonePhotoIndexText" Text="图 1/1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"/>
-                            <Button Content="▶" Style="{StaticResource ToolButtonStyle}" Padding="6,3" Click="BtnNextPhonePhoto_Click" ToolTip="下一张手机照片"/>
-                            <ToggleButton x:Name="BtnMultiPhotoToggle" Content="⊞ 同屏" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Margin="4,0,0,0" Click="BtnMultiPhotoToggle_Click" ToolTip="切换多张照片同屏展示 / 单图展示"/>
-                            <Button Content="清空图" Style="{StaticResource PillButtonStyle}" Padding="7,4" FontSize="11" Margin="3,0,0,0" Click="BtnClearPhonePhotos_Click" ToolTip="清空已传照片列表"/>
+                            <Button Content="◀" Style="{StaticResource ToolButtonStyle}" Padding="6,3" Click="BtnPrevPhonePhoto_Click" ToolTip="上一张照片"/>
+                            <TextBlock x:Name="PhonePhotoIndexText" Text="1/1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"/>
+                            <Button Content="▶" Style="{StaticResource ToolButtonStyle}" Padding="6,3" Click="BtnNextPhonePhoto_Click" ToolTip="下一张照片"/>
+                            <ToggleButton x:Name="BtnMultiPhotoToggle" Content="同屏" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Margin="4,0,0,0" Click="BtnMultiPhotoToggle_Click" ToolTip="切换多图同屏 / 单图"/>
+                            <Button Content="清空" Style="{StaticResource PillButtonStyle}" Padding="7,4" FontSize="11" Margin="3,0,0,0" Click="BtnClearPhonePhotos_Click" ToolTip="清空照片列表"/>
                         </StackPanel>
-                        <Button x:Name="BtnCameraFitMode" Content="⛶ 自适应" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Click="BtnCameraFitMode_Click" ToolTip="切换自适应完整显示 / 铺满全屏"/>
-                        <Button Content="↻ 旋转" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Click="BtnCameraRotate_Click"/>
-                        <ToggleButton x:Name="BtnCameraMirror" Content="⇄ 镜像" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnCameraMirror_Click"/>
-                        <ToggleButton x:Name="BtnCameraFreeze" Content="❄ 定格" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnCameraFreeze_Click"/>
-                        <ToggleButton x:Name="BtnScanEnhance" Content="✨ 扫描增强" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnScanEnhance_Click" ToolTip="文档扫描增强：去阴影漂白纸底、加深清晰字迹（拍照/传图/定格均可用）"/>
+                        <Button x:Name="BtnCameraFitMode" Content="自适应" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Click="BtnCameraFitMode_Click" ToolTip="切换自适应 / 铺满"/>
+                        <Button Content="旋转" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Click="BtnCameraRotate_Click"/>
+                        <ToggleButton x:Name="BtnCameraMirror" Content="镜像" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnCameraMirror_Click"/>
+                        <ToggleButton x:Name="BtnCameraFreeze" Content="定格" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnCameraFreeze_Click"/>
+                        <ToggleButton x:Name="BtnScanEnhance" Content="扫描增强" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnScanEnhance_Click" ToolTip="文档扫描增强"/>
                         <Button Content="－" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnCameraZoomOut_Click" ToolTip="缩小画面"/>
                         <Button x:Name="BtnCameraZoomReset" Content="1.0x" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="11" Click="BtnCameraZoomReset_Click" ToolTip="点击重置为自适应 1.0x"/>
                         <Button Content="＋" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnCameraZoomIn_Click" ToolTip="放大画面"/>

@@ -227,26 +227,14 @@
 
                         <!-- Page 0: 主页概览 -->
                         <StackPanel x:Name="PanelHome" Visibility="Visible">
-                            <!-- Hero 状态横幅 -->
-                            <Border CornerRadius="18" Padding="22,18" Margin="0,0,0,14" BorderBrush="#443B82F6" BorderThickness="1">
-                                <Border.Background>
-                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                                        <GradientStop Color="#402563EB" Offset="0"/>
-                                        <GradientStop Color="#260EA5E9" Offset="0.55"/>
-                                        <GradientStop Color="#1A1E293B" Offset="1"/>
-                                    </LinearGradientBrush>
-                                </Border.Background>
+                            <!-- 顶部状态概览卡片（克制原生风格） -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}" Padding="20,16" Margin="0,0,0,14">
                                 <DockPanel>
                                     <StackPanel>
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <Border Background="#3822C55E" CornerRadius="6" Padding="7,2" Margin="0,0,8,0">
-                                                <TextBlock Text="● 就绪" Foreground="#FF4ADE80" FontSize="10.5" FontWeight="SemiBold"/>
-                                            </Border>
-                                            <TextBlock Text="类希沃 Catmull-Rom 实时笔锋引擎" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15.5" FontWeight="Bold"/>
-                                        </StackPanel>
-                                        <TextBlock x:Name="HomeSummaryText" Text="拉普拉斯去抖 2 轮 · 图形自动识别已就绪 · 启动默认进入桌面批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,7,0,0"/>
+                                        <TextBlock Text="笔锋书写引擎" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="HomeSummaryText" Text="拉普拉斯去抖 2 轮 · 图形识别已开启" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,5,0,0"/>
                                     </StackPanel>
-                                    <Button Content="调校笔锋 →" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="14,8" Tag="Pen" Click="QuickJump_Click"/>
+                                    <Button Content="笔锋设置" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="14,7" Tag="Pen" Click="QuickJump_Click"/>
                                 </DockPanel>
                             </Border>
 
@@ -593,7 +581,7 @@
                                         <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF38BDF8" Tag="#FF38BDF8" Click="LaserColor_Click" ToolTip="冰蓝"/>
                                         <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFACC15" Tag="#FFFACC15" Click="LaserColor_Click" ToolTip="亮黄"/>
                                         <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFE879F9" Tag="#FFE879F9" Click="LaserColor_Click" ToolTip="品红"/>
-                                        <Button Content="🎨 2D 自由选色" Style="{StaticResource PillButtonStyle}" Margin="10,0,0,0" Click="BtnCustomLaserColor_Click"/>
+                                        <Button Content="自定义颜色" Style="{StaticResource PillButtonStyle}" Margin="10,0,0,0" Click="BtnCustomLaserColor_Click"/>
                                     </StackPanel>
                                 </StackPanel>
                             </Border>
@@ -665,7 +653,7 @@
                                         <Button Content="纯净白" Style="{StaticResource PillButtonStyle}" Background="#FFF8FAFC" Foreground="#FF111827" Tag="#FFF8FAFC" Click="BoardColor_Click"/>
                                         <Button Content="护眼米黄" Style="{StaticResource PillButtonStyle}" Background="#FFFDF6E3" Foreground="#FF1E293B" Tag="#FFFDF6E3" Click="BoardColor_Click"/>
                                         <Button Content="淡雅灰" Style="{StaticResource PillButtonStyle}" Background="#FFE2E8F0" Foreground="#FF1E293B" Tag="#FFE2E8F0" Click="BoardColor_Click"/>
-                                        <Button Content="🎨 自定义色" Style="{StaticResource PillButtonStyle}" Click="BtnCustomBoardColor_Click"/>
+                                        <Button Content="自定义" Style="{StaticResource PillButtonStyle}" Click="BtnCustomBoardColor_Click"/>
                                     </UniformGrid>
                                 </StackPanel>
                             </Border>
@@ -755,8 +743,8 @@
                                         </StackPanel>
                                     </StackPanel>
                                     <UniformGrid Columns="2" Margin="0,0,0,12">
-                                        <ToggleButton x:Name="MediaFitUniformBtn" Content="⛶ 自适应屏幕（完整不裁剪）" Style="{StaticResource ToolToggleStyle}" Tag="Uniform" Click="MediaFitMode_Click"/>
-                                        <ToggleButton x:Name="MediaFitFillBtn" Content="⊞ 等比铺满全屏" Style="{StaticResource ToolToggleStyle}" Tag="UniformToFill" Click="MediaFitMode_Click"/>
+                                        <ToggleButton x:Name="MediaFitUniformBtn" Content="自适应完整显示" Style="{StaticResource ToolToggleStyle}" Tag="Uniform" Click="MediaFitMode_Click"/>
+                                        <ToggleButton x:Name="MediaFitFillBtn" Content="等比铺满全屏" Style="{StaticResource ToolToggleStyle}" Tag="UniformToFill" Click="MediaFitMode_Click"/>
                                     </UniformGrid>
                                     <DockPanel Margin="0,0,0,12">
                                         <CheckBox x:Name="ChkDarkBackdropMedia" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
@@ -791,9 +779,9 @@
                                         </StackPanel>
                                     </StackPanel>
                                     <UniformGrid Columns="3">
-                                        <ToggleButton x:Name="StartupAnnotationBtn" Content="✏ 桌面批注（默认）" Style="{StaticResource ToolToggleStyle}" Tag="ScreenAnnotation" Click="StartupMode_Click"/>
-                                        <ToggleButton x:Name="StartupWhiteboardBtn" Content="📋 教学白板" Style="{StaticResource ToolToggleStyle}" Tag="Whiteboard" Click="StartupMode_Click"/>
-                                        <ToggleButton x:Name="StartupCursorBtn" Content="↖ 鼠标穿透" Style="{StaticResource ToolToggleStyle}" Tag="ScreenCursor" Click="StartupMode_Click"/>
+                                        <ToggleButton x:Name="StartupAnnotationBtn" Content="桌面批注" Style="{StaticResource ToolToggleStyle}" Tag="ScreenAnnotation" Click="StartupMode_Click"/>
+                                        <ToggleButton x:Name="StartupWhiteboardBtn" Content="教学白板" Style="{StaticResource ToolToggleStyle}" Tag="Whiteboard" Click="StartupMode_Click"/>
+                                        <ToggleButton x:Name="StartupCursorBtn" Content="鼠标穿透" Style="{StaticResource ToolToggleStyle}" Tag="ScreenCursor" Click="StartupMode_Click"/>
                                     </UniformGrid>
                                 </StackPanel>
                             </Border>
@@ -909,8 +897,8 @@
                         <StackPanel x:Name="PanelAbout" Visibility="Collapsed">
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <StackPanel>
-                                    <TextBlock Text="SeewoInkBoard · 类希沃笔锋教学白板与无线展台" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15.5" FontWeight="Bold"/>
-                                    <TextBlock Text="基于 .NET 10 + WPF 构建，融合类希沃 Catmull-Rom 实时轮廓笔锋算法、智能图形识别与激光笔、手机扫码无线展台，以及现代 Fluent 设置体系。"
+                                    <TextBlock Text="SeewoInkBoard" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15.5" FontWeight="Bold"/>
+                                    <TextBlock Text="桌面屏幕批注与教学白板，支持笔锋书写、图形识别、PDF 讲义、实物展台与手机无线传屏。"
                                                Foreground="{DynamicResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border>
