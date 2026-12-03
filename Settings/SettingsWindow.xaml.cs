@@ -1,0 +1,608 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using SeewoInkBoard.Dialogs;
+using SeewoInkBoard.Ink;
+
+namespace SeewoInkBoard.Settings;
+
+public partial class SettingsWindow : Window
+{
+    private readonly AppSettings _settings;
+    private bool _isReady;
+
+    public event EventHandler? SettingsUpdated;
+
+    public SettingsWindow(AppSettings settings)
+    {
+        _settings = settings;
+        InitializeComponent();
+        LoadFromSettings();
+        _isReady = true;
+        RefreshPreview();
+    }
+
+    private void LoadFromSettings()
+    {
+        // Pen & Debounce
+        var b = _settings.Brush;
+        DebouncePassesSlider.Value = b.DebouncePasses;
+        MinDistSlider.Value = b.MinSampleDistance;
+        OutlineSmoothSlider.Value = b.OutlineSmoothPasses;
+        ChkVelocityPressure.IsChecked = b.EnableVelocityPressure;
+        ChkInkGlow.IsChecked = _settings.EnableInkGlow;
+        DefaultPenThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 2.0, 26.0);
+        HighlighterOpacitySlider.Value = Math.Clamp(_settings.HighlighterOpacity, 0.18, 0.85);
+        EndTaperStrengthSlider.Value = b.EndTaperStrength;
+        EndTaperLenSlider.Value = b.EndTaperLengthRatio;
+        VelocitySensSlider.Value = b.VelocitySensitivity;
+        CurveGammaSlider.Value = b.CurveGamma;
+        MinWidthRatioSlider.Value = b.MinWidthRatio;
+        MaxWidthRatioSlider.Value = b.MaxWidthRatio;
+
+        // Eraser
+        BtnEraserVectorSplit.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
+        BtnEraserWholeStroke.IsChecked = _settings.EraserMode == EraserMode.WholeStroke;
+        EraserRadiusSlider.Value = _settings.EraserRadius;
+
+        // Shape Recognition
+        var sr = _settings.ShapeRecognition;
+        ChkShapeRecog.IsChecked = sr.Enabled;
+        ChkShapeSnapAxis.IsChecked = sr.SnapAxis;
+        HoldDelaySlider.Value = sr.HoldDelayMs;
+        ShapeSensSlider.Value = sr.Sensitivity;
+
+        // Laser
+        var l = _settings.Laser;
+        BtnLaserTrail.IsChecked = l.Mode == LaserMode.Trail;
+        BtnLaserDot.IsChecked = l.Mode == LaserMode.Dot;
+        LaserFadeSlider.Value = l.FadeDurationMs;
+        LaserSizeSlider.Value = Math.Clamp(l.Size, 2.5, 18.0);
+        LaserHaloIntensitySlider.Value = l.HaloIntensity;
+        LaserHaloSpreadSlider.Value = l.HaloSpread;
+
+        // Whiteboard
+        try
+        {
+            BoardColorPreviewBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(_settings.LastBoardColorHex));
+        }
+        catch { }
+        SyncGridStyleButtons();
+        GridSpacingSlider.Value = Math.Clamp(_settings.WhiteboardGridSpacing, 24.0, 96.0);
+        GridOpacitySlider.Value = Math.Clamp(_settings.WhiteboardGridOpacity, 0.08, 0.65);
+        SyncPanModeButtons();
+        ScrollStepSlider.Value = Math.Clamp(_settings.WhiteboardScrollStep, 0.25, 1.60);
+        SyncMediaFitButtons();
+        ChkDarkBackdropMedia.IsChecked = _settings.DarkBackdropForMedia;
+
+        // Interaction & Appearance
+        SyncStartupModeButtons();
+        SyncThemeButtons();
+        DockScaleSlider.Value = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        DockOpacitySlider.Value = Math.Clamp(_settings.DockOpacity, 0.65, 1.0);
+        ChkShowStatusBadge.IsChecked = _settings.ShowStatusBadge;
+        SyncSnapButtons();
+        ChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
+        PalmThresholdSlider.Value = _settings.PalmThresholdPx;
+        ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
+        ChkPptSync.IsChecked = _settings.EnablePptSync;
+
+        // Home Quick Toggles
+        SyncHomeQuickToggles();
+        UpdateAllLabels();
+    }
+
+    private void SyncHomeQuickToggles()
+    {
+        HomeChkGlow.IsChecked = _settings.EnableInkGlow;
+        HomeChkShapeRecog.IsChecked = _settings.ShapeRecognition.Enabled;
+        HomeChkPalm.IsChecked = _settings.EnablePalmEraser;
+        HomeChkMultiUser.IsChecked = _settings.EnableMultiUserInk;
+        HomeChkPpt.IsChecked = _settings.EnablePptSync;
+    }
+
+    private void UpdateAllLabels()
+    {
+        var b = _settings.Brush;
+        DebouncePassesText.Text = $"{b.DebouncePasses} 轮";
+        MinDistText.Text = $"{b.MinSampleDistance:0.0} px";
+        OutlineSmoothText.Text = $"{b.OutlineSmoothPasses} 轮";
+        DefaultPenThicknessText.Text = $"{_settings.LastPenThickness:0.0} px";
+        HighlighterOpacityText.Text = $"{Math.Round(_settings.HighlighterOpacity * 100)}%";
+        EndTaperStrengthText.Text = $"{Math.Round(b.EndTaperStrength * 100)}%";
+        EndTaperLenText.Text = $"{Math.Round(b.EndTaperLengthRatio * 100)}%";
+        VelocitySensText.Text = $"{b.VelocitySensitivity:0.00}";
+        CurveGammaText.Text = $"{b.CurveGamma:0.00}";
+        MinWidthRatioText.Text = $"{Math.Round(b.MinWidthRatio * 100)}%";
+        MaxWidthRatioText.Text = $"{Math.Round(b.MaxWidthRatio * 100)}%";
+
+        EraserRadiusText.Text = $"{Math.Round(_settings.EraserRadius)} px";
+        HoldDelayText.Text = $"{_settings.ShapeRecognition.HoldDelayMs} ms";
+        ShapeSensText.Text = $"{_settings.ShapeRecognition.Sensitivity:0.00}";
+        LaserFadeText.Text = $"{_settings.Laser.FadeDurationMs / 1000.0:0.0} s";
+        LaserSizeText.Text = $"{_settings.Laser.Size:0.0} px";
+        LaserHaloIntensityText.Text = $"{Math.Round(_settings.Laser.HaloIntensity * 100)}%";
+        LaserHaloSpreadText.Text = $"{_settings.Laser.HaloSpread:0.0}x";
+
+        GridSpacingText.Text = $"{Math.Round(_settings.WhiteboardGridSpacing)} px";
+        GridOpacityText.Text = $"{Math.Round(_settings.WhiteboardGridOpacity * 100)}%";
+        ScrollStepText.Text = $"{_settings.WhiteboardScrollStep:0.00}x";
+
+        DockScaleText.Text = $"{Math.Round(_settings.DockScaleFactor * 100)}%";
+        DockOpacityText.Text = $"{Math.Round(_settings.DockOpacity * 100)}%";
+        PalmThresholdText.Text = $"{Math.Round(_settings.PalmThresholdPx)} px";
+
+        string startLabel = _settings.StartupMode switch
+        {
+            StartupMode.Whiteboard => "启动默认进入教学白板",
+            StartupMode.ScreenCursor => "启动默认鼠标穿透",
+            _ => "启动默认进入桌面批注"
+        };
+        HomeSummaryText.Text =
+            $"拉普拉斯去抖 {b.DebouncePasses} 轮 · " +
+            $"{(_settings.ShapeRecognition.Enabled ? "图形识别已就绪" : "图形识别已关闭")} · " +
+            $"{startLabel}";
+    }
+
+    private void RefreshPreview()
+    {
+        PreviewPath.Data = SeewoStrokeAlgorithm.BuildCurvePreviewGeometry(_settings.Brush, 620, 78, Math.Clamp(_settings.LastPenThickness * 1.15, 5.0, 14.0));
+    }
+
+    private void NotifyChanged()
+    {
+        UpdateAllLabels();
+        SettingsUpdated?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ButtonState == MouseButtonState.Pressed)
+            DragMove();
+    }
+
+    private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void NavigateTo(string tag)
+    {
+        NavHome.IsChecked = tag == "Home";
+        NavPen.IsChecked = tag == "Pen";
+        NavShape.IsChecked = tag == "Shape";
+        NavLaser.IsChecked = tag == "Laser";
+        NavWhiteboard.IsChecked = tag == "Whiteboard";
+        NavInteraction.IsChecked = tag == "Interaction";
+        NavAbout.IsChecked = tag == "About";
+
+        PanelHome.Visibility = tag == "Home" ? Visibility.Visible : Visibility.Collapsed;
+        PanelPen.Visibility = tag == "Pen" ? Visibility.Visible : Visibility.Collapsed;
+        PanelShape.Visibility = tag == "Shape" ? Visibility.Visible : Visibility.Collapsed;
+        PanelLaser.Visibility = tag == "Laser" ? Visibility.Visible : Visibility.Collapsed;
+        PanelWhiteboard.Visibility = tag == "Whiteboard" ? Visibility.Visible : Visibility.Collapsed;
+        PanelInteraction.Visibility = tag == "Interaction" ? Visibility.Visible : Visibility.Collapsed;
+        PanelAbout.Visibility = tag == "About" ? Visibility.Visible : Visibility.Collapsed;
+
+        (PageHeaderTitle.Text, PageHeaderSubtitle.Text) = tag switch
+        {
+            "Pen" => ("画笔与去抖", "精细调节类希沃笔锋曲线、拉普拉斯去抖、荧光笔与橡皮擦"),
+            "Shape" => ("智能图形识别", "画完停顿自动规整几何图形，支持普通画笔与激光笔"),
+            "Laser" => ("激光笔", "调节外光晕强度与范围、光束粗细及拖尾淡出时长"),
+            "Whiteboard" => ("教学白板", "白板底色、五种纸张底纹、双指漫游及照片/传屏自适应"),
+            "Interaction" => ("外观与交互", "启动默认模式、4 套主题样式、底栏缩放、手掌擦除与 PPT 联动"),
+            "About" => ("快捷键与关于", "课堂快捷操作指南与配置管理"),
+            _ => ("主页概览", "所有更改即时生效并自动保存")
+        };
+
+        var fade = new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(180));
+        var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(200))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        PageHost.BeginAnimation(OpacityProperty, fade);
+        PageSlideTransform.BeginAnimation(TranslateTransform.YProperty, slide);
+    }
+
+    private void NavTab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag)
+            NavigateTo(tag);
+    }
+
+    private void QuickJump_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag)
+            NavigateTo(tag);
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_isReady) return;
+        string q = SearchBox.Text.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(q)) return;
+
+        if (q.Contains("白板") || q.Contains("网格") || q.Contains("底色") || q.Contains("点阵") || q.Contains("自适应") || q.Contains("传屏") || q.Contains("展台") || q.Contains("滚动") || q.Contains("双指"))
+            NavigateTo("Whiteboard");
+        else if (q.Contains("去抖") || q.Contains("笔") || q.Contains("荧光") || q.Contains("橡皮") || q.Contains("压感") || q.Contains("粗细"))
+            NavigateTo("Pen");
+        else if (q.Contains("图") || q.Contains("抛物线") || q.Contains("折线") || q.Contains("识别") || q.Contains("多边形") || q.Contains("菱形") || q.Contains("矩形"))
+            NavigateTo("Shape");
+        else if (q.Contains("激光") || q.Contains("拖尾") || q.Contains("光晕"))
+            NavigateTo("Laser");
+        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("缩放") || q.Contains("透明") || q.Contains("吸附") || q.Contains("手掌") || q.Contains("ppt") || q.Contains("wps") || q.Contains("多人"))
+            NavigateTo("Interaction");
+        else if (q.Contains("快捷") || q.Contains("关于") || q.Contains("重置"))
+            NavigateTo("About");
+    }
+
+    private void HomeQuickToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _isReady = false;
+        _settings.EnableInkGlow = HomeChkGlow.IsChecked == true;
+        _settings.ShapeRecognition.Enabled = HomeChkShapeRecog.IsChecked == true;
+        _settings.EnablePalmEraser = HomeChkPalm.IsChecked == true;
+        _settings.EnableMultiUserInk = HomeChkMultiUser.IsChecked == true;
+        _settings.EnablePptSync = HomeChkPpt.IsChecked == true;
+
+        ChkInkGlow.IsChecked = _settings.EnableInkGlow;
+        ChkShapeRecog.IsChecked = _settings.ShapeRecognition.Enabled;
+        ChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
+        ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
+        ChkPptSync.IsChecked = _settings.EnablePptSync;
+        _isReady = true;
+        NotifyChanged();
+    }
+
+    private void Preset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string preset)
+            return;
+
+        _settings.Brush = preset switch
+        {
+            "Balanced" => BrushCurveConfig.BalancedBoard(),
+            "Sharp" => BrushCurveConfig.SharpCalligraphy(),
+            "FastFlick" => BrushCurveConfig.FastFlick(),
+            "AntiShake" => BrushCurveConfig.AntiShakeSmooth(),
+            _ => BrushCurveConfig.SeewoClassic()
+        };
+
+        _isReady = false;
+        LoadFromSettings();
+        _isReady = true;
+        RefreshPreview();
+        NotifyChanged();
+    }
+
+    private void BrushSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+
+        var b = _settings.Brush;
+        b.DebouncePasses = (int)Math.Round(DebouncePassesSlider.Value);
+        b.MinSampleDistance = MinDistSlider.Value;
+        b.OutlineSmoothPasses = (int)Math.Round(OutlineSmoothSlider.Value);
+        _settings.LastPenThickness = DefaultPenThicknessSlider.Value;
+        _settings.HighlighterOpacity = HighlighterOpacitySlider.Value;
+        b.EndTaperStrength = EndTaperStrengthSlider.Value;
+        b.EndTaperLengthRatio = EndTaperLenSlider.Value;
+        b.VelocitySensitivity = VelocitySensSlider.Value;
+        b.CurveGamma = CurveGammaSlider.Value;
+        b.MinWidthRatio = MinWidthRatioSlider.Value;
+        b.MaxWidthRatio = MaxWidthRatioSlider.Value;
+
+        RefreshPreview();
+        NotifyChanged();
+    }
+
+    private void BrushCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _isReady = false;
+        _settings.Brush.EnableVelocityPressure = ChkVelocityPressure.IsChecked == true;
+        _settings.EnableInkGlow = ChkInkGlow.IsChecked == true;
+        HomeChkGlow.IsChecked = _settings.EnableInkGlow;
+        _isReady = true;
+        RefreshPreview();
+        NotifyChanged();
+    }
+
+    private void EraserMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<EraserMode>(tag, out var mode))
+        {
+            _settings.EraserMode = mode;
+            BtnEraserVectorSplit.IsChecked = mode == EraserMode.VectorSplit;
+            BtnEraserWholeStroke.IsChecked = mode == EraserMode.WholeStroke;
+            NotifyChanged();
+        }
+    }
+
+    private void EraserRadius_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        _settings.EraserRadius = EraserRadiusSlider.Value;
+        NotifyChanged();
+    }
+
+    private void ShapeConfig_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _isReady = false;
+        _settings.ShapeRecognition.Enabled = ChkShapeRecog.IsChecked == true;
+        _settings.ShapeRecognition.SnapAxis = ChkShapeSnapAxis.IsChecked == true;
+        HomeChkShapeRecog.IsChecked = _settings.ShapeRecognition.Enabled;
+        _isReady = true;
+        NotifyChanged();
+    }
+
+    private void ShapeSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        _settings.ShapeRecognition.HoldDelayMs = (int)Math.Round(HoldDelaySlider.Value);
+        _settings.ShapeRecognition.Sensitivity = ShapeSensSlider.Value;
+        NotifyChanged();
+    }
+
+    private void LaserMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<LaserMode>(tag, out var mode))
+        {
+            _settings.Laser.Mode = mode;
+            BtnLaserTrail.IsChecked = mode == LaserMode.Trail;
+            BtnLaserDot.IsChecked = mode == LaserMode.Dot;
+            NotifyChanged();
+        }
+    }
+
+    private void LaserColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            _settings.Laser.Color = (Color)ColorConverter.ConvertFromString(hex);
+            NotifyChanged();
+        }
+    }
+
+    private void BtnCustomLaserColor_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new ColorPickerWindow(_settings.Laser.Color) { Owner = this };
+        if (picker.ShowDialog() == true)
+        {
+            _settings.Laser.Color = picker.SelectedColor;
+            NotifyChanged();
+        }
+    }
+
+    private void LaserSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        _settings.Laser.FadeDurationMs = LaserFadeSlider.Value;
+        _settings.Laser.Size = LaserSizeSlider.Value;
+        _settings.Laser.HaloIntensity = LaserHaloIntensitySlider.Value;
+        _settings.Laser.HaloSpread = LaserHaloSpreadSlider.Value;
+        NotifyChanged();
+    }
+
+    // Whiteboard tab handlers
+    private void BoardColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            _settings.LastBoardColorHex = hex;
+            try
+            {
+                BoardColorPreviewBadge.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+            }
+            catch { }
+            NotifyChanged();
+        }
+    }
+
+    private void BtnCustomBoardColor_Click(object sender, RoutedEventArgs e)
+    {
+        Color current = Color.FromRgb(29, 60, 52);
+        try { current = (Color)ColorConverter.ConvertFromString(_settings.LastBoardColorHex); } catch { }
+        var picker = new ColorPickerWindow(current) { Owner = this };
+        if (picker.ShowDialog() == true)
+        {
+            var c = picker.SelectedColor;
+            _settings.LastBoardColorHex = $"#FF{c.R:X2}{c.G:X2}{c.B:X2}";
+            BoardColorPreviewBadge.Background = new SolidColorBrush(c);
+            NotifyChanged();
+        }
+    }
+
+    private void SyncGridStyleButtons()
+    {
+        GridStyleNoneBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.None;
+        GridStyleGridBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.Grid;
+        GridStyleDotBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.Dot;
+        GridStyleRuledBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.Ruled;
+        GridStyleCrossBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.Cross;
+    }
+
+    private void GridStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<WhiteboardGridStyle>(tag, out var style))
+        {
+            _settings.WhiteboardGridStyle = style;
+            SyncGridStyleButtons();
+            NotifyChanged();
+        }
+    }
+
+    private void WhiteboardSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        _settings.WhiteboardGridSpacing = GridSpacingSlider.Value;
+        _settings.WhiteboardGridOpacity = GridOpacitySlider.Value;
+        _settings.WhiteboardScrollStep = ScrollStepSlider.Value;
+        NotifyChanged();
+    }
+
+    private void SyncMediaFitButtons()
+    {
+        MediaFitUniformBtn.IsChecked = _settings.MediaFitMode == MediaFitMode.Uniform;
+        MediaFitFillBtn.IsChecked = _settings.MediaFitMode == MediaFitMode.UniformToFill;
+    }
+
+    private void MediaFitMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<MediaFitMode>(tag, out var mode))
+        {
+            _settings.MediaFitMode = mode;
+            SyncMediaFitButtons();
+            NotifyChanged();
+        }
+    }
+
+    private void WhiteboardCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _settings.DarkBackdropForMedia = ChkDarkBackdropMedia.IsChecked == true;
+        NotifyChanged();
+    }
+
+    // Interaction & Appearance handlers
+    private void SyncStartupModeButtons()
+    {
+        StartupAnnotationBtn.IsChecked = _settings.StartupMode == StartupMode.ScreenAnnotation;
+        StartupWhiteboardBtn.IsChecked = _settings.StartupMode == StartupMode.Whiteboard;
+        StartupCursorBtn.IsChecked = _settings.StartupMode == StartupMode.ScreenCursor;
+    }
+
+    private void StartupMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<StartupMode>(tag, out var mode))
+        {
+            _settings.StartupMode = mode;
+            SyncStartupModeButtons();
+            NotifyChanged();
+        }
+    }
+
+    private void SyncThemeButtons()
+    {
+        ThemeArtistryBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ArtistryLight;
+        ThemeObsidianBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ObsidianGlass;
+        ThemeMacBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.MacFrosted;
+        ThemeEmeraldBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ChalkboardEmerald;
+    }
+
+    private void ToolbarTheme_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<ToolbarTheme>(tag, out var theme))
+        {
+            _settings.ToolbarTheme = theme;
+            SyncThemeButtons();
+            NotifyChanged();
+        }
+    }
+
+    private void DockAppearanceSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        _settings.DockScaleFactor = DockScaleSlider.Value;
+        _settings.DockOpacity = DockOpacitySlider.Value;
+        NotifyChanged();
+    }
+
+    private void SyncSnapButtons()
+    {
+        SnapBottomCenterBtn.IsChecked = _settings.DockSnapMode == DockSnapMode.BottomCenter;
+        SnapBottomLeftBtn.IsChecked = _settings.DockSnapMode == DockSnapMode.BottomLeft;
+        SnapBottomRightBtn.IsChecked = _settings.DockSnapMode == DockSnapMode.BottomRight;
+        SnapManualBtn.IsChecked = _settings.DockSnapMode == DockSnapMode.Manual;
+    }
+
+    private void SnapMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<DockSnapMode>(tag, out var mode))
+        {
+            _settings.DockSnapMode = mode;
+            SyncSnapButtons();
+            NotifyChanged();
+        }
+    }
+
+    private void SyncPanModeButtons()
+    {
+        PanTwoFingerBtn.IsChecked = _settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan;
+        PanScrollDownBtn.IsChecked = _settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly;
+        PanDisabledBtn.IsChecked = _settings.WhiteboardPanMode == WhiteboardPanMode.Disabled;
+    }
+
+    private void PanMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<WhiteboardPanMode>(tag, out var mode))
+        {
+            _settings.WhiteboardPanMode = mode;
+            SyncPanModeButtons();
+            NotifyChanged();
+        }
+    }
+
+    private void Interaction_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _isReady = false;
+        _settings.EnablePalmEraser = ChkPalmEraser.IsChecked == true;
+        _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
+        _settings.EnablePptSync = ChkPptSync.IsChecked == true;
+        _settings.ShowStatusBadge = ChkShowStatusBadge.IsChecked == true;
+        HomeChkPalm.IsChecked = _settings.EnablePalmEraser;
+        HomeChkMultiUser.IsChecked = _settings.EnableMultiUserInk;
+        HomeChkPpt.IsChecked = _settings.EnablePptSync;
+        _isReady = true;
+        NotifyChanged();
+    }
+
+    private void PalmThreshold_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        _settings.PalmThresholdPx = PalmThresholdSlider.Value;
+        NotifyChanged();
+    }
+
+    private void BtnResetAllSettings_Click(object sender, RoutedEventArgs e)
+    {
+        var defaults = new AppSettings();
+        _settings.Brush = defaults.Brush;
+        _settings.ShapeRecognition = defaults.ShapeRecognition;
+        _settings.Laser = defaults.Laser;
+        _settings.EraserMode = defaults.EraserMode;
+        _settings.EraserRadius = defaults.EraserRadius;
+        _settings.EnableInkGlow = defaults.EnableInkGlow;
+        _settings.EnablePalmEraser = defaults.EnablePalmEraser;
+        _settings.PalmThresholdPx = defaults.PalmThresholdPx;
+        _settings.EnablePptSync = defaults.EnablePptSync;
+        _settings.EnableMultiUserInk = defaults.EnableMultiUserInk;
+        _settings.WhiteboardPanMode = defaults.WhiteboardPanMode;
+        _settings.WhiteboardScrollStep = defaults.WhiteboardScrollStep;
+        _settings.WhiteboardGridStyle = defaults.WhiteboardGridStyle;
+        _settings.WhiteboardGridSpacing = defaults.WhiteboardGridSpacing;
+        _settings.WhiteboardGridOpacity = defaults.WhiteboardGridOpacity;
+        _settings.MediaFitMode = defaults.MediaFitMode;
+        _settings.DarkBackdropForMedia = defaults.DarkBackdropForMedia;
+        _settings.StartupMode = defaults.StartupMode;
+        _settings.HighlighterOpacity = defaults.HighlighterOpacity;
+        _settings.DockScaleFactor = defaults.DockScaleFactor;
+        _settings.DockOpacity = defaults.DockOpacity;
+        _settings.ShowStatusBadge = defaults.ShowStatusBadge;
+        _settings.DockSnapMode = defaults.DockSnapMode;
+        _settings.ToolbarTheme = defaults.ToolbarTheme;
+        _settings.LastPenColorHex = defaults.LastPenColorHex;
+        _settings.LastPenThickness = defaults.LastPenThickness;
+        _settings.LastPenStyle = defaults.LastPenStyle;
+        _settings.LastBoardColorHex = defaults.LastBoardColorHex;
+
+        _isReady = false;
+        LoadFromSettings();
+        _isReady = true;
+        RefreshPreview();
+        NotifyChanged();
+    }
+}

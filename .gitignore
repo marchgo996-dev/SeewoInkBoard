@@ -1,0 +1,10 @@
+# Build outputs
+bin/
+obj/
+dist/
+*.user
+*.suo
+*.cache
+.vs/
+.vscode/
+*.log

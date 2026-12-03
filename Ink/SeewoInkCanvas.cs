@@ -1,0 +1,1403 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace SeewoInkBoard.Ink;
+
+/// <summary>
+/// 高性能多图层 WPF 墨迹画布：
+/// - 完整集成 seewo-ink-test.html 算法（可调去抖、Catmull-Rom、闭合贝塞尔轮廓、矢量切分擦除）
+/// - GoodNotes 风格画完停顿自动图形识别（Draw & Hold）
+/// - GoodNotes 风格激光笔（拖尾淡出 / 点状激光）
+/// - 手掌擦除 / 压感笔尾擦除 / 鼠标右键快擦
+/// </summary>
+public sealed class SeewoInkCanvas : FrameworkElement
+{
+    private readonly VisualCollection _visuals;
+    private readonly DrawingVisual _committedLayer = new();
+    private readonly DrawingVisual _activeLayer = new();
+    private readonly DrawingVisual _laserGlowLayer = new();
+    private readonly DrawingVisual _laserLayer = new();
+    private readonly DrawingVisual _overlayLayer = new();
+    private readonly System.Windows.Media.Effects.BlurEffect _laserBlurEffect = new()
+    {
+        Radius = 14,
+        RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
+    };
+    private readonly TranslateTransform _panTransform = new();
+
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private readonly DispatcherTimer _laserTimer;
+    private readonly DispatcherTimer _holdShapeTimer;
+
+    // 多人同时书写 & 白板双指拖动/滚动状态
+    private readonly Dictionary<int, Point> _activeTouchPoints = new();
+    private readonly Dictionary<int, InkStrokeData> _multiTouchStrokes = new();
+    private bool _isTwoFingerPanning;
+    private Point _lastTwoFingerMid;
+
+    public bool IsWhiteboardMode { get; set; }
+    public event EventHandler<Vector>? PanOffsetChanged;
+
+    private sealed class LaserTrail
+    {
+        public required InkStrokeData Stroke { get; init; }
+        public double CreatedAtMs { get; set; }
+        public double FadeDurationMs { get; init; }
+    }
+
+    private readonly List<LaserTrail> _laserTrails = new();
+    private InkStrokeData? _activeStroke;
+    private bool _isDrawing;
+    private bool _isLaserDotActive;
+    private Point _laserDotPos;
+    private bool _isErasing;
+    private bool _isPalmErasing;
+    private bool _isRightButtonErasing;
+    private bool _eraserDidRemoveAny;
+    private Point _lastEraserPos;
+    private Point _lastMovePosForHold;
+    private double _activeEraserRadius = 22.0;
+    private int? _palmTouchId;
+
+    // ICC-CE 套索选择状态
+    private readonly List<Point> _lassoLoop = new();
+    private readonly List<InkStrokeData> _selectedStrokes = new();
+    private Rect _selectionBounds = Rect.Empty;
+    private bool _isLassoSelecting;
+    private bool _isDraggingSelection;
+    private bool _selectionMovedOnce;
+    private Point _lastSelectionDragPos;
+
+    public bool HasSelection => _selectedStrokes.Count > 0;
+    public event EventHandler<bool>? SelectionChanged;
+
+    public WhiteboardPage CurrentPage { get; private set; } = new();
+    public AppSettings Settings { get; set; } = new();
+
+    public ToolMode ToolMode { get; set; } = ToolMode.Pen;
+    public PenStyle PenStyle { get; set; } = PenStyle.SeewoCalligraphy;
+    public Color PenColor { get; set; } = Color.FromRgb(239, 68, 68);
+    public double PenThickness { get; set; } = 6.5;
+
+    public event EventHandler? StateChanged;
+    public event EventHandler<bool>? PalmEraserStateChanged;
+    public event EventHandler<string>? StatusToastRequested;
+
+    public SeewoInkCanvas()
+    {
+        _visuals = new VisualCollection(this)
+        {
+            _committedLayer,
+            _activeLayer,
+            _laserGlowLayer,
+            _laserLayer,
+            _overlayLayer
+        };
+
+        _committedLayer.Transform = _panTransform;
+        _activeLayer.Transform = _panTransform;
+        _laserGlowLayer.Transform = _panTransform;
+        _laserGlowLayer.Effect = _laserBlurEffect;
+        _laserLayer.Transform = _panTransform;
+        _overlayLayer.Transform = _panTransform;
+
+        Focusable = false;
+        IsManipulationEnabled = false;
+
+        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(22) };
+        _laserTimer.Tick += OnLaserTick;
+
+        _holdShapeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+        _holdShapeTimer.Tick += OnHoldShapeTimerTick;
+    }
+
+    protected override int VisualChildrenCount => _visuals.Count;
+    protected override Visual GetVisualChild(int index) => _visuals[index];
+
+    protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters)
+    {
+        if (ToolMode == ToolMode.Cursor)
+            return null!;
+        return new PointHitTestResult(this, hitTestParameters.HitPoint);
+    }
+
+    public void SetPage(WhiteboardPage page)
+    {
+        _holdShapeTimer.Stop();
+        _activeStroke = null;
+        _multiTouchStrokes.Clear();
+        _activeTouchPoints.Clear();
+        _isTwoFingerPanning = false;
+        _isDrawing = false;
+        _isLaserDotActive = false;
+        _isErasing = false;
+        _isPalmErasing = false;
+        _isRightButtonErasing = false;
+        _palmTouchId = null;
+        CurrentPage = page;
+        ApplyPanTransform();
+        RenderCommittedLayer();
+        ClearVisual(_activeLayer);
+        ClearVisual(_overlayLayer);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ResetPanOffset()
+    {
+        CurrentPage.PanOffset = new Vector(0, 0);
+        ApplyPanTransform();
+    }
+
+    private void ApplyPanTransform()
+    {
+        _panTransform.X = CurrentPage.PanOffset.X;
+        _panTransform.Y = CurrentPage.PanOffset.Y;
+        PanOffsetChanged?.Invoke(this, CurrentPage.PanOffset);
+    }
+
+    private Point ToLogical(Point screenPos) =>
+        new(screenPos.X - CurrentPage.PanOffset.X, screenPos.Y - CurrentPage.PanOffset.Y);
+
+    public void Undo()
+    {
+        if (CurrentPage.Undo())
+        {
+            RenderCommittedLayer();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void Redo()
+    {
+        if (CurrentPage.Redo())
+        {
+            RenderCommittedLayer();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void ClearCurrentPage()
+    {
+        ClearSelection();
+        CurrentPage.ClearWithUndo();
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ClearSelection()
+    {
+        if (_selectedStrokes.Count == 0 && _lassoLoop.Count == 0)
+            return;
+
+        _selectedStrokes.Clear();
+        _lassoLoop.Clear();
+        _selectionBounds = Rect.Empty;
+        _isLassoSelecting = false;
+        _isDraggingSelection = false;
+        ClearVisual(_overlayLayer);
+        SelectionChanged?.Invoke(this, false);
+    }
+
+    public void DeleteSelectedStrokes()
+    {
+        if (_selectedStrokes.Count == 0)
+            return;
+
+        CurrentPage.SaveUndoSnapshot();
+        foreach (var s in _selectedStrokes)
+            CurrentPage.Strokes.Remove(s);
+
+        ClearSelection();
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void DuplicateSelectedStrokes()
+    {
+        if (_selectedStrokes.Count == 0)
+            return;
+
+        CurrentPage.SaveUndoSnapshot();
+        var copies = new List<InkStrokeData>();
+        foreach (var s in _selectedStrokes)
+        {
+            var copy = SeewoStrokeAlgorithm.CloneStroke(s);
+            SeewoStrokeAlgorithm.TranslateStroke(copy, new Vector(24, 24));
+            CurrentPage.Strokes.Add(copy);
+            copies.Add(copy);
+        }
+
+        _selectedStrokes.Clear();
+        _selectedStrokes.AddRange(copies);
+        RecomputeSelectionBounds();
+        RenderCommittedLayer();
+        RenderLassoOverlay();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void AddCommittedStrokes(IEnumerable<InkStrokeData> strokes)
+    {
+        var list = strokes.ToList();
+        if (list.Count == 0)
+            return;
+
+        CurrentPage.SaveUndoSnapshot();
+        CurrentPage.Strokes.AddRange(list);
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    #region GoodNotes Draw & Hold Shape Recognition
+
+    private void ResetHoldTimer(Point pos)
+    {
+        bool autoShapeMode = ToolMode == ToolMode.AutoShape;
+        if ((!Settings.ShapeRecognition.Enabled && !autoShapeMode) || _activeStroke == null || _activeStroke.IsShape ||
+            _activeStroke.PenStyle == PenStyle.Highlighter)
+        {
+            _holdShapeTimer.Stop();
+            return;
+        }
+
+        if (Distance(_lastMovePosForHold, pos) > 4.5)
+        {
+            _lastMovePosForHold = pos;
+            _holdShapeTimer.Stop();
+            int delay = autoShapeMode
+                ? Math.Min(Settings.ShapeRecognition.HoldDelayMs, 340)
+                : Math.Clamp(Settings.ShapeRecognition.HoldDelayMs, 200, 1200);
+            _holdShapeTimer.Interval = TimeSpan.FromMilliseconds(delay);
+            _holdShapeTimer.Start();
+        }
+    }
+
+    private void OnHoldShapeTimerTick(object? sender, EventArgs e)
+    {
+        _holdShapeTimer.Stop();
+        if (!_isDrawing || _activeStroke == null || _activeStroke.IsShape)
+            return;
+
+        var cfg = ToolMode == ToolMode.AutoShape
+            ? new ShapeRecognitionConfig
+            {
+                Enabled = true,
+                HoldDelayMs = Settings.ShapeRecognition.HoldDelayMs,
+                SnapAxis = Settings.ShapeRecognition.SnapAxis,
+                Sensitivity = Math.Max(Settings.ShapeRecognition.Sensitivity, 1.15)
+            }
+            : Settings.ShapeRecognition;
+
+        if (SeewoStrokeAlgorithm.TryRecognizeShape(_activeStroke, cfg, out string recognizedLabel))
+        {
+            RenderActiveLayer();
+            StatusToastRequested?.Invoke(this, $"已自动识别：{recognizedLabel}");
+        }
+    }
+
+    #endregion
+
+    #region Touch (Palm Eraser + Multi-User Writing + Whiteboard Two-Finger Pan/Scroll)
+
+    protected override void OnTouchDown(TouchEventArgs e)
+    {
+        base.OnTouchDown(e);
+        if (ToolMode == ToolMode.Cursor)
+            return;
+
+        var tp = e.GetTouchPoint(this);
+        Point screenPos = tp.Position;
+        Point logicalPos = ToLogical(screenPos);
+        int id = e.TouchDevice.Id;
+
+        if (Settings.EnablePalmEraser && IsPalmContact(tp.Bounds))
+        {
+            StartPalmErase(logicalPos, CalculatePalmRadius(tp.Bounds), id);
+            e.TouchDevice.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        _activeTouchPoints[id] = screenPos;
+
+        // 白板模式双指拖动 / 向下滚动判定（两指距离 < 240px 判定为单人双指漫游手势；距离较远则判定为多人同时书写！）
+        if (IsWhiteboardMode && Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled && _activeTouchPoints.Count == 2)
+        {
+            var pts = _activeTouchPoints.Values.ToList();
+            if (Distance(pts[0], pts[1]) < 240.0)
+            {
+                _isTwoFingerPanning = true;
+                _lastTwoFingerMid = new Point((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
+                // 丢弃第一根手指刚刚触发的零碎起笔
+                _multiTouchStrokes.Clear();
+                _isDrawing = false;
+                _activeStroke = null;
+                RenderActiveLayer();
+                e.TouchDevice.Capture(this);
+                e.Handled = true;
+                return;
+            }
+        }
+
+        // 多人同时书写（当启用多人书写且处于画笔模式时，每个触控 ID 维护独立笔迹）
+        if (Settings.EnableMultiUserInk && ToolMode == ToolMode.Pen && PenStyle != PenStyle.Laser && !_isTwoFingerPanning)
+        {
+            var stroke = new InkStrokeData
+            {
+                Color = PenColor,
+                BaseThickness = PenThickness,
+                PenStyle = PenStyle,
+                ShapeMode = ToolMode.Pen,
+                HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
+                CurveConfig = Settings.Brush.Clone()
+            };
+            SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, _clock.Elapsed.TotalMilliseconds, 0.5);
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
+            _multiTouchStrokes[id] = stroke;
+            RenderActiveLayer();
+            e.TouchDevice.Capture(this);
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnTouchMove(TouchEventArgs e)
+    {
+        base.OnTouchMove(e);
+        if (ToolMode == ToolMode.Cursor)
+            return;
+
+        var tp = e.GetTouchPoint(this);
+        Point screenPos = tp.Position;
+        Point logicalPos = ToLogical(screenPos);
+        int id = e.TouchDevice.Id;
+
+        if (_isPalmErasing && _palmTouchId == id)
+        {
+            _activeEraserRadius = CalculatePalmRadius(tp.Bounds);
+            RenderEraserCursor(logicalPos, true, isPalm: true);
+            TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
+            _lastEraserPos = logicalPos;
+            e.Handled = true;
+            return;
+        }
+
+        if (Settings.EnablePalmEraser && !_isPalmErasing && IsPalmContact(tp.Bounds))
+        {
+            _multiTouchStrokes.Remove(id);
+            StartPalmErase(logicalPos, CalculatePalmRadius(tp.Bounds), id);
+            e.TouchDevice.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (_activeTouchPoints.ContainsKey(id))
+            _activeTouchPoints[id] = screenPos;
+
+        if (_isTwoFingerPanning && _activeTouchPoints.Count >= 2)
+        {
+            var pts = _activeTouchPoints.Values.Take(2).ToList();
+            Point mid = new((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
+            Vector delta = mid - _lastTwoFingerMid;
+            _lastTwoFingerMid = mid;
+            ApplyPanDelta(delta);
+            e.Handled = true;
+            return;
+        }
+
+        if (_multiTouchStrokes.TryGetValue(id, out var stroke))
+        {
+            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, _clock.Elapsed.TotalMilliseconds, 0.5))
+            {
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
+                RenderActiveLayer();
+            }
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnTouchUp(TouchEventArgs e)
+    {
+        base.OnTouchUp(e);
+        int id = e.TouchDevice.Id;
+        _activeTouchPoints.Remove(id);
+
+        if (_isPalmErasing && _palmTouchId == id)
+        {
+            EndPalmErase();
+            ReleaseTouchCapture(e.TouchDevice);
+            e.Handled = true;
+            return;
+        }
+
+        if (_isTwoFingerPanning)
+        {
+            if (_activeTouchPoints.Count < 2)
+                _isTwoFingerPanning = false;
+            ReleaseTouchCapture(e.TouchDevice);
+            e.Handled = true;
+            return;
+        }
+
+        if (_multiTouchStrokes.TryGetValue(id, out var finished))
+        {
+            _multiTouchStrokes.Remove(id);
+            SeewoStrokeAlgorithm.FinalizeStroke(finished);
+            CurrentPage.SaveUndoSnapshot();
+            CurrentPage.Strokes.Add(finished);
+            RenderCommittedLayer();
+            RenderActiveLayer();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            ReleaseTouchCapture(e.TouchDevice);
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (!IsWhiteboardMode || Settings.WhiteboardPanMode == WhiteboardPanMode.Disabled)
+            return;
+
+        double step = e.Delta * Math.Clamp(Settings.WhiteboardScrollStep, 0.25, 1.60);
+        Vector delta = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan
+            ? new Vector(step, 0)
+            : new Vector(0, step);
+
+        ApplyPanDelta(delta);
+        e.Handled = true;
+    }
+
+    private void ApplyPanDelta(Vector delta)
+    {
+        if (Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly)
+        {
+            double newY = Math.Min(0, CurrentPage.PanOffset.Y + delta.Y);
+            CurrentPage.PanOffset = new Vector(0, newY);
+        }
+        else if (Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan)
+        {
+            CurrentPage.PanOffset += delta;
+        }
+        ApplyPanTransform();
+    }
+
+    private bool IsPalmContact(Rect bounds)
+    {
+        double thr = Settings.PalmThresholdPx;
+        return Math.Max(bounds.Width, bounds.Height) >= thr || bounds.Width * bounds.Height >= thr * thr * 0.85;
+    }
+
+    private static double CalculatePalmRadius(Rect bounds) => Math.Clamp(Math.Max(bounds.Width, bounds.Height) * 0.58, 30.0, 120.0);
+
+    private void StartPalmErase(Point pos, double radius, int? touchId)
+    {
+        _holdShapeTimer.Stop();
+        if (_isDrawing)
+        {
+            _isDrawing = false;
+            _activeStroke = null;
+            ClearVisual(_activeLayer);
+        }
+
+        _isPalmErasing = true;
+        _isErasing = true;
+        _palmTouchId = touchId;
+        _eraserDidRemoveAny = false;
+        _activeEraserRadius = radius;
+        _lastEraserPos = pos;
+
+        PalmEraserStateChanged?.Invoke(this, true);
+        RenderEraserCursor(pos, true, isPalm: true);
+        TryEraseSegment(pos, pos, _activeEraserRadius);
+    }
+
+    private void EndPalmErase()
+    {
+        _isPalmErasing = false;
+        _isErasing = false;
+        _palmTouchId = null;
+        ClearVisual(_overlayLayer);
+        PalmEraserStateChanged?.Invoke(this, false);
+
+        if (_eraserDidRemoveAny)
+            StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    #endregion
+
+    #region Stylus Input
+
+    protected override void OnStylusDown(StylusDownEventArgs e)
+    {
+        base.OnStylusDown(e);
+        if (ToolMode == ToolMode.Cursor || _isPalmErasing || _isTwoFingerPanning || _multiTouchStrokes.Count > 0)
+            return;
+
+        var pts = e.GetStylusPoints(this);
+        Point pos = ToLogical(e.GetPosition(this));
+
+        if (e.Inverted)
+        {
+            StartPalmErase(pos, Math.Max(Settings.EraserRadius * 1.4, 28.0), null);
+            CaptureStylus();
+            e.Handled = true;
+            return;
+        }
+
+        if (Settings.EnablePalmEraser && TryGetStylusPalmRadius(pts, out double palmRadius))
+        {
+            StartPalmErase(pos, palmRadius, null);
+            CaptureStylus();
+            e.Handled = true;
+            return;
+        }
+
+        double pressure = pts.Count > 0 ? pts[0].PressureFactor : 0.5;
+        BeginInput(pos, pressure);
+        CaptureStylus();
+        e.Handled = true;
+    }
+
+    protected override void OnStylusMove(StylusEventArgs e)
+    {
+        base.OnStylusMove(e);
+        if (_isTwoFingerPanning || _multiTouchStrokes.Count > 0)
+            return;
+
+        Point pos = ToLogical(e.GetPosition(this));
+        var pts = e.GetStylusPoints(this);
+
+        if (_isPalmErasing && _palmTouchId == null)
+        {
+            if (TryGetStylusPalmRadius(pts, out double palmRadius))
+                _activeEraserRadius = palmRadius;
+            RenderEraserCursor(pos, true, isPalm: true);
+            TryEraseSegment(_lastEraserPos, pos, _activeEraserRadius);
+            _lastEraserPos = pos;
+            e.Handled = true;
+            return;
+        }
+
+        if (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection)
+            return;
+
+        if (Settings.EnablePalmEraser && _isDrawing && TryGetStylusPalmRadius(pts, out double detectedPalm))
+        {
+            StartPalmErase(pos, detectedPalm, null);
+            e.Handled = true;
+            return;
+        }
+
+        double pressure = pts.Count > 0 ? pts[^1].PressureFactor : 0.5;
+        ContinueInput(pos, pressure);
+        e.Handled = true;
+    }
+
+    protected override void OnStylusUp(StylusEventArgs e)
+    {
+        base.OnStylusUp(e);
+        if (_isPalmErasing && _palmTouchId == null)
+        {
+            EndPalmErase();
+            ReleaseStylusCapture();
+            e.Handled = true;
+            return;
+        }
+
+        if (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection)
+            return;
+
+        EndInput();
+        ReleaseStylusCapture();
+        e.Handled = true;
+    }
+
+    private bool TryGetStylusPalmRadius(StylusPointCollection pts, out double radius)
+    {
+        radius = 45.0;
+        if (pts.Count == 0) return false;
+        var last = pts[^1];
+        double w = last.HasProperty(StylusPointProperties.Width) ? last.GetPropertyValue(StylusPointProperties.Width) : 0;
+        double h = last.HasProperty(StylusPointProperties.Height) ? last.GetPropertyValue(StylusPointProperties.Height) : 0;
+        double maxDim = Math.Max(w, h);
+        if (maxDim >= Settings.PalmThresholdPx)
+        {
+            radius = Math.Clamp(maxDim * 0.55, 32.0, 120.0);
+            return true;
+        }
+        return false;
+    }
+
+    #endregion
+
+    #region Mouse Input
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || _isPalmErasing)
+            return;
+
+        BeginInput(ToLogical(e.GetPosition(this)), 0.5);
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonDown(e);
+        if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || !Settings.EnablePalmEraser)
+            return;
+
+        _isRightButtonErasing = true;
+        StartPalmErase(ToLogical(e.GetPosition(this)), Math.Max(Settings.EraserRadius * 1.8, 40.0), null);
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        if (e.StylusDevice != null)
+            return;
+
+        Point pos = ToLogical(e.GetPosition(this));
+
+        if (_isRightButtonErasing && _isPalmErasing)
+        {
+            RenderEraserCursor(pos, true, isPalm: true);
+            TryEraseSegment(_lastEraserPos, pos, _activeEraserRadius);
+            _lastEraserPos = pos;
+            e.Handled = true;
+            return;
+        }
+
+        if (ToolMode == ToolMode.Eraser)
+        {
+            RenderEraserCursor(pos, _isErasing, isPalm: false);
+        }
+
+        if (_isDrawing || _isErasing || _isLaserDotActive || _isLassoSelecting || _isDraggingSelection)
+        {
+            ContinueInput(pos, 0.5);
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonUp(e);
+        if (e.StylusDevice != null || (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection) || _isRightButtonErasing)
+            return;
+
+        EndInput();
+        ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseRightButtonUp(e);
+        if (!_isRightButtonErasing)
+            return;
+
+        _isRightButtonErasing = false;
+        EndPalmErase();
+        ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    protected override void OnMouseLeave(MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (!_isErasing && !_isPalmErasing && !_isLaserDotActive)
+            ClearVisual(_overlayLayer);
+    }
+
+    #endregion
+
+    private void BeginInput(Point pos, double pressure)
+    {
+        if (ToolMode == ToolMode.Lasso)
+        {
+            if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
+            {
+                _isDraggingSelection = true;
+                _selectionMovedOnce = false;
+                _lastSelectionDragPos = pos;
+                return;
+            }
+
+            ClearSelection();
+            _isLassoSelecting = true;
+            _lassoLoop.Clear();
+            _lassoLoop.Add(pos);
+            RenderLassoOverlay();
+            return;
+        }
+
+        if (_selectedStrokes.Count > 0)
+            ClearSelection();
+
+        if (ToolMode == ToolMode.Eraser)
+        {
+            _isErasing = true;
+            _eraserDidRemoveAny = false;
+            _activeEraserRadius = Settings.EraserRadius;
+            _lastEraserPos = pos;
+            RenderEraserCursor(pos, true, isPalm: false);
+            TryEraseSegment(pos, pos, _activeEraserRadius);
+            return;
+        }
+
+        // GoodNotes 点状激光模式
+        if (ToolMode == ToolMode.Pen && PenStyle == PenStyle.Laser && Settings.Laser.Mode == LaserMode.Dot)
+        {
+            _isLaserDotActive = true;
+            _laserDotPos = pos;
+            RenderLaserLayer();
+            return;
+        }
+
+        _isDrawing = true;
+        _lastMovePosForHold = pos;
+        bool isLaser = ToolMode == ToolMode.Pen && PenStyle == PenStyle.Laser;
+
+        _activeStroke = new InkStrokeData
+        {
+            Color = PenColor,
+            BaseThickness = PenThickness,
+            PenStyle = ToolMode == ToolMode.Pen ? PenStyle : PenStyle.Ballpoint,
+            ShapeMode = ToolMode,
+            HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
+            CurveConfig = Settings.Brush.Clone(),
+            ShapeStart = pos,
+            ShapeEnd = pos
+        };
+
+        if (_activeStroke.IsShape)
+        {
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
+        }
+        else
+        {
+            SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+        }
+
+        if (isLaser && _laserTrails.Count > 0)
+        {
+            double now = _clock.Elapsed.TotalMilliseconds;
+            foreach (var trail in _laserTrails)
+                trail.CreatedAtMs = now;
+            RenderLaserLayer();
+        }
+
+        RenderActiveLayer();
+    }
+
+    private void ContinueInput(Point pos, double pressure)
+    {
+        if (_isDraggingSelection)
+        {
+            Vector delta = pos - _lastSelectionDragPos;
+            if (delta.Length > 0.5)
+            {
+                if (!_selectionMovedOnce)
+                {
+                    CurrentPage.SaveUndoSnapshot();
+                    _selectionMovedOnce = true;
+                }
+                foreach (var s in _selectedStrokes)
+                    SeewoStrokeAlgorithm.TranslateStroke(s, delta);
+                _lastSelectionDragPos = pos;
+                RecomputeSelectionBounds();
+                RenderCommittedLayer();
+                RenderLassoOverlay();
+            }
+            return;
+        }
+
+        if (_isLassoSelecting)
+        {
+            if (_lassoLoop.Count == 0 || Distance(_lassoLoop[^1], pos) >= 4.0)
+            {
+                _lassoLoop.Add(pos);
+                RenderLassoOverlay();
+            }
+            return;
+        }
+
+        if (_isLaserDotActive)
+        {
+            _laserDotPos = pos;
+            RenderLaserLayer();
+            return;
+        }
+
+        if (_isErasing)
+        {
+            RenderEraserCursor(pos, true, isPalm: _isPalmErasing);
+            TryEraseSegment(_lastEraserPos, pos, _activeEraserRadius);
+            _lastEraserPos = pos;
+            return;
+        }
+
+        if (!_isDrawing || _activeStroke == null)
+            return;
+
+        if (_activeStroke.IsShape)
+        {
+            if (_activeStroke.IsRecognizedByHold)
+            {
+                SeewoStrokeAlgorithm.UpdateRecognizedShapeDrag(_activeStroke, pos, Settings.ShapeRecognition.SnapAxis);
+            }
+            else
+            {
+                _activeStroke.ShapeEnd = ApplyShiftConstraint(_activeStroke.ShapeStart, pos, _activeStroke.ShapeMode);
+                SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
+            }
+            RenderActiveLayer();
+        }
+        else
+        {
+            ResetHoldTimer(pos);
+            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure))
+            {
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+                RenderActiveLayer();
+            }
+        }
+    }
+
+    private void EndInput()
+    {
+        _holdShapeTimer.Stop();
+
+        if (_isDraggingSelection)
+        {
+            _isDraggingSelection = false;
+            if (_selectionMovedOnce)
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        if (_isLassoSelecting)
+        {
+            _isLassoSelecting = false;
+            _selectedStrokes.Clear();
+            if (_lassoLoop.Count >= 3)
+            {
+                foreach (var s in CurrentPage.Strokes)
+                {
+                    if (s.Bounds.IsEmpty) continue;
+                    Point center = new(s.Bounds.Left + s.Bounds.Width * 0.5, s.Bounds.Top + s.Bounds.Height * 0.5);
+                    bool hit = SeewoStrokeAlgorithm.IsPointInPolygon(center, _lassoLoop);
+                    if (!hit && s.SmoothedPoints.Count > 0)
+                    {
+                        for (int i = 0; i < s.SmoothedPoints.Count; i += Math.Max(1, s.SmoothedPoints.Count / 8))
+                        {
+                            if (SeewoStrokeAlgorithm.IsPointInPolygon(s.SmoothedPoints[i].Position, _lassoLoop))
+                            {
+                                hit = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (hit) _selectedStrokes.Add(s);
+                }
+            }
+
+            _lassoLoop.Clear();
+            RecomputeSelectionBounds();
+            RenderLassoOverlay();
+            SelectionChanged?.Invoke(this, _selectedStrokes.Count > 0);
+            if (_selectedStrokes.Count > 0)
+                StatusToastRequested?.Invoke(this, $"已选中 {_selectedStrokes.Count} 条笔迹，可拖动移动");
+            return;
+        }
+
+        if (_isLaserDotActive)
+        {
+            _isLaserDotActive = false;
+            RenderLaserLayer();
+            return;
+        }
+
+        if (_isErasing)
+        {
+            _isErasing = false;
+            RenderEraserCursor(_lastEraserPos, false, isPalm: false);
+            if (_eraserDidRemoveAny)
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
+
+        if (!_isDrawing || _activeStroke == null)
+            return;
+
+        _isDrawing = false;
+        var finished = _activeStroke;
+        _activeStroke = null;
+        ClearVisual(_activeLayer);
+
+        // 智能图形画笔模式：松手时若尚未触发停顿识别，再尝试一次自动识别
+        if (ToolMode == ToolMode.AutoShape && !finished.IsShape)
+        {
+            var autoCfg = new ShapeRecognitionConfig
+            {
+                Enabled = true,
+                SnapAxis = Settings.ShapeRecognition.SnapAxis,
+                Sensitivity = Math.Max(Settings.ShapeRecognition.Sensitivity, 1.18)
+            };
+            if (SeewoStrokeAlgorithm.TryRecognizeShape(finished, autoCfg, out string recognizedLabel))
+            {
+                StatusToastRequested?.Invoke(this, $"智能图形：{recognizedLabel}");
+            }
+        }
+
+        SeewoStrokeAlgorithm.FinalizeStroke(finished);
+
+        if (finished.PenStyle == PenStyle.Laser)
+        {
+            double now = _clock.Elapsed.TotalMilliseconds;
+            foreach (var existing in _laserTrails)
+            {
+                existing.CreatedAtMs = now;
+            }
+
+            _laserTrails.Add(new LaserTrail
+            {
+                Stroke = finished,
+                CreatedAtMs = now,
+                FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
+            });
+            if (!_laserTimer.IsEnabled)
+                _laserTimer.Start();
+            RenderLaserLayer();
+            return;
+        }
+
+        CurrentPage.SaveUndoSnapshot();
+        CurrentPage.Strokes.Add(finished);
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static Point ApplyShiftConstraint(Point start, Point end, ToolMode mode)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+            return end;
+
+        double dx = end.X - start.X;
+        double dy = end.Y - start.Y;
+
+        if (mode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
+        {
+            double angle = Math.Atan2(dy, dx);
+            double snapped = Math.Round(angle / (Math.PI / 4.0)) * (Math.PI / 4.0);
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            return new Point(start.X + Math.Cos(snapped) * len, start.Y + Math.Sin(snapped) * len);
+        }
+
+        double side = Math.Max(Math.Abs(dx), Math.Abs(dy));
+        return new Point(start.X + Math.Sign(dx) * side, start.Y + Math.Sign(dy) * side);
+    }
+
+    private void TryEraseSegment(Point p0, Point p1, double radius)
+    {
+        bool changed = false;
+
+        if (Settings.EraserMode == EraserMode.VectorSplit)
+        {
+            var copy = new List<InkStrokeData>(CurrentPage.Strokes);
+            if (SeewoStrokeAlgorithm.ApplyVectorSplitErase(copy, p0, p1, radius))
+            {
+                if (!_eraserDidRemoveAny)
+                {
+                    CurrentPage.SaveUndoSnapshot();
+                    _eraserDidRemoveAny = true;
+                }
+                CurrentPage.Strokes.Clear();
+                CurrentPage.Strokes.AddRange(copy);
+                changed = true;
+            }
+        }
+        else
+        {
+            for (int i = CurrentPage.Strokes.Count - 1; i >= 0; i--)
+            {
+                if (SeewoStrokeAlgorithm.HitTestStroke(CurrentPage.Strokes[i], p1, radius))
+                {
+                    if (!_eraserDidRemoveAny)
+                    {
+                        CurrentPage.SaveUndoSnapshot();
+                        _eraserDidRemoveAny = true;
+                    }
+                    CurrentPage.Strokes.RemoveAt(i);
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed)
+            RenderCommittedLayer();
+    }
+
+    #region Rendering
+
+    private void RenderCommittedLayer()
+    {
+        using var dc = _committedLayer.RenderOpen();
+        foreach (var stroke in CurrentPage.Strokes)
+            DrawStroke(dc, stroke, 1.0);
+    }
+
+    private void RenderActiveLayer()
+    {
+        using (var dc = _activeLayer.RenderOpen())
+        {
+            if (_activeStroke != null && _activeStroke.PenStyle != PenStyle.Laser)
+                DrawStroke(dc, _activeStroke, 1.0);
+            foreach (var s in _multiTouchStrokes.Values)
+                DrawStroke(dc, s, 1.0);
+        }
+
+        // 激光笔实时书写时直接走双层光晕通道，确保书写当下就有柔光光晕+实时笔锋！
+        if (_activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser)
+            RenderLaserLayer();
+    }
+
+    private void OnLaserTick(object? sender, EventArgs e)
+    {
+        double now = _clock.Elapsed.TotalMilliseconds;
+
+        // GoodNotes 核心体验：只要有一条激光笔正在书写，其他已画出的激光轨迹就保持常亮绝不消失！
+        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
+        if (isWritingLaser)
+        {
+            foreach (var trail in _laserTrails)
+            {
+                trail.CreatedAtMs = now;
+            }
+        }
+        else
+        {
+            _laserTrails.RemoveAll(t => now - t.CreatedAtMs >= t.FadeDurationMs);
+        }
+
+        RenderLaserLayer();
+
+        if (_laserTrails.Count == 0 && !_isLaserDotActive && !isWritingLaser)
+            _laserTimer.Stop();
+    }
+
+    private void RenderLaserLayer()
+    {
+        double now = _clock.Elapsed.TotalMilliseconds;
+        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
+        double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
+        double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+        _laserBlurEffect.Radius = Math.Clamp(6.0 + spread * 8.0, 4.0, 42.0);
+
+        // Layer A: GPU 高斯模糊柔光外光晕层（完全贴合真实笔锋粗细，绝不糊成粗圆条！）
+        using (var gdc = _laserGlowLayer.RenderOpen())
+        {
+            if (intensity > 0.01)
+            {
+                foreach (var trail in _laserTrails)
+                {
+                    double alpha = isWritingLaser ? 1.0 : Math.Clamp(1.0 - ((now - trail.CreatedAtMs) / trail.FadeDurationMs), 0.0, 1.0);
+                    DrawLaserGlow(gdc, trail.Stroke, alpha * intensity, spread);
+                }
+                if (isWritingLaser && _activeStroke != null)
+                {
+                    DrawLaserGlow(gdc, _activeStroke, intensity, spread);
+                }
+            }
+        }
+
+        // Layer B: 清晰锐利的带笔锋激光主体 + 中间细高亮光丝
+        using (var dc = _laserLayer.RenderOpen())
+        {
+            foreach (var trail in _laserTrails)
+            {
+                double alpha = isWritingLaser ? 1.0 : Math.Clamp(1.0 - ((now - trail.CreatedAtMs) / trail.FadeDurationMs), 0.0, 1.0);
+                DrawLaserBody(dc, trail.Stroke, alpha);
+            }
+            if (isWritingLaser && _activeStroke != null)
+            {
+                DrawLaserBody(dc, _activeStroke, 1.0);
+            }
+
+            if (_isLaserDotActive)
+            {
+                Color c = PenColor;
+                double r = Math.Max(PenThickness * 1.1, 6.0);
+                var haloBrush = new RadialGradientBrush
+                {
+                    GradientStops = new GradientStopCollection
+                    {
+                        new GradientStop(Colors.White, 0.0),
+                        new GradientStop(Color.FromArgb(255, c.R, c.G, c.B), 0.30),
+                        new GradientStop(Color.FromArgb((byte)(180 * intensity), c.R, c.G, c.B), 0.62),
+                        new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0)
+                    }
+                };
+                dc.DrawEllipse(haloBrush, null, _laserDotPos, r * (1.2 + spread * 1.1), r * (1.2 + spread * 1.1));
+            }
+        }
+    }
+
+    private static void DrawLaserGlow(DrawingContext dc, InkStrokeData stroke, double opacityScale, double spread)
+    {
+        if (stroke.CachedGeometry == null) return;
+        Color c = stroke.Color;
+        byte a = (byte)Math.Clamp(255 * opacityScale, 0, 255);
+        var glowBrush = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B));
+        double penWidth = stroke.IsShape
+            ? Math.Max(3.0, stroke.BaseThickness * (1.2 + spread * 0.65))
+            : Math.Max(2.0, stroke.BaseThickness * (0.45 + spread * 0.35));
+        var glowPen = new Pen(glowBrush, penWidth)
+        {
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+        };
+        dc.DrawGeometry(stroke.IsShape ? null : glowBrush, glowPen, stroke.CachedGeometry);
+    }
+
+    private static void DrawLaserBody(DrawingContext dc, InkStrokeData stroke, double opacityScale)
+    {
+        if (stroke.CachedGeometry == null) return;
+        Color c = stroke.Color;
+        byte a = (byte)Math.Clamp(255 * opacityScale, 0, 255);
+
+        if (stroke.IsShape)
+        {
+            // 识别后的激光几何图形：纯色主体轮廓 + 中间细高亮光丝
+            var mainPen = new Pen(new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B)), stroke.BaseThickness)
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            };
+            dc.DrawGeometry(null, mainPen, stroke.CachedGeometry);
+
+            byte shr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
+            byte shg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
+            byte shb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
+            var shapeCorePen = new Pen(
+                new SolidColorBrush(Color.FromArgb((byte)(a * 0.92), shr, shg, shb)),
+                Math.Clamp(stroke.BaseThickness * 0.24, 1.2, 3.0))
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            };
+            dc.DrawGeometry(null, shapeCorePen, stroke.CachedGeometry);
+            return;
+        }
+
+        // 1. 纯正本色带笔锋主体
+        dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B)), null, stroke.CachedGeometry);
+
+        // 2. 中间细高亮光丝（按真实粗细的 24% 绘制，不压粗笔迹，保留清晰笔锋！）
+        var pts = stroke.SmoothedPoints;
+        if (pts.Count >= 3)
+        {
+            var centerGeo = new StreamGeometry();
+            using (var ctx = centerGeo.Open())
+            {
+                // 略微避开最末端 2 个收尖点，让笔尾尖锋保持纯色锐利
+                int endIdx = Math.Max(2, pts.Count - 2);
+                ctx.BeginFigure(pts[0].Position, false, false);
+                for (int i = 1; i < endIdx; i++)
+                    ctx.LineTo(pts[i].Position, true, true);
+            }
+            centerGeo.Freeze();
+
+            byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
+            byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
+            byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
+            var corePen = new Pen(
+                new SolidColorBrush(Color.FromArgb((byte)(a * 0.92), hr, hg, hb)),
+                Math.Clamp(stroke.BaseThickness * 0.24, 1.2, 3.2))
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            };
+            dc.DrawGeometry(null, corePen, centerGeo);
+        }
+    }
+
+    private void RecomputeSelectionBounds()
+    {
+        if (_selectedStrokes.Count == 0)
+        {
+            _selectionBounds = Rect.Empty;
+            return;
+        }
+
+        Rect union = Rect.Empty;
+        foreach (var s in _selectedStrokes)
+        {
+            if (!s.Bounds.IsEmpty)
+                union.Union(s.Bounds);
+        }
+        if (!union.IsEmpty)
+            union.Inflate(10, 10);
+        _selectionBounds = union;
+    }
+
+    private void RenderLassoOverlay()
+    {
+        using var dc = _overlayLayer.RenderOpen();
+
+        if (_isLassoSelecting && _lassoLoop.Count >= 2)
+        {
+            var sg = new StreamGeometry();
+            using (var ctx = sg.Open())
+            {
+                ctx.BeginFigure(_lassoLoop[0], isFilled: true, isClosed: true);
+                for (int i = 1; i < _lassoLoop.Count; i++)
+                    ctx.LineTo(_lassoLoop[i], isStroked: true, isSmoothJoin: true);
+            }
+            var fill = new SolidColorBrush(Color.FromArgb(26, 56, 189, 248));
+            var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
+            dc.DrawGeometry(fill, pen, sg);
+        }
+
+        if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
+        {
+            var fill = new SolidColorBrush(Color.FromArgb(20, 56, 189, 248));
+            var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 1.8) { DashStyle = DashStyles.Dash };
+            dc.DrawRoundedRectangle(fill, pen, _selectionBounds, 8, 8);
+        }
+    }
+
+    private void RenderEraserCursor(Point pos, bool active, bool isPalm)
+    {
+        using var dc = _overlayLayer.RenderOpen();
+        double r = isPalm ? _activeEraserRadius : Settings.EraserRadius;
+
+        if (isPalm)
+        {
+            var fill = new SolidColorBrush(Color.FromArgb(48, 56, 189, 248));
+            var outerPen = new Pen(new SolidColorBrush(Color.FromArgb(220, 56, 189, 248)), 2.2) { DashStyle = DashStyles.Dash };
+            dc.DrawEllipse(fill, outerPen, pos, r, r);
+            dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1.0), pos, r * 0.72, r * 0.72);
+        }
+        else
+        {
+            var fill = new SolidColorBrush(active ? Color.FromArgb(60, 239, 68, 68) : Color.FromArgb(26, 255, 255, 255));
+            var pen = new Pen(new SolidColorBrush(active ? Color.FromRgb(239, 68, 68) : Color.FromArgb(210, 255, 255, 255)), 1.8);
+            dc.DrawEllipse(fill, pen, pos, r, r);
+        }
+    }
+
+    private void DrawStroke(DrawingContext dc, InkStrokeData stroke, double opacityScale)
+    {
+        if (stroke.CachedGeometry == null)
+            return;
+
+        Color baseColor = stroke.EffectiveRenderColor;
+        byte a = (byte)Math.Clamp(baseColor.A * opacityScale, 0, 255);
+        Color renderColor = Color.FromArgb(a, baseColor.R, baseColor.G, baseColor.B);
+
+        if (stroke.IsShape)
+        {
+            var penBrush = new SolidColorBrush(renderColor);
+            penBrush.Freeze();
+            var pen = new Pen(penBrush, stroke.BaseThickness)
+            {
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round,
+                LineJoin = PenLineJoin.Round,
+                DashStyle = stroke.IsDashedShape ? DashStyles.Dash : DashStyles.Solid
+            };
+            pen.Freeze();
+            dc.DrawGeometry(null, pen, stroke.CachedGeometry);
+            return;
+        }
+
+        if (stroke.PenStyle == PenStyle.Laser)
+        {
+            // 1. 外层柔光光晕（现在 isStroked=true 真正生效，光晕饱满包在笔迹外面！）
+            double t = Math.Max(stroke.BaseThickness, 4.0);
+            double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
+            double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+
+            if (intensity > 0.01)
+            {
+                var outerHalo = new Pen(
+                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.22 * intensity), baseColor.R, baseColor.G, baseColor.B)),
+                    t * (1.6 + spread * 2.0))
+                {
+                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+                };
+                dc.DrawGeometry(null, outerHalo, stroke.CachedGeometry);
+
+                var midHalo = new Pen(
+                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.42 * intensity), baseColor.R, baseColor.G, baseColor.B)),
+                    t * (0.85 + spread * 1.05))
+                {
+                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+                };
+                dc.DrawGeometry(null, midHalo, stroke.CachedGeometry);
+
+                var innerHalo = new Pen(
+                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.68 * intensity), baseColor.R, baseColor.G, baseColor.B)),
+                    t * (0.35 + spread * 0.42))
+                {
+                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+                };
+                dc.DrawGeometry(null, innerHalo, stroke.CachedGeometry);
+            }
+
+            // 2. 纯正本色带笔锋主体
+            var mainBrush = new SolidColorBrush(renderColor);
+            dc.DrawGeometry(mainBrush, null, stroke.CachedGeometry);
+
+            // 3. 沿着笔迹中心骨架绘制一条细的高亮光丝（不遮挡主体本色！）
+            var pts = stroke.SmoothedPoints;
+            if (pts.Count >= 2)
+            {
+                var centerGeo = new StreamGeometry();
+                using (var ctx = centerGeo.Open())
+                {
+                    ctx.BeginFigure(pts[0].Position, isFilled: false, isClosed: false);
+                    for (int i = 1; i < pts.Count; i++)
+                        ctx.LineTo(pts[i].Position, isStroked: true, isSmoothJoin: true);
+                }
+                centerGeo.Freeze();
+
+                // 细高亮光丝：极细（约 26% 线宽），高光向柔和亮白混合，淡出时同步自然消散
+                byte hr = (byte)Math.Clamp(baseColor.R + (255 - baseColor.R) * 0.78, 0, 255);
+                byte hg = (byte)Math.Clamp(baseColor.G + (255 - baseColor.G) * 0.78, 0, 255);
+                byte hb = (byte)Math.Clamp(baseColor.B + (255 - baseColor.B) * 0.78, 0, 255);
+                var corePen = new Pen(
+                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.90), hr, hg, hb)),
+                    Math.Clamp(t * 0.26, 1.4, 3.6))
+                {
+                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+                };
+                dc.DrawGeometry(null, corePen, centerGeo);
+            }
+            return;
+        }
+
+        var brush = new SolidColorBrush(renderColor);
+        brush.Freeze();
+        dc.DrawGeometry(brush, null, stroke.CachedGeometry);
+    }
+
+    private static void ClearVisual(DrawingVisual visual)
+    {
+        using var _ = visual.RenderOpen();
+    }
+
+    private static double Distance(Point a, Point b)
+    {
+        double dx = b.X - a.X;
+        double dy = b.Y - a.Y;
+        return Math.Sqrt(dx * dx + dy * dy);
+    }
+
+    #endregion
+}

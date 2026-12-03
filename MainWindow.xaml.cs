@@ -1,0 +1,1916 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using SeewoInkBoard.Dialogs;
+using SeewoInkBoard.Ink;
+using SeewoInkBoard.Services;
+using SeewoInkBoard.Settings;
+
+namespace SeewoInkBoard;
+
+public partial class MainWindow : Window
+{
+    private readonly AppSettings _settings = SettingsPersistence.Load();
+    private readonly WhiteboardPage _screenPage = new();
+    private readonly List<WhiteboardPage> _boardPages = new() { new WhiteboardPage() };
+    private readonly Dictionary<int, WhiteboardPage> _pptSlidePages = new();
+    private readonly PptSyncService _pptSync = new();
+    private readonly CameraService _cameraService = new();
+    private readonly PhoneCastServer _phoneCastServer = new();
+    private SettingsWindow? _settingsWindow;
+    private CountdownWindow? _countdownWindow;
+    private RandomPickerWindow? _randomPickerWindow;
+    private PhoneCastWindow? _phoneCastWindow;
+
+    // 实物展台 & 手机无线传屏状态
+    private bool _hasCameraActive;
+    private bool _hasPhoneCastActive;
+    private bool _phoneCastFirstFrameReceived;
+    private readonly List<BitmapSource> _phonePhotos = new();
+    private int _phonePhotoIndex = -1;
+    private bool _isMultiPhotoGridMode;
+    private int _cameraDeviceIndex;
+    private double _cameraRotation;
+    private bool _cameraMirrored;
+    private double _cameraZoom = 1.0;
+
+    // 课堂聚光灯状态
+    private bool _isSpotlightDragging;
+    private Point _spotlightCenter = new(640, 360);
+    private double _spotlightRadius = 155.0;
+
+    private int _currentBoardPageIndex;
+    private bool _isWhiteboardMode;
+    private bool _isPptActive;
+    private int _currentPptSlide = 1;
+    private int _totalPptSlides = 1;
+
+    private bool _hasVideoBackground;
+    private bool _isVideoPlaying;
+    private bool _isScrubbingVideo;
+    private bool _isGridVisible;
+    private bool _isPalmActive;
+    private bool _isUiReady;
+
+    private readonly double[] _videoSpeeds = { 0.5, 1.0, 1.5, 2.0 };
+    private int _videoSpeedIndex = 1;
+    private readonly DispatcherTimer _videoProgressTimer;
+    private readonly DispatcherTimer _toastTimer;
+    private readonly DispatcherTimer _colorLongPressTimer;
+    private Button? _longPressSwatch;
+    private bool _colorLongPressFired;
+
+    // Dock dragging state
+    private bool _isDraggingDock;
+    private Point _dockDragStartMouse;
+    private double _dockStartLeft;
+    private double _dockStartTop;
+
+    private static readonly SolidColorBrush ScreenHitBrush = new(Color.FromArgb(1, 0, 0, 0));
+
+    private const int GWL_EXSTYLE = -20;
+    private const int WS_EX_NOACTIVATE = 0x08000000;
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hwnd, int index);
+
+    [DllImport("user32.dll")]
+    private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        _isUiReady = true;
+
+        InkCanvas.Settings = _settings;
+        InkCanvas.SetPage(_screenPage);
+        InkCanvas.StateChanged += (_, _) => UpdateToolbarState();
+        InkCanvas.PalmEraserStateChanged += (_, active) =>
+        {
+            _isPalmActive = active;
+            UpdateStatusBadge();
+        };
+        InkCanvas.StatusToastRequested += (_, msg) => ShowToast(msg);
+        InkCanvas.SelectionChanged += (_, hasSel) =>
+        {
+            LassoActionBar.Visibility = hasSel ? Visibility.Visible : Visibility.Collapsed;
+        };
+        InkCanvas.PanOffsetChanged += (_, offset) =>
+        {
+            BtnResetPan.Visibility = offset.Length > 8.0 ? Visibility.Visible : Visibility.Collapsed;
+        };
+
+        _pptSync.StateChanged += OnPptStateChanged;
+        _cameraService.FrameArrived += (_, frame) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (_hasCameraActive)
+                    CameraFeedImage.Source = frame;
+            });
+        };
+        _phoneCastServer.FrameArrived += (_, frame) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_hasPhoneCastActive) return;
+                PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
+                MultiPhotoGrid.Visibility = Visibility.Collapsed;
+                CameraFeedImage.Visibility = Visibility.Visible;
+                CameraFeedImage.Source = frame;
+                CameraNameText.Text = $"📱 {_phoneCastServer.ActiveSourceLabel}";
+                if (!_phoneCastFirstFrameReceived)
+                {
+                    _phoneCastFirstFrameReceived = true;
+                    _cameraZoom = 1.0;
+                    _cameraRotation = 0;
+                    ApplyMediaFitMode();
+                    ApplyCameraTransform();
+                    CameraFeedImage.Visibility = Visibility.Visible;
+                    MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
+                    CameraControlBar.Visibility = Visibility.Visible;
+                    BtnCameraSwitch.Visibility = Visibility.Collapsed;
+                    BtnPhoneQrReopen.Visibility = Visibility.Visible;
+                    SetWhiteboardMode(true);
+                    _phoneCastWindow?.Hide();
+                    ShowToast($"已接入{_phoneCastServer.ActiveSourceLabel}，已自适应屏幕大小");
+                }
+            });
+        };
+        _phoneCastServer.PhotoUploaded += (_, photo) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_hasPhoneCastActive) return;
+                _phonePhotos.Add(photo);
+                _phonePhotoIndex = _phonePhotos.Count - 1;
+                if (_phonePhotos.Count >= 2)
+                    _isMultiPhotoGridMode = true;
+                _cameraZoom = 1.0;
+                ApplyMediaFitMode();
+                ApplyCameraTransform();
+                ShowCurrentPhonePhoto();
+                if (!_phoneCastFirstFrameReceived)
+                {
+                    _phoneCastFirstFrameReceived = true;
+                    MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
+                    CameraControlBar.Visibility = Visibility.Visible;
+                    BtnCameraSwitch.Visibility = Visibility.Collapsed;
+                    BtnPhoneQrReopen.Visibility = Visibility.Visible;
+                    SetWhiteboardMode(true);
+                    _phoneCastWindow?.Hide();
+                }
+                ShowToast(_isMultiPhotoGridMode
+                    ? $"已收到手机照片（共 {_phonePhotos.Count} 张），已自动同屏展示"
+                    : "已收到手机照片，已自适应屏幕大小");
+            });
+        };
+        _phoneCastServer.StatusChanged += (_, info) =>
+        {
+            Dispatcher.BeginInvoke(() => _phoneCastWindow?.UpdateConnectionStatus(info.Status, info.Fps));
+        };
+
+        _videoProgressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(200) };
+        _videoProgressTimer.Tick += VideoProgressTimer_Tick;
+
+        _toastTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            var fadeOut = new DoubleAnimation(ToastBadge.Opacity, 0, TimeSpan.FromMilliseconds(240));
+            fadeOut.Completed += (_, _) => ToastBadge.Visibility = Visibility.Collapsed;
+            ToastBadge.BeginAnimation(OpacityProperty, fadeOut);
+        };
+
+        _colorLongPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+        _colorLongPressTimer.Tick += OnColorLongPressTick;
+
+        SizeChanged += (_, _) =>
+        {
+            if (_isGridVisible)
+                RedrawTeachingGrid();
+        };
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        // 设置 WS_EX_NOACTIVATE：批注时不抢占底层视频/PPT/浏览器窗口焦点，确保背景实时播放绝不定格！
+        var hwnd = new WindowInteropHelper(this).Handle;
+        int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE);
+    }
+
+    private void Window_Loaded(object sender, RoutedEventArgs e)
+    {
+        ApplyToolbarTheme(_settings.ToolbarTheme);
+        _pptSync.IsEnabled = _settings.EnablePptSync;
+        try
+        {
+            var savedPen = (Color)ColorConverter.ConvertFromString(_settings.LastPenColorHex);
+            InkCanvas.PenColor = savedPen;
+            PenColorDot.Fill = new SolidColorBrush(savedPen);
+        }
+        catch { }
+
+        _isUiReady = false;
+        ThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 2.0, 26.0);
+        ThicknessValueText.Text = $"{ThicknessSlider.Value:0.0}px";
+        _isUiReady = true;
+        InkCanvas.PenThickness = ThicknessSlider.Value;
+
+        // 进入程序默认确保处于书写批注状态（若上次关闭停留在激光笔，启动时自动切回希沃笔锋便于直接批注）
+        PenStyle startupPenStyle = _settings.LastPenStyle == PenStyle.Laser
+            ? PenStyle.SeewoCalligraphy
+            : _settings.LastPenStyle;
+        InkCanvas.PenStyle = startupPenStyle;
+        BtnStyleCalligraphy.IsChecked = startupPenStyle == PenStyle.SeewoCalligraphy;
+        BtnStyleBallpoint.IsChecked = startupPenStyle == PenStyle.Ballpoint;
+        BtnStyleHighlighter.IsChecked = startupPenStyle == PenStyle.Highlighter;
+        BtnStyleLaser.IsChecked = startupPenStyle == PenStyle.Laser;
+
+        ApplyBoardAndDisplaySettings();
+        SnapDockToEdge(_settings.DockSnapMode, animate: false);
+
+        switch (_settings.StartupMode)
+        {
+            case StartupMode.Whiteboard:
+                SetWhiteboardMode(true);
+                ApplyToolMode(ToolMode.Pen);
+                break;
+            case StartupMode.ScreenCursor:
+                SetWhiteboardMode(false);
+                ApplyToolMode(ToolMode.Cursor);
+                break;
+            default:
+                // 默认直接进入屏幕批注模式，打开即可写
+                SetWhiteboardMode(false);
+                ApplyToolMode(ToolMode.Pen);
+                break;
+        }
+
+        UpdateToolbarState();
+        _pptSync.Start();
+    }
+
+    private void ApplyBoardAndDisplaySettings()
+    {
+        try
+        {
+            var savedBoard = (Color)ColorConverter.ConvertFromString(_settings.LastBoardColorHex);
+            SolidBgBorder.Background = new SolidColorBrush(savedBoard);
+        }
+        catch { }
+
+        _isGridVisible = _settings.WhiteboardGridStyle != WhiteboardGridStyle.None;
+        BtnGridToggle.IsChecked = _isGridVisible;
+        GridOverlay.Visibility = _isGridVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (_isGridVisible)
+            RedrawTeachingGrid();
+
+        ApplyMediaFitMode();
+        if (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived))
+            MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
+
+        double scale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        DockScale.ScaleX = scale;
+        DockScale.ScaleY = scale;
+        MainDock.Opacity = Math.Clamp(_settings.DockOpacity, 0.65, 1.0);
+        StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ApplyMediaFitMode()
+    {
+        Stretch stretch = _settings.MediaFitMode == MediaFitMode.UniformToFill
+            ? Stretch.UniformToFill
+            : Stretch.Uniform;
+        CameraFeedImage.Stretch = stretch;
+        BgImage.Stretch = stretch;
+        BtnCameraFitMode.Content = stretch == Stretch.Uniform ? "⛶ 自适应" : "⊞ 铺满";
+    }
+
+    private void ApplyToolbarTheme(ToolbarTheme theme)
+    {
+        ThemeManager.Apply(theme);
+
+        if (theme == ToolbarTheme.MacFrosted)
+        {
+            DockCapsule1.CornerRadius = new CornerRadius(26);
+            DockCapsule2.CornerRadius = new CornerRadius(26);
+            DockCapsule2.Margin = new Thickness(6, 0, 0, 0);
+        }
+        else
+        {
+            DockCapsule1.CornerRadius = new CornerRadius(16);
+            DockCapsule2.CornerRadius = new CornerRadius(16);
+            DockCapsule2.Margin = new Thickness(9, 0, 0, 0);
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        SettingsPersistence.Save(_settings);
+        _ = _cameraService.StopAsync();
+        _phoneCastServer.Dispose();
+        _phoneCastWindow?.Close();
+        _settingsWindow?.Close();
+        _countdownWindow?.Close();
+        _randomPickerWindow?.Close();
+        _pptSync.Dispose();
+        base.OnClosed(e);
+    }
+
+    #region Toast, Animations & Auto-Snap Docking
+
+    private void ShowToast(string message)
+    {
+        ToastText.Text = message;
+        ToastBadge.Visibility = Visibility.Visible;
+        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160));
+        ToastBadge.BeginAnimation(OpacityProperty, fadeIn);
+        _toastTimer.Stop();
+        _toastTimer.Start();
+    }
+
+    private void SnapDockToEdge(DockSnapMode mode, bool animate)
+    {
+        if (mode == DockSnapMode.Manual)
+            return;
+
+        DockContainer.UpdateLayout();
+        double scale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        double dockW = (DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860) * scale;
+        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+
+        double targetLeft = mode switch
+        {
+            DockSnapMode.BottomLeft => 22.0,
+            DockSnapMode.BottomRight => Math.Max(16.0, screenW - dockW - 22.0),
+            _ => Math.Max(16.0, (screenW - dockW) / 2.0)
+        };
+
+        Canvas.SetTop(DockContainer, double.NaN);
+        Canvas.SetBottom(DockContainer, 22.0);
+
+        double currentLeft = Canvas.GetLeft(DockContainer);
+        if (!animate || double.IsNaN(currentLeft))
+        {
+            DockContainer.BeginAnimation(Canvas.LeftProperty, null);
+            Canvas.SetLeft(DockContainer, targetLeft);
+            return;
+        }
+
+        var anim = new DoubleAnimation
+        {
+            From = currentLeft,
+            To = targetLeft,
+            Duration = TimeSpan.FromMilliseconds(280),
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
+        };
+        anim.Completed += (_, _) => Canvas.SetLeft(DockContainer, targetLeft);
+        DockContainer.BeginAnimation(Canvas.LeftProperty, anim);
+    }
+
+    private static void ShowPopoverAnimated(Border popover)
+    {
+        popover.Visibility = Visibility.Visible;
+        popover.Opacity = 0;
+
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        popover.BeginAnimation(OpacityProperty, fade);
+
+        if (popover.RenderTransform is TranslateTransform tt)
+        {
+            var slide = new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(210))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            tt.BeginAnimation(TranslateTransform.YProperty, slide);
+        }
+    }
+
+    private static void HidePopoverAnimated(Border popover)
+    {
+        if (popover.Visibility != Visibility.Visible)
+            return;
+
+        var fade = new DoubleAnimation(popover.Opacity, 0, TimeSpan.FromMilliseconds(130))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+        };
+        fade.Completed += (_, _) =>
+        {
+            if (popover.Opacity < 0.05)
+                popover.Visibility = Visibility.Collapsed;
+        };
+        popover.BeginAnimation(OpacityProperty, fade);
+    }
+
+    #endregion
+
+    #region Dedicated Settings Module
+
+    private void BtnOpenSettings_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+
+        if (_settingsWindow != null && _settingsWindow.IsLoaded)
+        {
+            _settingsWindow.Activate();
+            return;
+        }
+
+        _settingsWindow = new SettingsWindow(_settings)
+        {
+            Owner = this
+        };
+        _settingsWindow.SettingsUpdated += (_, _) =>
+        {
+            _pptSync.IsEnabled = _settings.EnablePptSync;
+            if (InkCanvas.PenStyle == PenStyle.Laser)
+            {
+                InkCanvas.PenColor = _settings.Laser.Color;
+                PenColorDot.Fill = new SolidColorBrush(_settings.Laser.Color);
+                _isUiReady = false;
+                ThicknessSlider.Value = Math.Clamp(_settings.Laser.Size, 2.0, 26.0);
+                ThicknessValueText.Text = $"{ThicknessSlider.Value:0.0}px";
+                InkCanvas.PenThickness = ThicknessSlider.Value;
+                _isUiReady = true;
+            }
+            else
+            {
+                _isUiReady = false;
+                ThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 2.0, 26.0);
+                ThicknessValueText.Text = $"{ThicknessSlider.Value:0.0}px";
+                InkCanvas.PenThickness = ThicknessSlider.Value;
+                _isUiReady = true;
+            }
+            ApplyBoardAndDisplaySettings();
+            ApplyToolbarTheme(_settings.ToolbarTheme);
+            SnapDockToEdge(_settings.DockSnapMode, animate: true);
+            SettingsPersistence.Save(_settings);
+            UpdateStatusBadge();
+        };
+        _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+        _settingsWindow.Show();
+    }
+
+    #endregion
+
+    #region Tool & Mode Management
+
+    private void ApplyToolMode(ToolMode mode)
+    {
+        InkCanvas.ToolMode = mode;
+
+        BtnCursor.IsChecked = mode == ToolMode.Cursor;
+        BtnPen.IsChecked = mode == ToolMode.Pen;
+        BtnLasso.IsChecked = mode == ToolMode.Lasso;
+        BtnEraser.IsChecked = mode == ToolMode.Eraser;
+        BtnTools.IsChecked = false;
+        BtnShape.IsChecked = mode is not (ToolMode.Cursor or ToolMode.Pen or ToolMode.Lasso or ToolMode.Eraser);
+
+        if (!_isWhiteboardMode)
+        {
+            ScreenHitLayer.Background = mode == ToolMode.Cursor ? null : ScreenHitBrush;
+            InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
+        }
+        else
+        {
+            ScreenHitLayer.Background = null;
+            InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
+        }
+
+        UpdateStatusBadge();
+    }
+
+    private void SetWhiteboardMode(bool enabled)
+    {
+        _isWhiteboardMode = enabled;
+        InkCanvas.IsWhiteboardMode = enabled;
+        BtnWhiteboardMode.IsChecked = enabled;
+        WhiteboardBgLayer.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        PageControlsPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
+        CameraControlBar.Visibility = enabled && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived))
+            ? Visibility.Visible : Visibility.Collapsed;
+        ModeBtnLabel.Text = enabled ? "桌面" : "白板";
+
+        if (enabled)
+        {
+            InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+            ApplyToolMode(InkCanvas.ToolMode == ToolMode.Cursor ? ToolMode.Pen : InkCanvas.ToolMode);
+        }
+        else
+        {
+            InkCanvas.SetPage(_isPptActive ? GetOrCreatePptPage(_currentPptSlide) : _screenPage);
+            ApplyToolMode(InkCanvas.ToolMode);
+        }
+
+        UpdateToolbarState();
+        UpdateStatusBadge();
+        SnapDockToEdge(_settings.DockSnapMode, animate: true);
+    }
+
+    private void UpdateToolbarState()
+    {
+        BtnUndo.IsEnabled = InkCanvas.CurrentPage.CanUndo;
+        BtnRedo.IsEnabled = InkCanvas.CurrentPage.CanRedo;
+        PageIndicatorText.Text = $"{_currentBoardPageIndex + 1} / {_boardPages.Count}";
+        PptPageIndicatorText.Text = $"PPT {_currentPptSlide}/{_totalPptSlides}";
+    }
+
+    private void UpdateStatusBadge()
+    {
+        if (_isPalmActive)
+        {
+            StatusText.Text = "手掌擦除中...";
+            ModeDot.Fill = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            return;
+        }
+
+        string modeName = _isWhiteboardMode
+            ? (_hasPhoneCastActive && _phoneCastFirstFrameReceived ? _phoneCastServer.ActiveSourceLabel
+                : (_hasCameraActive ? "实物展台（摄像头）" : (_hasVideoBackground ? "教学白板 · 视频背景" : "教学白板")))
+            : (_isPptActive
+                ? $"PPT 放映联动 ({_currentPptSlide}/{_totalPptSlides})"
+                : (InkCanvas.ToolMode == ToolMode.Cursor ? "桌面穿透模式" : "屏幕批注（实时背景）"));
+
+        string toolName = InkCanvas.ToolMode switch
+        {
+            ToolMode.Cursor => "鼠标交互",
+            ToolMode.AutoShape => "智能图形（自动识别）",
+            ToolMode.Lasso => "套索选笔",
+            ToolMode.Eraser => _settings.EraserMode == EraserMode.VectorSplit ? "精准橡皮" : "整笔橡皮",
+            ToolMode.ShapeLine => "直线",
+            ToolMode.ShapeDashedLine => "虚线",
+            ToolMode.ShapeArrow => "箭头",
+            ToolMode.ShapeDoubleArrow => "双向箭头",
+            ToolMode.ShapeRect => "矩形",
+            ToolMode.ShapeRoundedRect => "圆角矩形",
+            ToolMode.ShapeEllipse => "椭圆/圆",
+            ToolMode.ShapeTriangle => "三角形",
+            ToolMode.ShapeRightTriangle => "直角三角",
+            ToolMode.ShapeDiamond => "菱形",
+            ToolMode.ShapeStar => "五角星",
+            ToolMode.ShapeAxes => "坐标系",
+            _ => InkCanvas.PenStyle switch
+            {
+                PenStyle.SeewoCalligraphy => $"希沃笔锋 · 去抖{_settings.Brush.DebouncePasses}",
+                PenStyle.Ballpoint => "圆珠笔",
+                PenStyle.Highlighter => "荧光笔",
+                PenStyle.Laser => _settings.Laser.Mode == LaserMode.Dot ? "点状激光" : "拖尾激光",
+                _ => "画笔"
+            }
+        };
+
+        StatusText.Text = $"{modeName} · {toolName}";
+        ModeDot.Fill = InkCanvas.ToolMode == ToolMode.Cursor
+            ? new SolidColorBrush(Color.FromRgb(156, 163, 175))
+            : (_isPptActive && !_isWhiteboardMode
+                ? new SolidColorBrush(Color.FromRgb(249, 115, 22))
+                : (_hasVideoBackground && _isWhiteboardMode
+                    ? new SolidColorBrush(Color.FromRgb(59, 130, 246))
+                    : new SolidColorBrush(Color.FromRgb(34, 197, 94))));
+    }
+
+    private void CloseAllPopovers()
+    {
+        HidePopoverAnimated(PenPopover);
+        HidePopoverAnimated(ShapePopover);
+        HidePopoverAnimated(BgPopover);
+        HidePopoverAnimated(ToolsPopover);
+        BtnBackgroundPanel.IsChecked = false;
+        BtnTools.IsChecked = false;
+    }
+
+    #endregion
+
+    #region PPT Slideshow Sync
+
+    private void OnPptStateChanged(object? sender, PptSlideState state)
+    {
+        _isPptActive = state.IsSlideShowActive;
+        _currentPptSlide = Math.Max(1, state.CurrentSlideIndex);
+        _totalPptSlides = Math.Max(1, state.TotalSlides);
+
+        Visibility pptVis = _isPptActive ? Visibility.Visible : Visibility.Collapsed;
+        PptControlsPanel.Visibility = pptVis;
+        PptLeftFlipBtn.Visibility = pptVis;
+        PptRightFlipBtn.Visibility = pptVis;
+
+        if (_isPptActive)
+        {
+            if (_isWhiteboardMode)
+                SetWhiteboardMode(false);
+            InkCanvas.SetPage(GetOrCreatePptPage(_currentPptSlide));
+        }
+        else if (!_isWhiteboardMode)
+        {
+            InkCanvas.SetPage(_screenPage);
+        }
+
+        UpdateToolbarState();
+        UpdateStatusBadge();
+        SnapDockToEdge(_settings.DockSnapMode, animate: true);
+    }
+
+    private WhiteboardPage GetOrCreatePptPage(int slideIndex)
+    {
+        if (!_pptSlidePages.TryGetValue(slideIndex, out var page))
+        {
+            page = new WhiteboardPage();
+            _pptSlidePages[slideIndex] = page;
+        }
+        return page;
+    }
+
+    private void BtnPptPrev_Click(object sender, RoutedEventArgs e) => _pptSync.PreviousSlide();
+    private void BtnPptNext_Click(object sender, RoutedEventArgs e) => _pptSync.NextSlide();
+    private void BtnPptExit_Click(object sender, RoutedEventArgs e) => _pptSync.ExitSlideShow();
+
+    #endregion
+
+    #region Toolbar Click Handlers
+
+    private void ToolCursor_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        ApplyToolMode(ToolMode.Cursor);
+        SnapDockToEdge(_settings.DockSnapMode, animate: true);
+    }
+
+    private void ToolPen_Click(object sender, RoutedEventArgs e)
+    {
+        bool wasPen = InkCanvas.ToolMode == ToolMode.Pen;
+        ApplyToolMode(ToolMode.Pen);
+        SnapDockToEdge(_settings.DockSnapMode, animate: true);
+
+        if (wasPen)
+        {
+            bool show = PenPopover.Visibility != Visibility.Visible;
+            CloseAllPopovers();
+            if (show)
+                ShowPopoverAnimated(PenPopover);
+        }
+        else
+        {
+            CloseAllPopovers();
+        }
+    }
+
+    private void ToolShape_Click(object sender, RoutedEventArgs e)
+    {
+        bool wasInShapeGroup = InkCanvas.ToolMode is not (ToolMode.Cursor or ToolMode.Pen or ToolMode.Lasso or ToolMode.Eraser);
+        if (!wasInShapeGroup)
+        {
+            // 点一下图形：默认直接进入「画笔自动识别」模式
+            CloseAllPopovers();
+            ApplyToolMode(ToolMode.AutoShape);
+            ShowToast("智能图形画笔：手绘自动识别（再点「图形」选择具体形状或画函数）");
+            return;
+        }
+
+        // 再点一下图形：打开图形与函数选择界面
+        bool show = ShapePopover.Visibility != Visibility.Visible;
+        CloseAllPopovers();
+        if (show)
+            ShowPopoverAnimated(ShapePopover);
+        BtnShape.IsChecked = true;
+    }
+
+    private void BtnTools_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = ToolsPopover.Visibility != Visibility.Visible;
+        CloseAllPopovers();
+        if (show)
+            ShowPopoverAnimated(ToolsPopover);
+        BtnTools.IsChecked = show;
+    }
+
+    private void ToolLasso_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        ApplyToolMode(ToolMode.Lasso);
+        ShowToast("套索模式：圈选笔迹后可拖动移动、复制或删除");
+    }
+
+    private void BtnLassoDuplicate_Click(object sender, RoutedEventArgs e) => InkCanvas.DuplicateSelectedStrokes();
+    private void BtnLassoDelete_Click(object sender, RoutedEventArgs e) => InkCanvas.DeleteSelectedStrokes();
+    private void BtnLassoClear_Click(object sender, RoutedEventArgs e) => InkCanvas.ClearSelection();
+
+    private void BtnOpenCountdown_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_countdownWindow != null && _countdownWindow.IsLoaded)
+        {
+            _countdownWindow.Activate();
+            return;
+        }
+        _countdownWindow = new CountdownWindow { Owner = this };
+        _countdownWindow.Closed += (_, _) => _countdownWindow = null;
+        _countdownWindow.Show();
+    }
+
+    private void BtnOpenRandomPicker_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_randomPickerWindow != null && _randomPickerWindow.IsLoaded)
+        {
+            _randomPickerWindow.Activate();
+            return;
+        }
+        _randomPickerWindow = new RandomPickerWindow { Owner = this };
+        _randomPickerWindow.Closed += (_, _) => _randomPickerWindow = null;
+        _randomPickerWindow.Show();
+    }
+
+    private void BtnToggleSpotlight_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        bool show = SpotlightLayer.Visibility != Visibility.Visible;
+        SpotlightLayer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+        {
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            _spotlightCenter = new Point(w * 0.5, h * 0.48);
+            UpdateSpotlightMask();
+        }
+    }
+
+    private void BtnCloseSpotlight_Click(object sender, RoutedEventArgs e)
+    {
+        SpotlightLayer.Visibility = Visibility.Collapsed;
+    }
+
+    private void Spotlight_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _isSpotlightDragging = true;
+        _spotlightCenter = e.GetPosition(SpotlightLayer);
+        UpdateSpotlightMask();
+        SpotlightLayer.CaptureMouse();
+    }
+
+    private void Spotlight_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isSpotlightDragging) return;
+        _spotlightCenter = e.GetPosition(SpotlightLayer);
+        UpdateSpotlightMask();
+    }
+
+    private void Spotlight_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isSpotlightDragging) return;
+        _isSpotlightDragging = false;
+        SpotlightLayer.ReleaseMouseCapture();
+    }
+
+    private void Spotlight_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        _spotlightRadius = Math.Clamp(_spotlightRadius + (e.Delta > 0 ? 18 : -18), 70, 440);
+        UpdateSpotlightMask();
+    }
+
+    private void UpdateSpotlightMask()
+    {
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        var full = new RectangleGeometry(new Rect(0, 0, w, h));
+        var hole = new EllipseGeometry(_spotlightCenter, _spotlightRadius, _spotlightRadius);
+        var combined = new CombinedGeometry(GeometryCombineMode.Exclude, full, hole);
+        combined.Freeze();
+        SpotlightMaskPath.Data = combined;
+    }
+
+    private void BtnOpenFunctionPlot_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new FunctionPlotWindow(InkCanvas.PenColor, InkCanvas.PenThickness)
+        {
+            Owner = this
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            double plotW = Math.Min(w * 0.68, 980);
+            double plotH = Math.Min(h * 0.72, 760);
+            Rect plotRect = new((w - plotW) * 0.5, (h - plotH) * 0.46, plotW, plotH);
+
+            var strokes = dlg.BuildCanvasStrokes(plotRect);
+            InkCanvas.AddCommittedStrokes(strokes);
+            ShowToast($"已绘制函数 y = {dlg.Expression}");
+        }
+    }
+
+    private void ShapeSelect_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag && Enum.TryParse<ToolMode>(tag, out var shapeMode))
+        {
+            CloseAllPopovers();
+            ApplyToolMode(shapeMode);
+        }
+    }
+
+    private void ToolEraser_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        ApplyToolMode(ToolMode.Eraser);
+    }
+
+    private void BtnClear_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        InkCanvas.ClearCurrentPage();
+    }
+
+    private void BtnUndo_Click(object sender, RoutedEventArgs e) => InkCanvas.Undo();
+    private void BtnRedo_Click(object sender, RoutedEventArgs e) => InkCanvas.Redo();
+
+    private void BtnWhiteboardMode_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        SetWhiteboardMode(!_isWhiteboardMode);
+    }
+
+    private void BtnBackgroundPanel_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = BgPopover.Visibility != Visibility.Visible;
+        CloseAllPopovers();
+        if (show)
+            ShowPopoverAnimated(BgPopover);
+        BtnBackgroundPanel.IsChecked = show;
+    }
+
+    private void PenStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<PenStyle>(tag, out var style))
+        {
+            InkCanvas.PenStyle = style;
+            _settings.LastPenStyle = style;
+            SettingsPersistence.Save(_settings);
+            BtnStyleCalligraphy.IsChecked = style == PenStyle.SeewoCalligraphy;
+            BtnStyleBallpoint.IsChecked = style == PenStyle.Ballpoint;
+            BtnStyleHighlighter.IsChecked = style == PenStyle.Highlighter;
+            BtnStyleLaser.IsChecked = style == PenStyle.Laser;
+            ApplyToolMode(ToolMode.Pen);
+        }
+    }
+
+    private void ColorSwatch_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is Button btn)
+        {
+            _longPressSwatch = btn;
+            _colorLongPressFired = false;
+            _colorLongPressTimer.Stop();
+            _colorLongPressTimer.Start();
+        }
+    }
+
+    private void ColorSwatch_PreviewMouseUp(object sender, MouseButtonEventArgs e)
+    {
+        _colorLongPressTimer.Stop();
+    }
+
+    private void ColorSwatch_MouseLeave(object sender, MouseEventArgs e)
+    {
+        _colorLongPressTimer.Stop();
+    }
+
+    private void OnColorLongPressTick(object? sender, EventArgs e)
+    {
+        _colorLongPressTimer.Stop();
+        if (_longPressSwatch == null)
+            return;
+
+        _colorLongPressFired = true;
+        var swatch = _longPressSwatch;
+        Color initial = Colors.White;
+        if (swatch.Tag is string hex)
+        {
+            try { initial = (Color)ColorConverter.ConvertFromString(hex); } catch { }
+        }
+
+        var picker = new ColorPickerWindow(initial) { Owner = this };
+        if (picker.ShowDialog() == true)
+        {
+            Color chosen = picker.SelectedColor;
+            string newHex = $"#FF{chosen.R:X2}{chosen.G:X2}{chosen.B:X2}";
+            swatch.Tag = newHex;
+            swatch.Background = new SolidColorBrush(chosen);
+            InkCanvas.PenColor = chosen;
+            PenColorDot.Fill = new SolidColorBrush(chosen);
+            ShowToast($"已自定义颜色 {newHex}");
+        }
+    }
+
+    private void ColorSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (_colorLongPressFired)
+        {
+            _colorLongPressFired = false;
+            return;
+        }
+
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            var color = (Color)ColorConverter.ConvertFromString(hex);
+            InkCanvas.PenColor = color;
+            _settings.Laser.Color = color;
+            _settings.LastPenColorHex = hex;
+            SettingsPersistence.Save(_settings);
+            PenColorDot.Fill = new SolidColorBrush(color);
+        }
+    }
+
+    private void BtnOpenColorPalette_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new ColorPickerWindow(InkCanvas.PenColor) { Owner = this };
+        if (picker.ShowDialog() == true)
+        {
+            Color chosen = picker.SelectedColor;
+            string hex = $"#FF{chosen.R:X2}{chosen.G:X2}{chosen.B:X2}";
+            InkCanvas.PenColor = chosen;
+            _settings.Laser.Color = chosen;
+            _settings.LastPenColorHex = hex;
+            SettingsPersistence.Save(_settings);
+            PenColorDot.Fill = new SolidColorBrush(chosen);
+            ShowToast($"已选用颜色 #{chosen.R:X2}{chosen.G:X2}{chosen.B:X2}");
+        }
+    }
+
+    private void GnThicknessPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string valStr && double.TryParse(valStr, out double thickness))
+        {
+            ThicknessSlider.Value = thickness;
+            GnThickThin.IsChecked = Math.Abs(thickness - 3.5) < 0.5;
+            GnThickMed.IsChecked = Math.Abs(thickness - 6.5) < 0.5;
+            GnThickBold.IsChecked = Math.Abs(thickness - 13.0) < 0.5;
+        }
+    }
+
+    private void ThicknessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isUiReady)
+            return;
+
+        InkCanvas.PenThickness = e.NewValue;
+        _settings.LastPenThickness = e.NewValue;
+        _settings.Laser.Size = e.NewValue;
+        ThicknessValueText.Text = $"{e.NewValue:0.0}px";
+        SettingsPersistence.Save(_settings);
+    }
+
+    #endregion
+
+    #region Background & Video Engine
+
+    private void BgPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string hex)
+            return;
+
+        ApplyWhiteboardColor((Color)ColorConverter.ConvertFromString(hex));
+    }
+
+    private void BtnCustomBoardColor_Click(object sender, RoutedEventArgs e)
+    {
+        Color current = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
+        var picker = new ColorPickerWindow(current) { Owner = this };
+        if (picker.ShowDialog() == true)
+        {
+            ApplyWhiteboardColor(picker.SelectedColor);
+        }
+    }
+
+    private void ApplyWhiteboardColor(Color c)
+    {
+        SetWhiteboardMode(true);
+        SolidBgBorder.Background = new SolidColorBrush(c);
+        _settings.LastBoardColorHex = $"#FF{c.R:X2}{c.G:X2}{c.B:X2}";
+        SettingsPersistence.Save(_settings);
+
+        // 根据底色明度自动避免笔色与底色融为一体
+        double luma = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B;
+        if (luma > 180 && InkCanvas.PenColor == Colors.White)
+        {
+            InkCanvas.PenColor = Color.FromRgb(17, 24, 39);
+            PenColorDot.Fill = new SolidColorBrush(InkCanvas.PenColor);
+        }
+        else if (luma < 90 && InkCanvas.PenColor == Color.FromRgb(17, 24, 39))
+        {
+            InkCanvas.PenColor = Colors.White;
+            PenColorDot.Fill = Brushes.White;
+        }
+    }
+
+    private void BtnResetPan_Click(object sender, RoutedEventArgs e) => InkCanvas.ResetPanOffset();
+
+    private void BtnGridToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _isGridVisible = BtnGridToggle.IsChecked == true;
+        _settings.WhiteboardGridStyle = _isGridVisible
+            ? (_settings.WhiteboardGridStyle == WhiteboardGridStyle.None ? WhiteboardGridStyle.Grid : _settings.WhiteboardGridStyle)
+            : WhiteboardGridStyle.None;
+        SettingsPersistence.Save(_settings);
+        GridOverlay.Visibility = _isGridVisible ? Visibility.Visible : Visibility.Collapsed;
+        if (_isGridVisible)
+        {
+            SetWhiteboardMode(true);
+            RedrawTeachingGrid();
+        }
+    }
+
+    private void RedrawTeachingGrid()
+    {
+        GridOverlay.Children.Clear();
+        if (_settings.WhiteboardGridStyle == WhiteboardGridStyle.None)
+            return;
+
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double step = Math.Clamp(_settings.WhiteboardGridSpacing, 24.0, 96.0);
+        byte alpha = (byte)Math.Clamp(_settings.WhiteboardGridOpacity * 255, 18, 175);
+
+        Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
+        double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
+        Color ink = luma > 155 ? Color.FromArgb(alpha, 30, 41, 59) : Color.FromArgb(alpha, 255, 255, 255);
+        var lineBrush = new SolidColorBrush(ink);
+        lineBrush.Freeze();
+
+        switch (_settings.WhiteboardGridStyle)
+        {
+            case WhiteboardGridStyle.Grid:
+                for (double x = step; x < w; x += step)
+                    GridOverlay.Children.Add(new Line { X1 = x, Y1 = 0, X2 = x, Y2 = h, Stroke = lineBrush, StrokeThickness = 1 });
+                for (double y = step; y < h; y += step)
+                    GridOverlay.Children.Add(new Line { X1 = 0, Y1 = y, X2 = w, Y2 = y, Stroke = lineBrush, StrokeThickness = 1 });
+                break;
+
+            case WhiteboardGridStyle.Ruled:
+                for (double y = step; y < h; y += step)
+                    GridOverlay.Children.Add(new Line { X1 = 0, Y1 = y, X2 = w, Y2 = y, Stroke = lineBrush, StrokeThickness = 1 });
+                break;
+
+            case WhiteboardGridStyle.Dot:
+                var dotGeo = new StreamGeometry();
+                using (var ctx = dotGeo.Open())
+                {
+                    for (double x = step; x < w; x += step)
+                    {
+                        for (double y = step; y < h; y += step)
+                        {
+                            ctx.BeginFigure(new Point(x - 1.4, y), true, true);
+                            ctx.ArcTo(new Point(x + 1.4, y), new Size(1.4, 1.4), 0, false, SweepDirection.Clockwise, false, false);
+                            ctx.ArcTo(new Point(x - 1.4, y), new Size(1.4, 1.4), 0, false, SweepDirection.Clockwise, false, false);
+                        }
+                    }
+                }
+                dotGeo.Freeze();
+                GridOverlay.Children.Add(new System.Windows.Shapes.Path { Data = dotGeo, Fill = lineBrush });
+                break;
+
+            case WhiteboardGridStyle.Cross:
+                double cx = w * 0.5;
+                double cy = h * 0.5;
+                var axisBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(230, alpha + 70), ink.R, ink.G, ink.B));
+                axisBrush.Freeze();
+                for (double x = step; x < w; x += step)
+                    GridOverlay.Children.Add(new Line { X1 = x, Y1 = 0, X2 = x, Y2 = h, Stroke = lineBrush, StrokeThickness = 0.8 });
+                for (double y = step; y < h; y += step)
+                    GridOverlay.Children.Add(new Line { X1 = 0, Y1 = y, X2 = w, Y2 = y, Stroke = lineBrush, StrokeThickness = 0.8 });
+                GridOverlay.Children.Add(new Line { X1 = 0, Y1 = cy, X2 = w, Y2 = cy, Stroke = axisBrush, StrokeThickness = 1.8 });
+                GridOverlay.Children.Add(new Line { X1 = cx, Y1 = 0, X2 = cx, Y2 = h, Stroke = axisBrush, StrokeThickness = 1.8 });
+                break;
+        }
+    }
+
+    private void BtnLoadVideo_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new OpenFileDialog
+        {
+            Title = "选择教学白板视频背景",
+            Filter = "视频文件 (*.mp4;*.wmv;*.mov;*.avi;*.mkv;*.m4v)|*.mp4;*.wmv;*.mov;*.avi;*.mkv;*.m4v|所有文件 (*.*)|*.*"
+        };
+
+        if (dlg.ShowDialog(this) == true)
+            LoadVideoBackground(dlg.FileName);
+    }
+
+    private void LoadVideoBackground(string filePath)
+    {
+        try
+        {
+            BgImage.Visibility = Visibility.Collapsed;
+            BgImage.Source = null;
+
+            BgVideo.Stop();
+            BgVideo.Source = new Uri(filePath, UriKind.Absolute);
+            BgVideo.Visibility = Visibility.Visible;
+            BgVideo.SpeedRatio = _videoSpeeds[_videoSpeedIndex];
+            BgVideo.Play();
+
+            _hasVideoBackground = true;
+            _isVideoPlaying = true;
+            BtnVideoPlayPause.Content = "⏸ 暂停";
+            VideoDimmer.Visibility = Visibility.Visible;
+            VideoDimmer.Background = new SolidColorBrush(Color.FromArgb((byte)(VideoDimSlider.Value * 255), 0, 0, 0));
+
+            SetWhiteboardMode(true);
+            VideoControlBar.Visibility = Visibility.Visible;
+            _videoProgressTimer.Start();
+            UpdateStatusBadge();
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法加载视频背景：{ex.Message}", "视频加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void BtnLoadImage_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new OpenFileDialog
+        {
+            Title = "选择教学白板图片背景",
+            Filter = "图片文件 (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|所有文件 (*.*)|*.*"
+        };
+
+        if (dlg.ShowDialog(this) == true)
+            LoadImageBackground(dlg.FileName);
+    }
+
+    private void LoadImageBackground(string filePath)
+    {
+        try
+        {
+            StopAndClearVideo();
+            var bitmap = new BitmapImage();
+            bitmap.BeginInit();
+            bitmap.CacheOption = BitmapCacheOption.OnLoad;
+            bitmap.UriSource = new Uri(filePath, UriKind.Absolute);
+            bitmap.EndInit();
+            bitmap.Freeze();
+
+            BgImage.Source = bitmap;
+            BgImage.Visibility = Visibility.Visible;
+            SetWhiteboardMode(true);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法加载图片背景：{ex.Message}", "图片加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void BtnToggleCamera_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_hasCameraActive)
+        {
+            await StopCameraAsync();
+            return;
+        }
+
+        await StartCameraAsync(_cameraDeviceIndex);
+        BtnVisualizerDock.IsChecked = _hasCameraActive;
+    }
+
+    private async void BtnOpenPhoneCast_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_hasCameraActive)
+            await StopCameraAsync();
+        StopAndClearVideo();
+
+        try
+        {
+            if (!_phoneCastServer.IsRunning)
+            {
+                _phoneCastServer.Start();
+            }
+
+            _hasPhoneCastActive = true;
+            BtnPhoneCastDock.IsChecked = true;
+            if (_phoneCastWindow == null || !_phoneCastWindow.IsLoaded)
+            {
+                _phoneCastWindow = new PhoneCastWindow(_phoneCastServer) { Owner = this };
+                _phoneCastWindow.StopServiceRequested += (_, _) => StopPhoneCast();
+                _phoneCastWindow.Closed += (_, _) => _phoneCastWindow = null;
+                _phoneCastWindow.Show();
+            }
+            else
+            {
+                _phoneCastWindow.Show();
+                _phoneCastWindow.Activate();
+            }
+        }
+        catch (Exception ex)
+        {
+            _hasPhoneCastActive = false;
+            BtnPhoneCastDock.IsChecked = false;
+            MessageBox.Show(this, $"无法启动手机扫码服务：{ex.Message}", "手机无线传屏", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void ShowCurrentPhonePhoto()
+    {
+        if (_phonePhotos.Count == 0)
+        {
+            MultiPhotoGrid.Visibility = Visibility.Collapsed;
+            MultiPhotoGrid.Children.Clear();
+            CameraFeedImage.Visibility = Visibility.Collapsed;
+            PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _phonePhotoIndex = Math.Clamp(_phonePhotoIndex, 0, _phonePhotos.Count - 1);
+        CameraNameText.Text = _isMultiPhotoGridMode && _phonePhotos.Count > 1
+            ? $"📱 同屏对比 ({_phonePhotos.Count}张)"
+            : "📱 手机相册";
+        PhonePhotoNavPanel.Visibility = Visibility.Visible;
+        PhonePhotoIndexText.Text = $"图 {_phonePhotoIndex + 1}/{_phonePhotos.Count}";
+        BtnMultiPhotoToggle.IsChecked = _isMultiPhotoGridMode;
+        BtnMultiPhotoToggle.Content = _isMultiPhotoGridMode ? "⛶ 单图" : "⊞ 同屏";
+
+        if (_isMultiPhotoGridMode && _phonePhotos.Count > 1)
+        {
+            CameraFeedImage.Visibility = Visibility.Collapsed;
+            RebuildMultiPhotoGrid();
+            MultiPhotoGrid.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            MultiPhotoGrid.Visibility = Visibility.Collapsed;
+            CameraFeedImage.Source = _phonePhotos[_phonePhotoIndex];
+            CameraFeedImage.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void RebuildMultiPhotoGrid()
+    {
+        MultiPhotoGrid.Children.Clear();
+        int count = _phonePhotos.Count;
+        if (count == 0) return;
+
+        int cols = count switch
+        {
+            1 => 1,
+            2 => 2,
+            <= 4 => 2,
+            <= 9 => 3,
+            _ => 4
+        };
+        int rows = (int)Math.Ceiling(count / (double)cols);
+        MultiPhotoGrid.Columns = cols;
+        MultiPhotoGrid.Rows = rows;
+
+        Stretch stretch = _settings.MediaFitMode == MediaFitMode.UniformToFill
+            ? Stretch.UniformToFill
+            : Stretch.Uniform;
+
+        for (int i = 0; i < count; i++)
+        {
+            var img = new Image
+            {
+                Source = _phonePhotos[i],
+                Stretch = stretch,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                VerticalAlignment = VerticalAlignment.Stretch,
+                LayoutTransform = new RotateTransform(_cameraRotation)
+            };
+            RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+            var badge = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(180, 15, 23, 42)),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(7, 2, 7, 2),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Margin = new Thickness(8),
+                IsHitTestVisible = false,
+                Child = new TextBlock
+                {
+                    Text = $"图 {i + 1}",
+                    Foreground = Brushes.White,
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold
+                }
+            };
+
+            var cellGrid = new Grid { ClipToBounds = true };
+            cellGrid.Children.Add(img);
+            cellGrid.Children.Add(badge);
+
+            var card = new Border
+            {
+                Margin = new Thickness(6),
+                CornerRadius = new CornerRadius(12),
+                Background = new SolidColorBrush(Color.FromArgb(140, 15, 23, 42)),
+                BorderBrush = new SolidColorBrush(Color.FromArgb(90, 255, 255, 255)),
+                BorderThickness = new Thickness(1),
+                ClipToBounds = true,
+                Child = cellGrid
+            };
+            MultiPhotoGrid.Children.Add(card);
+        }
+    }
+
+    private void BtnMultiPhotoToggle_Click(object sender, RoutedEventArgs e)
+    {
+        _isMultiPhotoGridMode = BtnMultiPhotoToggle.IsChecked == true;
+        if (_isMultiPhotoGridMode && _phonePhotos.Count < 2)
+        {
+            ShowToast("上传 2 张及以上照片即可同屏并排对比");
+        }
+        ShowCurrentPhonePhoto();
+    }
+
+    private void BtnClearPhonePhotos_Click(object sender, RoutedEventArgs e)
+    {
+        _phonePhotos.Clear();
+        _phonePhotoIndex = -1;
+        _isMultiPhotoGridMode = false;
+        MultiPhotoGrid.Children.Clear();
+        MultiPhotoGrid.Visibility = Visibility.Collapsed;
+        CameraFeedImage.Source = null;
+        CameraFeedImage.Visibility = Visibility.Collapsed;
+        PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
+        ShowToast("已清空手机照片列表");
+    }
+
+    private void BtnPrevPhonePhoto_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phonePhotoIndex > 0)
+        {
+            _isMultiPhotoGridMode = false;
+            _phonePhotoIndex--;
+            ShowCurrentPhonePhoto();
+        }
+    }
+
+    private void BtnNextPhonePhoto_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phonePhotoIndex < _phonePhotos.Count - 1)
+        {
+            _isMultiPhotoGridMode = false;
+            _phonePhotoIndex++;
+            ShowCurrentPhonePhoto();
+        }
+    }
+
+    private void StopPhoneCast()
+    {
+        _hasPhoneCastActive = false;
+        _phoneCastFirstFrameReceived = false;
+        _isMultiPhotoGridMode = false;
+        _phonePhotos.Clear();
+        _phonePhotoIndex = -1;
+        MultiPhotoGrid.Children.Clear();
+        MultiPhotoGrid.Visibility = Visibility.Collapsed;
+        PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
+        BtnPhoneCastDock.IsChecked = false;
+        _phoneCastServer.Stop();
+        if (!_hasCameraActive)
+        {
+            CameraFeedImage.Visibility = Visibility.Collapsed;
+            CameraFeedImage.Source = null;
+            MediaBackdropBorder.Visibility = Visibility.Collapsed;
+            CameraControlBar.Visibility = Visibility.Collapsed;
+        }
+        BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
+        BtnCameraSwitch.Visibility = Visibility.Visible;
+        UpdateStatusBadge();
+    }
+
+    private async Task StartCameraAsync(int deviceIndex)
+    {
+        try
+        {
+            if (_hasPhoneCastActive)
+                StopPhoneCast();
+            StopAndClearVideo();
+            BgImage.Source = null;
+            BgImage.Visibility = Visibility.Collapsed;
+
+            bool ok = await _cameraService.StartAsync(deviceIndex);
+            if (!ok)
+            {
+                MessageBox.Show(this, "未检测到可用的摄像头或实物展台设备，请检查连接与系统摄像头权限。", "实物展台", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            _hasCameraActive = true;
+            _cameraZoom = 1.0;
+            BtnVisualizerDock.IsChecked = true;
+            ApplyMediaFitMode();
+            CameraFeedImage.Visibility = Visibility.Visible;
+            MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
+            CameraControlBar.Visibility = Visibility.Visible;
+            BtnCameraSwitch.Visibility = Visibility.Visible;
+            BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
+            CameraNameText.Text = $"📹 {_cameraService.ActiveCameraName}";
+            BtnCameraFreeze.IsChecked = false;
+            ApplyCameraTransform();
+            SetWhiteboardMode(true);
+            ShowToast($"实物展台已开启：{_cameraService.ActiveCameraName}");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法启动摄像头：{ex.Message}", "实物展台错误", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async Task StopCameraAsync()
+    {
+        _hasCameraActive = false;
+        BtnVisualizerDock.IsChecked = false;
+        await _cameraService.StopAsync();
+        CameraFeedImage.Visibility = Visibility.Collapsed;
+        CameraFeedImage.Source = null;
+        MediaBackdropBorder.Visibility = Visibility.Collapsed;
+        CameraControlBar.Visibility = Visibility.Collapsed;
+        UpdateStatusBadge();
+    }
+
+    private async void BtnCameraSwitch_Click(object sender, RoutedEventArgs e)
+    {
+        var cams = _cameraService.GetAvailableCameras();
+        if (cams.Count <= 1)
+        {
+            ShowToast("当前仅检测到 1 个摄像头设备");
+            return;
+        }
+        _cameraDeviceIndex = (_cameraDeviceIndex + 1) % cams.Count;
+        await StartCameraAsync(_cameraDeviceIndex);
+    }
+
+    private void BtnCameraFitMode_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.MediaFitMode = _settings.MediaFitMode == MediaFitMode.Uniform
+            ? MediaFitMode.UniformToFill
+            : MediaFitMode.Uniform;
+        _cameraZoom = 1.0;
+        ApplyMediaFitMode();
+        ApplyCameraTransform();
+        SettingsPersistence.Save(_settings);
+        ShowToast(_settings.MediaFitMode == MediaFitMode.Uniform ? "画面已设为自适应完整显示" : "画面已设为铺满全屏");
+    }
+
+    private void BtnCameraZoomReset_Click(object sender, RoutedEventArgs e)
+    {
+        _cameraZoom = 1.0;
+        ApplyCameraTransform();
+        ShowToast("已重置为自适应 1.0x");
+    }
+
+    private void BtnCameraRotate_Click(object sender, RoutedEventArgs e)
+    {
+        _cameraRotation = (_cameraRotation + 90) % 360;
+        ApplyCameraTransform();
+    }
+
+    private void BtnCameraMirror_Click(object sender, RoutedEventArgs e)
+    {
+        _cameraMirrored = BtnCameraMirror.IsChecked == true;
+        ApplyCameraTransform();
+    }
+
+    private void BtnCameraFreeze_Click(object sender, RoutedEventArgs e)
+    {
+        bool frozen = BtnCameraFreeze.IsChecked == true;
+        _cameraService.IsFrozen = frozen;
+        _phoneCastServer.IsFrozen = frozen;
+        BtnCameraFreeze.Content = frozen ? "▶ 恢复" : "❄ 定格";
+    }
+
+    private void BtnCameraZoomIn_Click(object sender, RoutedEventArgs e)
+    {
+        _cameraZoom = Math.Min(5.0, Math.Round(_cameraZoom + 0.25, 2));
+        ApplyCameraTransform();
+    }
+
+    private void BtnCameraZoomOut_Click(object sender, RoutedEventArgs e)
+    {
+        _cameraZoom = Math.Max(0.5, Math.Round(_cameraZoom - 0.25, 2));
+        ApplyCameraTransform();
+    }
+
+    private void ApplyCameraTransform()
+    {
+        CameraRotateTransform.Angle = _cameraRotation;
+        CameraScaleTransform.ScaleX = _cameraMirrored ? -_cameraZoom : _cameraZoom;
+        CameraScaleTransform.ScaleY = _cameraZoom;
+        MultiPhotoScaleTransform.ScaleX = _cameraZoom;
+        MultiPhotoScaleTransform.ScaleY = _cameraZoom;
+        if (_isMultiPhotoGridMode && _phonePhotos.Count > 1)
+            RebuildMultiPhotoGrid();
+        BtnCameraZoomReset.Content = $"{_cameraZoom:0.0}x";
+    }
+
+    private async void BtnCloseCamera_Click(object sender, RoutedEventArgs e)
+    {
+        if (_hasPhoneCastActive)
+            StopPhoneCast();
+        if (_hasCameraActive)
+            await StopCameraAsync();
+    }
+
+    private async void BtnClearMediaBg_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        StopAndClearVideo();
+        if (_hasPhoneCastActive)
+            StopPhoneCast();
+        if (_hasCameraActive)
+            await StopCameraAsync();
+        BgImage.Source = null;
+        BgImage.Visibility = Visibility.Collapsed;
+        UpdateStatusBadge();
+    }
+
+    private void StopAndClearVideo()
+    {
+        _videoProgressTimer.Stop();
+        BgVideo.Stop();
+        BgVideo.Source = null;
+        BgVideo.Visibility = Visibility.Collapsed;
+        VideoDimmer.Visibility = Visibility.Collapsed;
+        VideoControlBar.Visibility = Visibility.Collapsed;
+        _hasVideoBackground = false;
+        _isVideoPlaying = false;
+    }
+
+    private void BgVideo_MediaOpened(object sender, RoutedEventArgs e)
+    {
+        if (BgVideo.NaturalDuration.HasTimeSpan)
+        {
+            VideoSeekSlider.Maximum = BgVideo.NaturalDuration.TimeSpan.TotalSeconds;
+            UpdateVideoTimeText();
+        }
+    }
+
+    private void BgVideo_MediaEnded(object sender, RoutedEventArgs e)
+    {
+        if (BtnVideoLoop.IsChecked == true)
+        {
+            BgVideo.Position = TimeSpan.Zero;
+            BgVideo.Play();
+            _isVideoPlaying = true;
+            BtnVideoPlayPause.Content = "⏸ 暂停";
+        }
+        else
+        {
+            _isVideoPlaying = false;
+            BtnVideoPlayPause.Content = "▶ 播放";
+        }
+    }
+
+    private void BgVideo_MediaFailed(object? sender, ExceptionRoutedEventArgs e)
+    {
+        MessageBox.Show(this, $"视频解码失败：{e.ErrorException?.Message ?? "未知格式错误"}\n建议使用标准 H.264 MP4/WMV 视频。",
+            "视频背景提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+        StopAndClearVideo();
+    }
+
+    private void VideoProgressTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_hasVideoBackground || _isScrubbingVideo || !BgVideo.NaturalDuration.HasTimeSpan)
+            return;
+
+        VideoSeekSlider.Value = BgVideo.Position.TotalSeconds;
+        UpdateVideoTimeText();
+    }
+
+    private void UpdateVideoTimeText()
+    {
+        if (!BgVideo.NaturalDuration.HasTimeSpan)
+            return;
+
+        VideoTimeText.Text = $"{BgVideo.Position:mm\\:ss} / {BgVideo.NaturalDuration.TimeSpan:mm\\:ss}";
+    }
+
+    private void BtnVideoPlayPause_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_hasVideoBackground)
+            return;
+
+        if (_isVideoPlaying)
+        {
+            BgVideo.Pause();
+            _isVideoPlaying = false;
+            BtnVideoPlayPause.Content = "▶ 播放";
+        }
+        else
+        {
+            BgVideo.Play();
+            _isVideoPlaying = true;
+            BtnVideoPlayPause.Content = "⏸ 暂停";
+        }
+    }
+
+    private void VideoSeekSlider_DragStart(object sender, MouseButtonEventArgs e) => _isScrubbingVideo = true;
+
+    private void VideoSeekSlider_DragEnd(object sender, MouseButtonEventArgs e)
+    {
+        _isScrubbingVideo = false;
+        if (_hasVideoBackground)
+        {
+            BgVideo.Position = TimeSpan.FromSeconds(VideoSeekSlider.Value);
+            UpdateVideoTimeText();
+        }
+    }
+
+    private void BtnVideoSpeed_Click(object sender, RoutedEventArgs e)
+    {
+        _videoSpeedIndex = (_videoSpeedIndex + 1) % _videoSpeeds.Length;
+        double speed = _videoSpeeds[_videoSpeedIndex];
+        BgVideo.SpeedRatio = speed;
+        BtnVideoSpeed.Content = $"{speed:0.0}x";
+    }
+
+    private void BtnVideoMute_Click(object sender, RoutedEventArgs e)
+    {
+        bool muted = BtnVideoMute.IsChecked == true;
+        BgVideo.IsMuted = muted;
+        BtnVideoMute.Content = muted ? "🔇" : "🔊";
+    }
+
+    private void VideoDimSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isUiReady || VideoDimmer == null)
+            return;
+
+        byte alpha = (byte)Math.Clamp(e.NewValue * 255, 0, 220);
+        VideoDimmer.Background = new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0));
+    }
+
+    private void BtnVideoStretch_Click(object sender, RoutedEventArgs e)
+    {
+        if (BgVideo.Stretch == Stretch.Uniform)
+        {
+            BgVideo.Stretch = Stretch.UniformToFill;
+            BtnVideoStretch.Content = "适应";
+        }
+        else
+        {
+            BgVideo.Stretch = Stretch.Uniform;
+            BtnVideoStretch.Content = "铺满";
+        }
+    }
+
+    #endregion
+
+    #region Multi-Page Whiteboard
+
+    private void BtnPrevPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentBoardPageIndex > 0)
+        {
+            _currentBoardPageIndex--;
+            InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+            UpdateToolbarState();
+        }
+    }
+
+    private void BtnNextPage_Click(object sender, RoutedEventArgs e)
+    {
+        if (_currentBoardPageIndex < _boardPages.Count - 1)
+        {
+            _currentBoardPageIndex++;
+            InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+            UpdateToolbarState();
+        }
+    }
+
+    private void BtnAddPage_Click(object sender, RoutedEventArgs e)
+    {
+        _boardPages.Add(new WhiteboardPage());
+        _currentBoardPageIndex = _boardPages.Count - 1;
+        InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+        UpdateToolbarState();
+    }
+
+    #endregion
+
+    #region Snapshot, Collapse/Expand, Dock Dragging & Shortcuts
+
+    private void BtnSnapshot_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new SaveFileDialog
+        {
+            Title = "导出当前白板截图",
+            Filter = "PNG 图片 (*.png)|*.png",
+            FileName = $"SeewoInkBoard_{DateTime.Now:yyyyMMdd_HHmmss}.png"
+        };
+
+        if (dlg.ShowDialog(this) != true)
+            return;
+
+        UiOverlayCanvas.Visibility = Visibility.Hidden;
+        StatusBadge.Visibility = Visibility.Hidden;
+        ToastBadge.Visibility = Visibility.Hidden;
+        UpdateLayout();
+
+        try
+        {
+            int width = (int)Math.Max(1, ActualWidth);
+            int height = (int)Math.Max(1, ActualHeight);
+            var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(RootGrid);
+
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(rtb));
+            using var fs = File.Create(dlg.FileName);
+            encoder.Save(fs);
+            ShowToast($"已保存截图：{System.IO.Path.GetFileName(dlg.FileName)}");
+        }
+        finally
+        {
+            UiOverlayCanvas.Visibility = Visibility.Visible;
+            StatusBadge.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void BtnCollapse_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        double curScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        var shrink = new DoubleAnimation(curScale, curScale * 0.85, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+        };
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160));
+        fade.Completed += (_, _) =>
+        {
+            DockContainer.Visibility = Visibility.Collapsed;
+            FloatingBall.Visibility = Visibility.Visible;
+            var pop = new DoubleAnimation(0.5, 1.0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 }
+            };
+            BallScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
+            BallScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
+        };
+        DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, shrink);
+        DockScale.BeginAnimation(ScaleTransform.ScaleYProperty, shrink);
+        DockContainer.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void FloatingBall_Click(object sender, MouseButtonEventArgs e)
+    {
+        FloatingBall.Visibility = Visibility.Collapsed;
+        DockContainer.Visibility = Visibility.Visible;
+        double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        var grow = new DoubleAnimation(targetScale * 0.88, targetScale, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200));
+        DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
+        DockScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
+        DockContainer.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void BtnExit_Click(object sender, RoutedEventArgs e)
+    {
+        StopAndClearVideo();
+        Close();
+    }
+
+    private void DockDragHandle_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingDock = true;
+        DockContainer.BeginAnimation(Canvas.LeftProperty, null);
+        _dockDragStartMouse = e.GetPosition(UiOverlayCanvas);
+
+        double left = Canvas.GetLeft(DockContainer);
+        if (double.IsNaN(left)) left = 200;
+        double top = Canvas.GetTop(DockContainer);
+        if (double.IsNaN(top))
+        {
+            double bottom = Canvas.GetBottom(DockContainer);
+            if (double.IsNaN(bottom)) bottom = 22;
+            top = ActualHeight - DockContainer.ActualHeight - bottom;
+            Canvas.SetBottom(DockContainer, double.NaN);
+            Canvas.SetTop(DockContainer, top);
+        }
+
+        _dockStartLeft = left;
+        _dockStartTop = top;
+        DockDragHandle.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void DockDragHandle_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingDock)
+            return;
+
+        Point pos = e.GetPosition(UiOverlayCanvas);
+        double newLeft = Math.Clamp(_dockStartLeft + (pos.X - _dockDragStartMouse.X), 8, Math.Max(8, ActualWidth - DockContainer.ActualWidth - 8));
+        double newTop = Math.Clamp(_dockStartTop + (pos.Y - _dockDragStartMouse.Y), 8, Math.Max(8, ActualHeight - DockContainer.ActualHeight - 8));
+
+        Canvas.SetLeft(DockContainer, newLeft);
+        Canvas.SetTop(DockContainer, newTop);
+    }
+
+    private void DockDragHandle_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isDraggingDock)
+            return;
+
+        _isDraggingDock = false;
+        DockDragHandle.ReleaseMouseCapture();
+    }
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop))
+            return;
+
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files && files.Length > 0)
+        {
+            string file = files[0];
+            string ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
+            if (ext is ".mp4" or ".wmv" or ".mov" or ".avi" or ".mkv" or ".m4v")
+                LoadVideoBackground(file);
+            else if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
+                LoadImageBackground(file);
+        }
+    }
+
+    private void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            if (e.Key == Key.Z) { InkCanvas.Undo(); e.Handled = true; }
+            else if (e.Key == Key.Y) { InkCanvas.Redo(); e.Handled = true; }
+        }
+        else if (e.Key == Key.Escape)
+        {
+            if (SpotlightLayer.Visibility == Visibility.Visible)
+            {
+                SpotlightLayer.Visibility = Visibility.Collapsed;
+            }
+            else if (PenPopover.Visibility == Visibility.Visible ||
+                ShapePopover.Visibility == Visibility.Visible ||
+                BgPopover.Visibility == Visibility.Visible ||
+                ToolsPopover.Visibility == Visibility.Visible)
+            {
+                CloseAllPopovers();
+            }
+            else
+            {
+                ApplyToolMode(ToolMode.Cursor);
+                SnapDockToEdge(_settings.DockSnapMode, animate: true);
+            }
+            e.Handled = true;
+        }
+        else if (e.Key == Key.B)
+        {
+            SetWhiteboardMode(!_isWhiteboardMode);
+            e.Handled = true;
+        }
+        else if ((e.Key == Key.Delete || e.Key == Key.Back) && InkCanvas.HasSelection)
+        {
+            InkCanvas.DeleteSelectedStrokes();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Space && _isWhiteboardMode && _hasVideoBackground)
+        {
+            BtnVideoPlayPause_Click(sender, e);
+            e.Handled = true;
+        }
+    }
+
+    #endregion
+}

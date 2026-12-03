@@ -1,0 +1,914 @@
+﻿<Window x:Class="SeewoInkBoard.Settings.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
+        Title="SeewoInkBoard 设置中心"
+        Width="940"
+        Height="660"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        WindowStartupLocation="CenterOwner"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False">
+
+    <Window.Resources>
+        <!-- 滑块数值胶囊标签 -->
+        <Style x:Key="ValueChipBorderStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource IcaActiveBgBrush}"/>
+            <Setter Property="CornerRadius" Value="7"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="HorizontalAlignment" Value="Right"/>
+            <Setter Property="MinWidth" Value="58"/>
+        </Style>
+
+        <!-- 卡片标题图标徽章 -->
+        <Style x:Key="CardIconTileStyle" TargetType="Border">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Background" Value="{DynamicResource IcaActiveBgBrush}"/>
+            <Setter Property="Margin" Value="0,0,10,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+
+        <!-- 主页快捷入口卡片 -->
+        <Style x:Key="QuickTileButtonStyle" TargetType="Button">
+            <Setter Property="Background" Value="{DynamicResource CardBgBrush}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="14,12"/>
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Left"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="14"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource ButtonHoverBrush}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Border Margin="14"
+            Background="{DynamicResource PanelBgBrush}"
+            BorderBrush="{DynamicResource DockBorderBrush}"
+            BorderThickness="1"
+            CornerRadius="22">
+        <Border.Effect>
+            <DropShadowEffect Color="Black" BlurRadius="36" ShadowDepth="10" Opacity="0.58"/>
+        </Border.Effect>
+
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="226"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- 左侧 Fluent NavigationView 侧栏 -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource SidebarBgBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="0,0,1,0"
+                    CornerRadius="22,0,0,22"
+                    Padding="13,18">
+                <DockPanel>
+                    <!-- 品牌头部（可拖动） -->
+                    <StackPanel DockPanel.Dock="Top" Margin="6,0,6,14" MouseLeftButtonDown="Header_MouseLeftButtonDown" Cursor="SizeAll">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Border Width="34" Height="34" CornerRadius="10" Background="{DynamicResource AccentGradientBrush}" Margin="0,0,11,0">
+                                <ic:SymbolIcon Symbol="InkingTool" FontSize="18" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="SeewoInkBoard" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="Bold" FontSize="14.5"/>
+                                <TextBlock Text="课堂白板设置中心" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,1,0,0"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <!-- 快捷搜索框 -->
+                    <Border DockPanel.Dock="Top" Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Margin="2,0,2,14" Padding="10,0">
+                        <DockPanel Height="34">
+                            <ic:SymbolIcon Symbol="Search" FontSize="14" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                            <TextBox x:Name="SearchBox"
+                                     Background="Transparent"
+                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                     CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                     BorderThickness="0"
+                                     FontSize="12"
+                                     VerticalContentAlignment="Center"
+                                     ToolTip="搜索设置：去抖、白板、网格、自适应、光晕、激光、启动、手掌、PPT"
+                                     TextChanged="SearchBox_TextChanged"/>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- 底部关于项 -->
+                    <ToggleButton x:Name="NavAbout" DockPanel.Dock="Bottom" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="About">
+                        <StackPanel Orientation="Horizontal">
+                            <ic:SymbolIcon Symbol="Info" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="快捷键与关于" FontSize="13" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </ToggleButton>
+
+                    <!-- 主导航列表 -->
+                    <StackPanel>
+                        <ToggleButton x:Name="NavHome" IsChecked="True" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Home">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Home" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="主页概览" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+
+                        <TextBlock Text="书写与绘图" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="12,13,0,5"/>
+
+                        <ToggleButton x:Name="NavPen" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Pen">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="InkingTool" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="画笔与去抖" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="NavShape" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Shape">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Shapes" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="智能图形识别" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="NavLaser" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Laser">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Target" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="激光笔" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+
+                        <TextBlock Text="白板与展示" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="12,13,0,5"/>
+
+                        <ToggleButton x:Name="NavWhiteboard" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Whiteboard">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Whiteboard" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="教学白板" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+
+                        <TextBlock Text="外观与体验" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="12,13,0,5"/>
+
+                        <ToggleButton x:Name="NavInteraction" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Interaction">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Settings" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="外观与交互" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- 右侧内容宿主 -->
+            <Grid Grid.Column="1">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="60"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <!-- 顶部标题条（可拖动 + 关闭） -->
+                <Border Grid.Row="0" Background="Transparent" Padding="26,0,16,0" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <DockPanel VerticalAlignment="Center">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock x:Name="PageHeaderTitle" Text="主页概览" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="20" FontWeight="Bold"/>
+                            <TextBlock x:Name="PageHeaderSubtitle" Text="所有更改即时生效并自动保存" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                        </StackPanel>
+                        <Button Content="✕" DockPanel.Dock="Right" Width="34" Height="34" Style="{StaticResource ToolButtonStyle}" FontSize="14" Click="BtnClose_Click"/>
+                    </DockPanel>
+                </Border>
+
+                <!-- 滚动设置页容器 -->
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="26,4,26,22">
+                    <Grid x:Name="PageHost" RenderTransformOrigin="0.5,0">
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="PageSlideTransform" Y="0"/>
+                        </Grid.RenderTransform>
+
+                        <!-- Page 0: 主页概览 -->
+                        <StackPanel x:Name="PanelHome" Visibility="Visible">
+                            <!-- Hero 状态横幅 -->
+                            <Border CornerRadius="18" Padding="22,18" Margin="0,0,0,14" BorderBrush="#443B82F6" BorderThickness="1">
+                                <Border.Background>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                        <GradientStop Color="#402563EB" Offset="0"/>
+                                        <GradientStop Color="#260EA5E9" Offset="0.55"/>
+                                        <GradientStop Color="#1A1E293B" Offset="1"/>
+                                    </LinearGradientBrush>
+                                </Border.Background>
+                                <DockPanel>
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Border Background="#3822C55E" CornerRadius="6" Padding="7,2" Margin="0,0,8,0">
+                                                <TextBlock Text="● 就绪" Foreground="#FF4ADE80" FontSize="10.5" FontWeight="SemiBold"/>
+                                            </Border>
+                                            <TextBlock Text="类希沃 Catmull-Rom 实时笔锋引擎" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15.5" FontWeight="Bold"/>
+                                        </StackPanel>
+                                        <TextBlock x:Name="HomeSummaryText" Text="拉普拉斯去抖 2 轮 · 图形自动识别已就绪 · 启动默认进入桌面批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,7,0,0"/>
+                                    </StackPanel>
+                                    <Button Content="调校笔锋 →" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="14,8" Tag="Pen" Click="QuickJump_Click"/>
+                                </DockPanel>
+                            </Border>
+
+                            <!-- 快捷分类卡片 -->
+                            <UniformGrid Columns="3" Margin="-4,0,-4,12">
+                                <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Whiteboard" Click="QuickJump_Click">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
+                                            <ic:SymbolIcon Symbol="Whiteboard" FontSize="16" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <TextBlock Text="教学白板" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="底色、网格底纹、传屏适配" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Laser" Click="QuickJump_Click">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
+                                            <ic:SymbolIcon Symbol="Target" FontSize="16" Foreground="#FFEF4444"/>
+                                        </Border>
+                                        <TextBlock Text="激光笔设置" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="光晕强度、范围与拖尾时长" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Interaction" Click="QuickJump_Click">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
+                                            <ic:SymbolIcon Symbol="Color" FontSize="16" Foreground="#FF8B5CF6"/>
+                                        </Border>
+                                        <TextBlock Text="外观与启动" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="4 套主题、底栏缩放与吸附" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                            </UniformGrid>
+
+                            <!-- 常用快捷开关 -->
+                            <TextBlock Text="常用快捷开关" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" FontWeight="SemiBold" Margin="2,2,0,8"/>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <CheckBox x:Name="HomeChkShapeRecog" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeQuickToggle_Changed" Unchecked="HomeQuickToggle_Changed"/>
+                                    <StackPanel>
+                                        <TextBlock Text="GoodNotes 画完停顿图形识别" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="支持直线、圆/椭圆、矩形、菱形、多边形、抛物线与折线自动规整（激光笔同样生效）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <CheckBox x:Name="HomeChkPalm" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeQuickToggle_Changed" Unchecked="HomeQuickToggle_Changed"/>
+                                    <StackPanel>
+                                        <TextBlock Text="大屏手掌擦除 &amp; 鼠标右键快擦" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="触控屏手掌平擦、压感笔尾倒置或鼠标右键按住随时擦除" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <CheckBox x:Name="HomeChkMultiUser" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeQuickToggle_Changed" Unchecked="HomeQuickToggle_Changed"/>
+                                    <StackPanel>
+                                        <TextBlock Text="多人同时书写（Multi-Touch）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="大屏支持多名师生多点触控同时独立书写，互不干扰" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <CheckBox x:Name="HomeChkPpt" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeQuickToggle_Changed" Unchecked="HomeQuickToggle_Changed"/>
+                                    <StackPanel>
+                                        <TextBlock Text="PowerPoint / WPS 放映联动" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="自动检测幻灯片放映，显示边缘翻页按钮并按页保存独立笔迹" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <CheckBox x:Name="HomeChkGlow" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeQuickToggle_Changed" Unchecked="HomeQuickToggle_Changed"/>
+                                    <StackPanel>
+                                        <TextBlock Text="普通画笔柔和光晕" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="默认关闭（仅激光笔带光晕），开启后普通画笔也会附带微弱外光晕" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 1: 画笔与去抖 -->
+                        <StackPanel x:Name="PanelPen" Visibility="Collapsed">
+                            <!-- 实时笔锋与去抖预览 -->
+                            <Border Background="#FF142822" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="16" Height="82" Margin="0,0,0,12" ClipToBounds="True">
+                                <Grid>
+                                    <TextBlock Text="实时笔锋与去抖预览（含模拟手抖采样）" Foreground="#99FFFFFF" FontSize="10.5" Margin="14,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                    <Canvas Width="620" Height="78">
+                                        <Path x:Name="PreviewPath" Fill="#FFEF4444"/>
+                                    </Canvas>
+                                </Grid>
+                            </Border>
+
+                            <!-- 预设方案 -->
+                            <UniformGrid Columns="5" Margin="0,0,0,12">
+                                <Button Content="日常板书" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Tag="Balanced" Click="Preset_Click" ToolTip="粗细变化克制、收笔短促利落"/>
+                                <Button Content="希沃经典" Style="{StaticResource PillButtonStyle}" Tag="Classic" Click="Preset_Click"/>
+                                <Button Content="凌厉行书" Style="{StaticResource PillButtonStyle}" Tag="Sharp" Click="Preset_Click"/>
+                                <Button Content="极速出锋" Style="{StaticResource PillButtonStyle}" Tag="FastFlick" Click="Preset_Click"/>
+                                <Button Content="强力去抖" Style="{StaticResource PillButtonStyle}" Tag="AntiShake" Click="Preset_Click"/>
+                            </UniformGrid>
+
+                            <!-- 去抖卡片 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="Pulse" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <TextBlock Text="去抖与样条平滑" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="74"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="32"/>
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="拉普拉斯去抖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DebouncePassesSlider" Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="6" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="DebouncePassesText" Text="2 轮" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="采样间距去抖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="MinDistSlider" Grid.Row="1" Grid.Column="1" Minimum="1.0" Maximum="8.0" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="MinDistText" Text="3.2 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="轮廓边界平滑" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="OutlineSmoothSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="4" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="OutlineSmoothText" Text="2 轮" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 压感、粗细与笔锋曲线卡片 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="笔迹光晕" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <CheckBox x:Name="ChkInkGlow" Style="{StaticResource FluentToggleSwitchStyle}" Margin="0,0,14,0" Checked="BrushCheck_Changed" Unchecked="BrushCheck_Changed"/>
+                                            <TextBlock Text="速度压感" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                            <CheckBox x:Name="ChkVelocityPressure" Style="{StaticResource FluentToggleSwitchStyle}" Checked="BrushCheck_Changed" Unchecked="BrushCheck_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Style="{StaticResource CardIconTileStyle}">
+                                                <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                            <TextBlock Text="笔锋曲线、粗细与荧光笔" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="74"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                            <RowDefinition Height="30"/>
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="默认画笔粗细" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DefaultPenThicknessSlider" Grid.Row="0" Grid.Column="1" Minimum="2.0" Maximum="26.0" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="DefaultPenThicknessText" Text="6.5 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="荧光笔不透明度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="HighlighterOpacitySlider" Grid.Row="1" Grid.Column="1" Minimum="0.18" Maximum="0.85" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="HighlighterOpacityText" Text="42%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="收笔锐度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="EndTaperStrengthSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="0.92" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="EndTaperStrengthText" Text="72%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="出锋长度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="EndTaperLenSlider" Grid.Row="3" Grid.Column="1" Minimum="0.10" Maximum="0.45" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="3" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="EndTaperLenText" Text="28%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="速度敏感度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="VelocitySensSlider" Grid.Row="4" Grid.Column="1" Minimum="0.4" Maximum="2.5" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="4" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="VelocitySensText" Text="1.25" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="曲线弧度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="CurveGammaSlider" Grid.Row="5" Grid.Column="1" Minimum="0.4" Maximum="2.0" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="5" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="CurveGammaText" Text="1.15" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="6" Grid.Column="0" Text="高速最细比例" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="MinWidthRatioSlider" Grid.Row="6" Grid.Column="1" Minimum="0.15" Maximum="0.85" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="6" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="MinWidthRatioText" Text="42%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="7" Grid.Column="0" Text="顿笔最粗比例" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="MaxWidthRatioSlider" Grid.Row="7" Grid.Column="1" Minimum="0.95" Maximum="1.50" ValueChanged="BrushSlider_Changed"/>
+                                        <Border Grid.Row="7" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="MaxWidthRatioText" Text="118%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 橡皮擦卡片 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="Eraser" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <TextBlock Text="橡皮擦行为" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <UniformGrid Columns="2" Margin="0,0,0,10">
+                                        <ToggleButton x:Name="BtnEraserVectorSplit" Content="精准矢量切分擦除" Style="{StaticResource ToolToggleStyle}" Tag="VectorSplit" Click="EraserMode_Click"/>
+                                        <ToggleButton x:Name="BtnEraserWholeStroke" Content="整笔快速擦除" Style="{StaticResource ToolToggleStyle}" Tag="WholeStroke" Click="EraserMode_Click"/>
+                                    </UniformGrid>
+                                    <DockPanel>
+                                        <TextBlock Text="橡皮擦半径" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="EraserRadiusText" Text="22 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="EraserRadiusSlider" Minimum="10" Maximum="60" Margin="0,0,10,0" ValueChanged="EraserRadius_Changed"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 2: 智能图形识别 -->
+                        <StackPanel x:Name="PanelShape" Visibility="Collapsed">
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkShapeRecog" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
+                                    <StackPanel>
+                                        <TextBlock Text="画完停顿自动图形识别（Draw &amp; Hold）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="手绘图形后原地停顿片刻即可规整，识别后拖拽可实时缩放或调整顶点（普通笔与激光笔均支持）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <CheckBox x:Name="ChkShapeSnapAxis" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
+                                    <StackPanel>
+                                        <TextBlock Text="水平 / 垂直 / 45° 角度自动吸附" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
+                                        <TextBlock Text="直线与多边形边接近 0° / 45° / 90° / 135° 时自动对齐，同时保留任意顶点自由形状" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="74"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="34"/>
+                                        <RowDefinition Height="34"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="停顿触发时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="HoldDelaySlider" Grid.Row="0" Grid.Column="1" Minimum="220" Maximum="900" ValueChanged="ShapeSlider_Changed"/>
+                                    <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock x:Name="HoldDelayText" Text="420 ms" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="识别宽松度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="ShapeSensSlider" Grid.Row="1" Grid.Column="1" Minimum="0.5" Maximum="1.5" ValueChanged="ShapeSlider_Changed"/>
+                                    <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock x:Name="ShapeSensText" Text="1.00" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="支持自动识别的几何类型" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                                    <WrapPanel>
+                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="直线" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
+                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="正圆 / 椭圆" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
+                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="矩形 / 菱形" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
+                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="正三 / 四 / 五 / 六边形" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
+                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="任意多边形" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
+                                        <Border Background="#2222C55E" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="抛物线（最小二乘拟合）" Foreground="#FF22C55E" FontSize="12"/></Border>
+                                        <Border Background="#2222C55E" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="多段折线（V / Z / 阶梯线）" Foreground="#FF22C55E" FontSize="12"/></Border>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 3: 激光笔 -->
+                        <StackPanel x:Name="PanelLaser" Visibility="Collapsed">
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="激光笔工作模式" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="拖尾模式下自带实时笔锋与外光晕；只要有一条激光仍在书写，屏幕其余激光轨迹保持常亮不消失" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,10"/>
+                                    <UniformGrid Columns="2">
+                                        <ToggleButton x:Name="BtnLaserTrail" Content="拖尾激光（笔锋 + 图形识别）" Style="{StaticResource ToolToggleStyle}" Tag="Trail" Click="LaserMode_Click"/>
+                                        <ToggleButton x:Name="BtnLaserDot" Content="点状激光（径向光晕指示）" Style="{StaticResource ToolToggleStyle}" Tag="Dot" Click="LaserMode_Click"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="激光光束颜色" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,10"/>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFEF4444" Tag="#FFEF4444" Click="LaserColor_Click" ToolTip="经典红"/>
+                                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF22C55E" Tag="#FF22C55E" Click="LaserColor_Click" ToolTip="翠绿"/>
+                                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF38BDF8" Tag="#FF38BDF8" Click="LaserColor_Click" ToolTip="冰蓝"/>
+                                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFACC15" Tag="#FFFACC15" Click="LaserColor_Click" ToolTip="亮黄"/>
+                                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFE879F9" Tag="#FFE879F9" Click="LaserColor_Click" ToolTip="品红"/>
+                                        <Button Content="🎨 2D 自由选色" Style="{StaticResource PillButtonStyle}" Margin="10,0,0,0" Click="BtnCustomLaserColor_Click"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="120"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="74"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="34"/>
+                                        <RowDefinition Height="34"/>
+                                        <RowDefinition Height="34"/>
+                                        <RowDefinition Height="34"/>
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Grid.Column="0" Text="拖尾保留时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="LaserFadeSlider" Grid.Row="0" Grid.Column="1" Minimum="500" Maximum="3000" ValueChanged="LaserSlider_Changed"/>
+                                    <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock x:Name="LaserFadeText" Text="1.2 s" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+
+                                    <TextBlock Grid.Row="1" Grid.Column="0" Text="激光光束粗细" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="LaserSizeSlider" Grid.Row="1" Grid.Column="1" Minimum="2.5" Maximum="18" ValueChanged="LaserSlider_Changed"/>
+                                    <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock x:Name="LaserSizeText" Text="7.0 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="外光晕强度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="LaserHaloIntensitySlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="1.0" ValueChanged="LaserSlider_Changed"/>
+                                    <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock x:Name="LaserHaloIntensityText" Text="78%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+
+                                    <TextBlock Grid.Row="3" Grid.Column="0" Text="外光晕范围" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="LaserHaloSpreadSlider" Grid.Row="3" Grid.Column="1" Minimum="0.5" Maximum="4.0" ValueChanged="LaserSlider_Changed"/>
+                                    <Border Grid.Row="3" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock x:Name="LaserHaloSpreadText" Text="2.2x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 4: 教学白板（独立选项卡） -->
+                        <StackPanel x:Name="PanelWhiteboard" Visibility="Collapsed">
+                            <!-- 白板默认底色 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Border x:Name="BoardColorPreviewBadge" DockPanel.Dock="Right" Width="62" Height="24" CornerRadius="8" Background="#FF1D3C34" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"/>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Border Style="{StaticResource CardIconTileStyle}">
+                                                <ic:SymbolIcon Symbol="ColorBackground" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                            </Border>
+                                            <StackPanel>
+                                                <TextBlock Text="白板默认底色" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                                <TextBlock Text="支持黑板绿、护眼纸张及任意自定义颜色，自动记住上次选择" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                            </StackPanel>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <UniformGrid Columns="4">
+                                        <Button Content="黑板绿" Style="{StaticResource PillButtonStyle}" Background="#FF1D3C34" Foreground="White" Tag="#FF1D3C34" Click="BoardColor_Click"/>
+                                        <Button Content="经典墨绿" Style="{StaticResource PillButtonStyle}" Background="#FF143326" Foreground="White" Tag="#FF143326" Click="BoardColor_Click"/>
+                                        <Button Content="深空黑" Style="{StaticResource PillButtonStyle}" Background="#FF181B22" Foreground="White" Tag="#FF181B22" Click="BoardColor_Click"/>
+                                        <Button Content="午夜蓝" Style="{StaticResource PillButtonStyle}" Background="#FF17253B" Foreground="White" Tag="#FF17253B" Click="BoardColor_Click"/>
+
+                                        <Button Content="纯净白" Style="{StaticResource PillButtonStyle}" Background="#FFF8FAFC" Foreground="#FF111827" Tag="#FFF8FAFC" Click="BoardColor_Click"/>
+                                        <Button Content="护眼米黄" Style="{StaticResource PillButtonStyle}" Background="#FFFDF6E3" Foreground="#FF1E293B" Tag="#FFFDF6E3" Click="BoardColor_Click"/>
+                                        <Button Content="淡雅灰" Style="{StaticResource PillButtonStyle}" Background="#FFE2E8F0" Foreground="#FF1E293B" Tag="#FFE2E8F0" Click="BoardColor_Click"/>
+                                        <Button Content="🎨 自定义色" Style="{StaticResource PillButtonStyle}" Click="BtnCustomBoardColor_Click"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 纸张底纹与辅助线 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="Grid" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="纸张底纹与辅助网格" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="根据白板明暗自动反色，适合几何作图、练字或函数讲解" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <UniformGrid Columns="5" Margin="0,0,0,12">
+                                        <ToggleButton x:Name="GridStyleNoneBtn" Content="无底纹" Style="{StaticResource ToolToggleStyle}" Tag="None" Click="GridStyle_Click"/>
+                                        <ToggleButton x:Name="GridStyleGridBtn" Content="方格网格" Style="{StaticResource ToolToggleStyle}" Tag="Grid" Click="GridStyle_Click"/>
+                                        <ToggleButton x:Name="GridStyleDotBtn" Content="点阵纸" Style="{StaticResource ToolToggleStyle}" Tag="Dot" Click="GridStyle_Click"/>
+                                        <ToggleButton x:Name="GridStyleRuledBtn" Content="横线信纸" Style="{StaticResource ToolToggleStyle}" Tag="Ruled" Click="GridStyle_Click"/>
+                                        <ToggleButton x:Name="GridStyleCrossBtn" Content="十字坐标" Style="{StaticResource ToolToggleStyle}" Tag="Cross" Click="GridStyle_Click"/>
+                                    </UniformGrid>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="74"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="32"/>
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="网格 / 行距" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="GridSpacingSlider" Grid.Row="0" Grid.Column="1" Minimum="24" Maximum="96" ValueChanged="WhiteboardSlider_Changed"/>
+                                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="GridSpacingText" Text="48 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="底纹透明度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="GridOpacitySlider" Grid.Row="1" Grid.Column="1" Minimum="0.08" Maximum="0.65" ValueChanged="WhiteboardSlider_Changed"/>
+                                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="GridOpacityText" Text="22%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 白板漫游与滚轮 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="ArrowMove" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="白板双指拖动与向下滚动" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="双指靠近可自由拖动画布；双指分开则自动识别为多人同时书写" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <UniformGrid Columns="3" Margin="0,0,0,12">
+                                        <ToggleButton x:Name="PanTwoFingerBtn" Content="双指自由拖动" Style="{StaticResource ToolToggleStyle}" Tag="TwoFingerPan" Click="PanMode_Click"/>
+                                        <ToggleButton x:Name="PanScrollDownBtn" Content="仅向下滚动" Style="{StaticResource ToolToggleStyle}" Tag="ScrollDownOnly" Click="PanMode_Click"/>
+                                        <ToggleButton x:Name="PanDisabledBtn" Content="关闭拖动" Style="{StaticResource ToolToggleStyle}" Tag="Disabled" Click="PanMode_Click"/>
+                                    </UniformGrid>
+                                    <DockPanel>
+                                        <TextBlock Text="滚轮滚动速度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="ScrollStepText" Text="0.65x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="ScrollStepSlider" Minimum="0.25" Maximum="1.60" Margin="0,0,10,0" ValueChanged="WhiteboardSlider_Changed"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 照片、展台与实时传屏适配 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="FullScreenMaximize" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="照片、实物展台与实时传屏画面适配" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="支持按屏幕比例自适应完整显示（旋转后自动重算适配）或等比铺满全屏" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <UniformGrid Columns="2" Margin="0,0,0,12">
+                                        <ToggleButton x:Name="MediaFitUniformBtn" Content="⛶ 自适应屏幕（完整不裁剪）" Style="{StaticResource ToolToggleStyle}" Tag="Uniform" Click="MediaFitMode_Click"/>
+                                        <ToggleButton x:Name="MediaFitFillBtn" Content="⊞ 等比铺满全屏" Style="{StaticResource ToolToggleStyle}" Tag="UniformToFill" Click="MediaFitMode_Click"/>
+                                    </UniformGrid>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkDarkBackdropMedia" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="展台 / 照片 / 传屏启用深色护眼衬底" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="自动将画面四周压暗为深黑衬底，突出手机照片或投屏主体" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 5: 外观与交互 -->
+                        <StackPanel x:Name="PanelInteraction" Visibility="Collapsed">
+                            <!-- 启动默认模式 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="Play" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="启动默认模式" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="推荐「桌面批注」，打开程序即可直接画笔书写，无需再手动切换" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <UniformGrid Columns="3">
+                                        <ToggleButton x:Name="StartupAnnotationBtn" Content="✏ 桌面批注（默认）" Style="{StaticResource ToolToggleStyle}" Tag="ScreenAnnotation" Click="StartupMode_Click"/>
+                                        <ToggleButton x:Name="StartupWhiteboardBtn" Content="📋 教学白板" Style="{StaticResource ToolToggleStyle}" Tag="Whiteboard" Click="StartupMode_Click"/>
+                                        <ToggleButton x:Name="StartupCursorBtn" Content="↖ 鼠标穿透" Style="{StaticResource ToolToggleStyle}" Tag="ScreenCursor" Click="StartupMode_Click"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 外观主题与工具栏尺寸 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="Color" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="工具栏外观主题与尺寸（实时生效）" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="4 套悬浮底栏风格，并可自由调节底栏缩放比例与不透明度" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <UniformGrid Columns="4" Margin="0,0,0,12">
+                                        <ToggleButton x:Name="ThemeArtistryBtn" Content="ICA 浅色" Style="{StaticResource ToolToggleStyle}" Tag="ArtistryLight" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeObsidianBtn" Content="深空暗黑" Style="{StaticResource ToolToggleStyle}" Tag="ObsidianGlass" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeMacBtn" Content="极简胶囊" Style="{StaticResource ToolToggleStyle}" Tag="MacFrosted" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeEmeraldBtn" Content="黑板翠绿" Style="{StaticResource ToolToggleStyle}" Tag="ChalkboardEmerald" Click="ToolbarTheme_Click"/>
+                                    </UniformGrid>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="74"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="32"/>
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="底栏缩放比例" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockScaleSlider" Grid.Row="0" Grid.Column="1" Minimum="0.80" Maximum="1.25" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="DockScaleText" Text="100%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="底栏不透明度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockOpacitySlider" Grid.Row="1" Grid.Column="1" Minimum="0.65" Maximum="1.00" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="DockOpacityText" Text="100%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                    </Grid>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkShowStatusBadge" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="显示左上角模式状态指示胶囊" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="关闭后画面更极致纯净，仅保留底部悬浮工具栏" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 工具栏自动吸附 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="工具栏自动吸附位置" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,4"/>
+                                    <TextBlock Text="切换「鼠标」或「批注」时平滑滑行吸附至所选屏幕边缘" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,0,0,10"/>
+                                    <UniformGrid Columns="4">
+                                        <ToggleButton x:Name="SnapBottomCenterBtn" Content="底部居中" Style="{StaticResource ToolToggleStyle}" Tag="BottomCenter" Click="SnapMode_Click"/>
+                                        <ToggleButton x:Name="SnapBottomLeftBtn" Content="屏幕左下" Style="{StaticResource ToolToggleStyle}" Tag="BottomLeft" Click="SnapMode_Click"/>
+                                        <ToggleButton x:Name="SnapBottomRightBtn" Content="屏幕右下" Style="{StaticResource ToolToggleStyle}" Tag="BottomRight" Click="SnapMode_Click"/>
+                                        <ToggleButton x:Name="SnapManualBtn" Content="不吸附" Style="{StaticResource ToolToggleStyle}" Tag="Manual" Click="SnapMode_Click"/>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 手掌擦除 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkPalmEraser" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="手掌擦除（Palm Eraser）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="支持大屏手掌大面积触控、压感笔尾倒置、鼠标右键按住快擦" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="手掌识别阈值" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="PalmThresholdText" Text="40 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="PalmThresholdSlider" Minimum="26" Maximum="80" Margin="0,0,10,0" ValueChanged="PalmThreshold_Changed"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 多人书写与 PPT 联动 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChkMultiUserInk" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="多人同时书写（Multi-Touch）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="大屏支持多名师生多点触控同时独立书写，互不干扰" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkPptSync" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="PowerPoint / WPS 演示放映联动" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="放映时自动显示边缘翻页键，并在翻页时自动保存与恢复各页独立笔迹" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 6: 快捷键与关于 -->
+                        <StackPanel x:Name="PanelAbout" Visibility="Collapsed">
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="SeewoInkBoard · 类希沃笔锋教学白板与无线展台" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15.5" FontWeight="Bold"/>
+                                    <TextBlock Text="基于 .NET 10 + WPF 构建，融合类希沃 Catmull-Rom 实时轮廓笔锋算法、GoodNotes 智能图形与激光体验、手机扫码无线展台，以及现代 Fluent 设置体系。"
+                                               Foreground="{DynamicResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <TextBlock Text="高效课堂操作指南" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <TextBlock Text="• 单击「图形」进入智能自动识别画笔；再点「图形」展开 12 种形状与函数绘图" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Margin="0,3"/>
+                                    <TextBlock Text="• 长按任意色块（0.4s）或点击选色图标打开 2D 自由选色板" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Margin="0,3"/>
+                                    <TextBlock Text="• 按住鼠标右键 / 压感笔尾 / 大屏手掌可随时快速擦除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Margin="0,3"/>
+                                    <TextBlock Text="• Esc 切换桌面穿透 · B 切换白板/桌面 · Space 播放/暂停视频背景 · Ctrl+Z/Y 撤销重做" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Margin="0,3"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <Button Content="恢复默认设置" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Background="#30EF4444" Foreground="#FFEF4444" Padding="14,7" Click="BtnResetAllSettings_Click"/>
+                                    <StackPanel>
+                                        <TextBlock Text="重置所有配置" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="将笔锋曲线、白板底色、网格、激光与外观全部恢复为出厂推荐值" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+    </Border>
+</Window>

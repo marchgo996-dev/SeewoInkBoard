@@ -1,0 +1,342 @@
+using System.Windows;
+using System.Windows.Media;
+
+namespace SeewoInkBoard.Ink;
+
+public enum ToolMode
+{
+    Cursor,
+    Pen,
+    AutoShape,
+    Lasso,
+    Eraser,
+    ShapeLine,
+    ShapeDashedLine,
+    ShapeArrow,
+    ShapeDoubleArrow,
+    ShapeRect,
+    ShapeRoundedRect,
+    ShapeEllipse,
+    ShapeTriangle,
+    ShapeRightTriangle,
+    ShapeDiamond,
+    ShapeStar,
+    ShapeAxes,
+    CustomFunction,
+    RecognizedPolygon,
+    RecognizedPolyline,
+    RecognizedParabola
+}
+
+public enum PenStyle
+{
+    SeewoCalligraphy,
+    Ballpoint,
+    Highlighter,
+    Laser
+}
+
+public enum EraserMode
+{
+    /// <summary>精准矢量切分擦除（参考 seewo-ink-test.html / GoodNotes 精准橡皮）</summary>
+    VectorSplit,
+    /// <summary>整笔擦除（GoodNotes 笔画橡皮）</summary>
+    WholeStroke
+}
+
+public enum LaserMode
+{
+    /// <summary>拖尾自动淡出</summary>
+    Trail,
+    /// <summary>点状激光指示</summary>
+    Dot
+}
+
+public enum DockSnapMode
+{
+    BottomCenter,
+    BottomLeft,
+    BottomRight,
+    Manual
+}
+
+public enum ToolbarTheme
+{
+    ArtistryLight,
+    ObsidianGlass,
+    MacFrosted,
+    ChalkboardEmerald
+}
+
+public enum WhiteboardPanMode
+{
+    TwoFingerPan,
+    ScrollDownOnly,
+    Disabled
+}
+
+public enum StartupMode
+{
+    ScreenAnnotation,
+    Whiteboard,
+    ScreenCursor
+}
+
+public enum WhiteboardGridStyle
+{
+    None,
+    Grid,
+    Dot,
+    Ruled,
+    Cross
+}
+
+public enum MediaFitMode
+{
+    Uniform,
+    UniformToFill
+}
+
+/// <summary>
+/// 参考 seewo-ink-test.html 扩展的笔迹与去抖参数配置
+/// </summary>
+public sealed class BrushCurveConfig
+{
+    /// <summary>启用速度模拟压感</summary>
+    public bool EnableVelocityPressure { get; set; } = true;
+
+    /// <summary>拉普拉斯去抖轮数 (0 ~ 6，默认 2)</summary>
+    public int DebouncePasses { get; set; } = 2;
+
+    /// <summary>最小采样间距去抖阈值 px (1.0 ~ 8.0，默认 3.2)</summary>
+    public double MinSampleDistance { get; set; } = 3.2;
+
+    /// <summary>左右轮廓边界平滑轮数 (0 ~ 4，默认 2)</summary>
+    public int OutlineSmoothPasses { get; set; } = 2;
+
+    /// <summary>高速书写时的最细宽度比例 (0.15 ~ 0.85)</summary>
+    public double MinWidthRatio { get; set; } = 0.42;
+
+    /// <summary>低速顿笔时的最粗宽度比例 (0.95 ~ 1.50)</summary>
+    public double MaxWidthRatio { get; set; } = 1.18;
+
+    /// <summary>速度压感敏感度 (0.4 ~ 2.5)</summary>
+    public double VelocitySensitivity { get; set; } = 1.25;
+
+    /// <summary>速度响应幂次 Gamma (0.4 ~ 2.0)</summary>
+    public double CurveGamma { get; set; } = 1.15;
+
+    /// <summary>收笔笔锋锐度 (0.0 ~ 0.92，越大收笔越尖)</summary>
+    public double EndTaperStrength { get; set; } = 0.72;
+
+    /// <summary>收笔笔锋占比长度 (0.10 ~ 0.45)</summary>
+    public double EndTaperLengthRatio { get; set; } = 0.28;
+
+    public BrushCurveConfig Clone() => new()
+    {
+        EnableVelocityPressure = EnableVelocityPressure,
+        DebouncePasses = DebouncePasses,
+        MinSampleDistance = MinSampleDistance,
+        OutlineSmoothPasses = OutlineSmoothPasses,
+        MinWidthRatio = MinWidthRatio,
+        MaxWidthRatio = MaxWidthRatio,
+        VelocitySensitivity = VelocitySensitivity,
+        CurveGamma = CurveGamma,
+        EndTaperStrength = EndTaperStrength,
+        EndTaperLengthRatio = EndTaperLengthRatio
+    };
+
+    /// <summary>日常板书：粗细变化克制、收笔短促利落、清晰易读</summary>
+    public static BrushCurveConfig BalancedBoard() => new()
+    {
+        EnableVelocityPressure = true,
+        DebouncePasses = 2,
+        MinSampleDistance = 3.0,
+        OutlineSmoothPasses = 2,
+        MinWidthRatio = 0.72,
+        MaxWidthRatio = 1.06,
+        VelocitySensitivity = 0.70,
+        CurveGamma = 1.10,
+        EndTaperStrength = 0.42,
+        EndTaperLengthRatio = 0.14
+    };
+
+    public static BrushCurveConfig SeewoClassic() => new()
+    {
+        EnableVelocityPressure = true,
+        DebouncePasses = 2,
+        MinSampleDistance = 3.2,
+        OutlineSmoothPasses = 2,
+        MinWidthRatio = 0.42,
+        MaxWidthRatio = 1.18,
+        VelocitySensitivity = 1.25,
+        CurveGamma = 1.15,
+        EndTaperStrength = 0.72,
+        EndTaperLengthRatio = 0.28
+    };
+
+    public static BrushCurveConfig SharpCalligraphy() => new()
+    {
+        EnableVelocityPressure = true,
+        DebouncePasses = 2,
+        MinSampleDistance = 2.6,
+        OutlineSmoothPasses = 2,
+        MinWidthRatio = 0.20,
+        MaxWidthRatio = 1.35,
+        VelocitySensitivity = 1.75,
+        CurveGamma = 0.85,
+        EndTaperStrength = 0.88,
+        EndTaperLengthRatio = 0.36
+    };
+
+    public static BrushCurveConfig AntiShakeSmooth() => new()
+    {
+        EnableVelocityPressure = true,
+        DebouncePasses = 5,
+        MinSampleDistance = 4.5,
+        OutlineSmoothPasses = 3,
+        MinWidthRatio = 0.50,
+        MaxWidthRatio = 1.12,
+        VelocitySensitivity = 1.0,
+        CurveGamma = 1.15,
+        EndTaperStrength = 0.55,
+        EndTaperLengthRatio = 0.24
+    };
+
+    public static BrushCurveConfig FastFlick() => new()
+    {
+        EnableVelocityPressure = true,
+        DebouncePasses = 1,
+        MinSampleDistance = 2.2,
+        OutlineSmoothPasses = 2,
+        MinWidthRatio = 0.22,
+        MaxWidthRatio = 1.22,
+        VelocitySensitivity = 2.10,
+        CurveGamma = 0.75,
+        EndTaperStrength = 0.90,
+        EndTaperLengthRatio = 0.40
+    };
+}
+
+/// <summary>
+/// GoodNotes 风格图形识别设置（画完停顿自动规整）
+/// </summary>
+public sealed class ShapeRecognitionConfig
+{
+    public bool Enabled { get; set; } = true;
+    /// <summary>停顿触发识别的毫秒数 (250 ~ 900ms)</summary>
+    public int HoldDelayMs { get; set; } = 420;
+    /// <summary>水平/垂直直线自动吸附</summary>
+    public bool SnapAxis { get; set; } = true;
+    /// <summary>识别宽松度 (0.5 ~ 1.5，越高越容易识别为标准图形)</summary>
+    public double Sensitivity { get; set; } = 1.0;
+}
+
+/// <summary>
+/// GoodNotes 风格激光笔设置
+/// </summary>
+public sealed class LaserConfig
+{
+    public LaserMode Mode { get; set; } = LaserMode.Trail;
+    public Color Color { get; set; } = Color.FromRgb(239, 68, 68);
+    /// <summary>拖尾淡出时长 ms (500 ~ 3000ms)</summary>
+    public double FadeDurationMs { get; set; } = 1250;
+    public double Size { get; set; } = 7.0;
+    /// <summary>光晕强度 (0.0 ~ 1.0，默认 0.78 一眼可见)</summary>
+    public double HaloIntensity { get; set; } = 0.78;
+    /// <summary>光晕扩散范围倍率 (0.5 ~ 4.0，默认 2.2)</summary>
+    public double HaloSpread { get; set; } = 2.2;
+}
+
+/// <summary>
+/// 统一应用设置模型
+/// </summary>
+public sealed class AppSettings
+{
+    public BrushCurveConfig Brush { get; set; } = BrushCurveConfig.SeewoClassic();
+    public ShapeRecognitionConfig ShapeRecognition { get; set; } = new();
+    public LaserConfig Laser { get; set; } = new();
+    public EraserMode EraserMode { get; set; } = EraserMode.VectorSplit;
+    public double EraserRadius { get; set; } = 22.0;
+    /// <summary>启用笔迹柔和光晕（默认关闭，仅激光笔保留光晕）</summary>
+    public bool EnableInkGlow { get; set; } = false;
+    public bool EnablePalmEraser { get; set; } = true;
+    public double PalmThresholdPx { get; set; } = 40.0;
+    public bool EnablePptSync { get; set; } = true;
+    public bool EnableMultiUserInk { get; set; } = true;
+    public WhiteboardPanMode WhiteboardPanMode { get; set; } = WhiteboardPanMode.TwoFingerPan;
+    public double WhiteboardScrollStep { get; set; } = 0.65;
+    public WhiteboardGridStyle WhiteboardGridStyle { get; set; } = WhiteboardGridStyle.None;
+    public double WhiteboardGridSpacing { get; set; } = 48.0;
+    public double WhiteboardGridOpacity { get; set; } = 0.22;
+    public MediaFitMode MediaFitMode { get; set; } = MediaFitMode.Uniform;
+    public bool DarkBackdropForMedia { get; set; } = true;
+    public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
+    public double HighlighterOpacity { get; set; } = 0.42;
+    public double DockScaleFactor { get; set; } = 1.0;
+    public double DockOpacity { get; set; } = 1.0;
+    public bool ShowStatusBadge { get; set; } = true;
+    public DockSnapMode DockSnapMode { get; set; } = DockSnapMode.BottomCenter;
+    public ToolbarTheme ToolbarTheme { get; set; } = ToolbarTheme.ArtistryLight;
+
+    // 记忆上次使用的画笔与白板状态
+    public string LastPenColorHex { get; set; } = "#FFEF4444";
+    public double LastPenThickness { get; set; } = 6.5;
+    public PenStyle LastPenStyle { get; set; } = PenStyle.SeewoCalligraphy;
+    public string LastBoardColorHex { get; set; } = "#FF1D3C34";
+}
+
+public readonly record struct InkSamplePoint(
+    Point Position,
+    double TimestampMs,
+    double Pressure,
+    double Radius);
+
+public sealed class InkStrokeData
+{
+    public Guid Id { get; } = Guid.NewGuid();
+    public Color Color { get; set; } = Color.FromRgb(239, 68, 68);
+    public double BaseThickness { get; set; } = 6.5;
+    public PenStyle PenStyle { get; set; } = PenStyle.SeewoCalligraphy;
+    public ToolMode ShapeMode { get; set; } = ToolMode.Pen;
+    public BrushCurveConfig CurveConfig { get; set; } = BrushCurveConfig.SeewoClassic();
+
+    public List<InkSamplePoint> RawPoints { get; } = new();
+    public List<InkSamplePoint> SmoothedPoints { get; set; } = new();
+
+    public double FilteredVelocity { get; set; } = 0.25;
+
+    /// <summary>For geometric shapes</summary>
+    public Point ShapeStart { get; set; }
+    public Point ShapeEnd { get; set; }
+    public bool IsDashedShape => ShapeMode == ToolMode.ShapeDashedLine;
+
+    /// <summary>For recognized arbitrary polygons, polylines, and parabolas</summary>
+    public List<Point>? CustomPathPoints { get; set; }
+    public bool IsCustomPathClosed { get; set; }
+    public bool IsRecognizedByHold { get; set; }
+    public bool IsRecognizedPerfectCircle { get; set; }
+    public bool IsRecognizedRegularPolygon { get; set; }
+    public bool IsRecognizedRectangle { get; set; }
+    public bool IsRecognizedDiamond { get; set; }
+    public int RecognizedActiveVertexIndex { get; set; } = -1;
+    public Point RecognizedAnchorCorner { get; set; }
+    public Point RecognizedCenter { get; set; }
+    public Point RecognizedDragOrigin { get; set; }
+    public List<Point>? RecognizedBasePoints { get; set; }
+    public Rect RecognizedBaseRect { get; set; } = Rect.Empty;
+
+    public Geometry? CachedGeometry { get; set; }
+    public Rect Bounds { get; set; } = Rect.Empty;
+    public bool IsFinalized { get; set; }
+
+    public bool IsShape => ShapeMode is not (ToolMode.Cursor or ToolMode.Pen or ToolMode.AutoShape or ToolMode.Lasso or ToolMode.Eraser);
+
+    public byte HighlighterAlpha { get; set; } = 107;
+
+    public Color EffectiveRenderColor => PenStyle switch
+    {
+        PenStyle.Highlighter => Color.FromArgb(HighlighterAlpha, Color.R, Color.G, Color.B),
+        _ => Color
+    };
+}

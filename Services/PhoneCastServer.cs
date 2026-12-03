@@ -1,0 +1,861 @@
+using System.IO;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Security;
+using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using System.Windows.Media.Imaging;
+
+namespace SeewoInkBoard.Services;
+
+public sealed record NetworkAdapterIp(string DisplayName, string IpAddress, bool IsHotspot);
+
+/// <summary>
+/// 零管理员权限本地 HTTPS + HTTP 手机扫码无线展台 / 投屏服务器：
+/// - 自动生成包含本机热点/局域网所有 IPv4 的自签名 SAN 证书（确保 iPhone Safari 与 Android Chrome 拥有 HTTPS 安全上下文以调用摄像头与屏幕共享）
+/// - 支持 HTTP/1.1 Keep-Alive 复用 TLS 连接，实现 20~30 FPS 超低延迟实时传画面
+/// - 同时兼容 iPhone Safari（实时摄像头 + 拍照/截屏秒传）与 Android/PC（实时摄像头 + 实时传屏幕 + 拍照秒传）
+/// </summary>
+public sealed class PhoneCastServer : IDisposable
+{
+    public const int HttpsPort = 8443;
+    public const int HttpPort = 8080;
+
+    private TcpListener? _httpsListener;
+    private TcpListener? _httpListener;
+    private X509Certificate2? _cert;
+    private CancellationTokenSource? _cts;
+    private int _isDecoding;
+    private long _frameCountWindow;
+    private DateTime _fpsWindowStart = DateTime.UtcNow;
+    private double _currentFps;
+
+    public bool IsRunning { get; private set; }
+    public bool IsFrozen { get; set; }
+    public string ActiveSourceLabel { get; private set; } = "手机无线展台";
+
+    public event EventHandler<BitmapSource>? FrameArrived;
+    public event EventHandler<BitmapSource>? PhotoUploaded;
+    public event EventHandler<(string Status, double Fps)>? StatusChanged;
+
+    public static List<NetworkAdapterIp> GetLocalIpv4Addresses()
+    {
+        var result = new List<NetworkAdapterIp>();
+        foreach (var ni in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (ni.OperationalStatus != OperationalStatus.Up ||
+                ni.NetworkInterfaceType == NetworkInterfaceType.Loopback ||
+                ni.NetworkInterfaceType == NetworkInterfaceType.Tunnel)
+                continue;
+
+            var props = ni.GetIPProperties();
+            foreach (var ua in props.UnicastAddresses)
+            {
+                if (ua.Address.AddressFamily != AddressFamily.InterNetwork)
+                    continue;
+
+                string ip = ua.Address.ToString();
+                if (ip.StartsWith("169.254.") || ip == "127.0.0.1")
+                    continue;
+
+                bool isHotspot = ip == "192.168.137.1" ||
+                                 ni.Description.Contains("Wi-Fi Direct", StringComparison.OrdinalIgnoreCase) ||
+                                 ni.Name.Contains("Local Area Connection*", StringComparison.OrdinalIgnoreCase);
+
+                string label = isHotspot
+                    ? $"电脑热点 ({ip})"
+                    : $"{ni.Name} ({ip})";
+
+                result.Add(new NetworkAdapterIp(label, ip, isHotspot));
+            }
+        }
+
+        // 优先排电脑热点 (192.168.137.1)，其次 192.168.* 局域网
+        return result
+            .OrderByDescending(x => x.IsHotspot)
+            .ThenByDescending(x => x.IpAddress.StartsWith("192.168."))
+            .ThenBy(x => x.IpAddress)
+            .ToList();
+    }
+
+    public void Start()
+    {
+        if (IsRunning) return;
+
+        var ips = GetLocalIpv4Addresses().Select(x => x.IpAddress).ToList();
+        _cert = CreateSelfSignedCertificate(ips);
+        _cts = new CancellationTokenSource();
+        IsRunning = true;
+
+        _httpsListener = new TcpListener(IPAddress.Any, HttpsPort);
+        _httpsListener.Start();
+        _ = AcceptLoopAsync(_httpsListener, useTls: true, _cts.Token);
+
+        try
+        {
+            _httpListener = new TcpListener(IPAddress.Any, HttpPort);
+            _httpListener.Start();
+            _ = AcceptLoopAsync(_httpListener, useTls: false, _cts.Token);
+        }
+        catch
+        {
+            // HTTP 备用端口被占用时不影响 HTTPS 主服务
+        }
+
+        StatusChanged?.Invoke(this, ("等待手机扫码连接...", 0));
+    }
+
+    public void Stop()
+    {
+        IsRunning = false;
+        IsFrozen = false;
+        try { _cts?.Cancel(); } catch { }
+        try { _httpsListener?.Stop(); } catch { }
+        try { _httpListener?.Stop(); } catch { }
+        _httpsListener = null;
+        _httpListener = null;
+        _cert?.Dispose();
+        _cert = null;
+        _cts?.Dispose();
+        _cts = null;
+    }
+
+    private async Task AcceptLoopAsync(TcpListener listener, bool useTls, CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            TcpClient? client = null;
+            try
+            {
+                client = await listener.AcceptTcpClientAsync(ct);
+                client.NoDelay = true;
+                _ = HandleClientAsync(client, useTls, ct);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                client?.Dispose();
+            }
+        }
+    }
+
+    private async Task HandleClientAsync(TcpClient client, bool useTls, CancellationToken ct)
+    {
+        using (client)
+        {
+            Stream stream = client.GetStream();
+            if (useTls)
+            {
+                if (_cert == null) return;
+                var ssl = new SslStream(stream, leaveInnerStreamOpen: false);
+                try
+                {
+                    await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions
+                    {
+                        ServerCertificate = _cert,
+                        ClientCertificateRequired = false,
+                        EnabledSslProtocols = SslProtocols.Tls12 | SslProtocols.Tls13,
+                        CertificateRevocationCheckMode = X509RevocationMode.NoCheck
+                    }, ct);
+                    stream = ssl;
+                }
+                catch
+                {
+                    await ssl.DisposeAsync();
+                    return;
+                }
+            }
+
+            try
+            {
+                // HTTP/1.1 Keep-Alive 循环：复用同一 TLS 连接连续收帧，超低延迟
+                while (!ct.IsCancellationRequested && client.Connected)
+                {
+                    var req = await ReadHttpRequestAsync(stream, ct);
+                    if (req == null)
+                        break;
+
+                    if (req.Method == "GET" && (req.Path == "/" || req.Path.StartsWith("/?")))
+                    {
+                        byte[] htmlBytes = Encoding.UTF8.GetBytes(MobileWebPageHtml);
+                        await WriteHttpResponseAsync(stream, "200 OK", "text/html; charset=utf-8", htmlBytes, keepAlive: true, ct);
+                    }
+                    else if (req.Method == "POST" && req.Path.StartsWith("/frame"))
+                    {
+                        bool isPhoto = req.QueryMode == "photo";
+                        if (req.QueryMode == "screen") ActiveSourceLabel = "无线共享屏幕";
+                        else if (isPhoto) ActiveSourceLabel = "手机多图相册";
+                        else ActiveSourceLabel = "手机无线摄像头";
+
+                        if (req.Body.Length > 0 && (isPhoto || !IsFrozen))
+                        {
+                            DecodeAndPublishFrame(req.Body, isPhoto);
+                        }
+
+                        byte[] okBytes = Encoding.UTF8.GetBytes("{\"ok\":true}");
+                        await WriteHttpResponseAsync(stream, "200 OK", "application/json", okBytes, keepAlive: true, ct);
+                    }
+                    else if (req.Method == "OPTIONS")
+                    {
+                        await WriteHttpResponseAsync(stream, "204 No Content", "text/plain", Array.Empty<byte>(), keepAlive: true, ct);
+                    }
+                    else
+                    {
+                        byte[] notFound = Encoding.UTF8.GetBytes("Not Found");
+                        await WriteHttpResponseAsync(stream, "404 Not Found", "text/plain", notFound, keepAlive: false, ct);
+                        break;
+                    }
+                }
+            }
+            catch
+            {
+                // Client disconnected
+            }
+        }
+    }
+
+    private sealed class SimpleHttpRequest
+    {
+        public string Method { get; init; } = "";
+        public string Path { get; init; } = "";
+        public string QueryMode { get; init; } = "camera";
+        public byte[] Body { get; init; } = Array.Empty<byte>();
+    }
+
+    private static async Task<SimpleHttpRequest?> ReadHttpRequestAsync(Stream stream, CancellationToken ct)
+    {
+        var headerBuf = new MemoryStream();
+        var single = new byte[1];
+        int matchState = 0;
+
+        while (headerBuf.Length < 16384)
+        {
+            int read = await stream.ReadAsync(single.AsMemory(0, 1), ct);
+            if (read == 0) return null;
+            byte b = single[0];
+            headerBuf.WriteByte(b);
+
+            if ((matchState == 0 || matchState == 2) && b == '\r') matchState++;
+            else if ((matchState == 1 || matchState == 3) && b == '\n') matchState++;
+            else matchState = b == '\r' ? 1 : 0;
+
+            if (matchState == 4) break;
+        }
+
+        string headerText = Encoding.ASCII.GetString(headerBuf.ToArray());
+        var lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
+        if (lines.Length == 0) return null;
+
+        var parts = lines[0].Split(' ');
+        if (parts.Length < 2) return null;
+
+        string method = parts[0].ToUpperInvariant();
+        string rawPath = parts[1];
+        string mode = "camera";
+        if (rawPath.Contains("mode=screen", StringComparison.OrdinalIgnoreCase)) mode = "screen";
+        else if (rawPath.Contains("mode=photo", StringComparison.OrdinalIgnoreCase)) mode = "photo";
+
+        int contentLength = 0;
+        for (int i = 1; i < lines.Length; i++)
+        {
+            if (lines[i].StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+            {
+                int.TryParse(lines[i]["Content-Length:".Length..].Trim(), out contentLength);
+            }
+        }
+
+        byte[] body = Array.Empty<byte>();
+        if (contentLength > 0 && contentLength <= 15 * 1024 * 1024)
+        {
+            body = new byte[contentLength];
+            int totalRead = 0;
+            while (totalRead < contentLength)
+            {
+                int r = await stream.ReadAsync(body.AsMemory(totalRead, contentLength - totalRead), ct);
+                if (r == 0) return null;
+                totalRead += r;
+            }
+        }
+
+        return new SimpleHttpRequest { Method = method, Path = rawPath, QueryMode = mode, Body = body };
+    }
+
+    private static async Task WriteHttpResponseAsync(Stream stream, string status, string contentType, byte[] body, bool keepAlive, CancellationToken ct)
+    {
+        string headers =
+            $"HTTP/1.1 {status}\r\n" +
+            $"Content-Type: {contentType}\r\n" +
+            $"Content-Length: {body.Length}\r\n" +
+            "Access-Control-Allow-Origin: *\r\n" +
+            "Cache-Control: no-store\r\n" +
+            $"Connection: {(keepAlive ? "keep-alive" : "close")}\r\n\r\n";
+
+        byte[] headerBytes = Encoding.ASCII.GetBytes(headers);
+        await stream.WriteAsync(headerBytes, ct);
+        if (body.Length > 0)
+            await stream.WriteAsync(body, ct);
+        await stream.FlushAsync(ct);
+    }
+
+    private void DecodeAndPublishFrame(byte[] imageBytes, bool isPhoto)
+    {
+        if (!isPhoto && Interlocked.CompareExchange(ref _isDecoding, 1, 0) != 0)
+            return;
+
+        try
+        {
+            using var ms = new MemoryStream(imageBytes);
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.StreamSource = ms;
+            bmp.EndInit();
+            bmp.Freeze();
+
+            if (isPhoto)
+            {
+                StatusChanged?.Invoke(this, ("已收到手机照片", 0));
+                PhotoUploaded?.Invoke(this, bmp);
+                return;
+            }
+
+            _frameCountWindow++;
+            var elapsed = (DateTime.UtcNow - _fpsWindowStart).TotalSeconds;
+            if (elapsed >= 1.0)
+            {
+                _currentFps = _frameCountWindow / elapsed;
+                _frameCountWindow = 0;
+                _fpsWindowStart = DateTime.UtcNow;
+                StatusChanged?.Invoke(this, ($"已连接 · {ActiveSourceLabel}", _currentFps));
+            }
+
+            FrameArrived?.Invoke(this, bmp);
+        }
+        catch
+        {
+            // Ignore malformed image frame
+        }
+        finally
+        {
+            if (!isPhoto)
+                Interlocked.Exchange(ref _isDecoding, 0);
+        }
+    }
+
+    private static X509Certificate2 CreateSelfSignedCertificate(List<string> ips)
+    {
+        using var rsa = RSA.Create(2048);
+        var req = new CertificateRequest("CN=SeewoInkBoard Local Cast", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var san = new SubjectAlternativeNameBuilder();
+        san.AddDnsName("localhost");
+        san.AddIpAddress(IPAddress.Loopback);
+        foreach (var ipStr in ips)
+        {
+            if (IPAddress.TryParse(ipStr, out var ip))
+                san.AddIpAddress(ip);
+        }
+        req.CertificateExtensions.Add(san.Build());
+        req.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, false));
+        req.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment, false));
+
+        var cert = req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(2));
+        // 重新加载为 Exportable 以供 Windows SChannel SslStream 正常握手
+        byte[] pfx = cert.Export(X509ContentType.Pfx);
+        return X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet);
+    }
+
+    public void Dispose() => Stop();
+
+    private const string MobileWebPageHtml = """
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<meta name="x5-orientation" content="portrait" />
+<meta name="x5-fullscreen" content="false" />
+<title>SeewoInkBoard 无线展台与投屏</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans", "MiSans", "Microsoft YaHei", sans-serif;
+         background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
+  header { padding: 12px 16px; background: rgba(30,41,59,0.92); border-bottom: 1px solid rgba(255,255,255,0.1);
+           display: flex; align-items: center; justify-content: space-between; }
+  .title { font-weight: 700; font-size: 15px; }
+  .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(56,189,248,0.18); color: #7dd3fc; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stage { flex: 1; position: relative; background: #020617; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 42vh; }
+  video, #photoPreview { max-width: 100%; max-height: 54vh; object-fit: contain; display: none; transform-origin: center center; transition: transform 0.08s linear; }
+  .placeholder { text-align: center; color: #94a3b8; padding: 24px; font-size: 14px; line-height: 1.7; }
+  .zoom-bar { display: none; align-items: center; gap: 8px; padding: 8px 12px; background: #0f172a; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); }
+  .zoom-bar.show { display: flex; }
+  .zoom-bar input[type=range] { flex: 1; accent-color: #38bdf8; }
+  .zoom-pill { border: none; border-radius: 8px; padding: 5px 8px; font-size: 12px; font-weight: 600; color: #cbd5e1; background: #1e293b; }
+  .zoom-pill.active { background: #2563eb; color: #fff; }
+  .controls { padding: 12px 14px 18px; background: #1e293b; border-top: 1px solid rgba(255,255,255,0.1); display: grid; gap: 9px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  button, label.btn { border: none; border-radius: 12px; padding: 12px 8px; font-size: 14px; font-weight: 600;
+                      color: #fff; background: #334155; cursor: pointer; text-align: center; display: block; }
+  button.primary { background: linear-gradient(135deg, #3b82f6, #2563eb); }
+  button.green { background: linear-gradient(135deg, #22c55e, #16a34a); }
+  button.danger { background: #dc2626; }
+  button:active, label.btn:active { opacity: 0.85; transform: scale(0.98); }
+  .tip { font-size: 12px; color: #94a3b8; text-align: center; line-height: 1.55; word-break: break-word; }
+  input[type=file] { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="title">📹 SeewoInkBoard 无线展台</div>
+  <div id="statusBadge" class="badge">就绪</div>
+</header>
+
+<div class="stage" id="stageBox">
+  <video id="preview" autoplay="autoplay" playsinline="true" webkit-playsinline="true" x5-playsinline="true" x5-video-player-type="h5-page" muted="muted"></video>
+  <img id="photoPreview" alt="preview" />
+  <div id="placeholder" class="placeholder">
+    点击下方 <b>「实时传摄像头」</b> 或 <b>「网页实时录屏」</b><br/>
+    也可一次上传多张照片，电脑白板自动同屏并排展示<br/>
+    <span id="browserTag" style="font-size:12px;color:#64748b">兼容华为/小米/OPPO/vivo/三星/QQ浏览器与 Safari</span>
+  </div>
+</div>
+
+<div class="controls">
+  <div id="zoomBar" class="zoom-bar">
+    <span style="font-size:12px;color:#94a3b8;white-space:nowrap">🔍 变焦 <b id="zoomValText" style="color:#7dd3fc">1.0x</b></span>
+    <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" />
+    <button class="zoom-pill active" id="zp1" onclick="setZoom(1)">1x</button>
+    <button class="zoom-pill" id="zp2" onclick="setZoom(2)">2x</button>
+    <button class="zoom-pill" id="zp3" onclick="setZoom(3)">3x</button>
+    <button class="zoom-pill" id="zp5" onclick="setZoom(5)">5x</button>
+  </div>
+  <div class="row">
+    <button class="primary" onclick="startCamera()">📹 实时传摄像头</button>
+    <button class="green" onclick="startScreen()">🖥 网页实时录屏</button>
+  </div>
+  <div class="row3">
+    <button onclick="switchFacing()">🔄 切换前后</button>
+    <label class="btn" for="cameraSnapInput">📷 拍照连传</label>
+    <label class="btn" for="multiPhotoInput">🖼 选多张图</label>
+  </div>
+  <button class="danger" onclick="stopStream()">⏹ 停止实时传输</button>
+  <input id="cameraSnapInput" type="file" accept="image/*" capture="environment" onchange="uploadPhotos(this)" />
+  <input id="multiPhotoInput" type="file" accept="image/*" multiple="multiple" onchange="uploadPhotos(this)" />
+  <div id="tipText" class="tip">支持摄像头 1x~5x 变焦、多张照片同屏展示与网页实时录屏（兼容主流国产浏览器与 QQ 浏览器）。</div>
+</div>
+
+<canvas id="captureCanvas" style="display:none"></canvas>
+
+<script>
+var activeStream = null;
+var streaming = false;
+var facingMode = 'environment';
+var currentMode = 'camera';
+var sentFrames = 0;
+var lastFpsTime = Date.now();
+var currentZoom = 1.0;
+var hwZoomSupported = false;
+var hwZoomMin = 1.0;
+var hwZoomMax = 1.0;
+var pinchStartDist = 0;
+var pinchStartZoom = 1.0;
+
+var video = document.getElementById('preview');
+var photoPreview = document.getElementById('photoPreview');
+var placeholder = document.getElementById('placeholder');
+var canvas = document.getElementById('captureCanvas');
+var ctx = canvas.getContext('2d');
+var badge = document.getElementById('statusBadge');
+var tipText = document.getElementById('tipText');
+var zoomBar = document.getElementById('zoomBar');
+var zoomSlider = document.getElementById('zoomSlider');
+var zoomValText = document.getElementById('zoomValText');
+var stageBox = document.getElementById('stageBox');
+
+function setStatus(msg) { badge.textContent = msg; }
+
+function detectBrowserName() {
+  var ua = navigator.userAgent || '';
+  if (/MQQBrowser|QQBrowser/i.test(ua)) return 'QQ浏览器';
+  if (/HuaweiBrowser|HMSCore/i.test(ua)) return '华为浏览器';
+  if (/MiuiBrowser|XiaoMi/i.test(ua)) return '小米浏览器';
+  if (/HeyTapBrowser|OPPO/i.test(ua)) return 'OPPO浏览器';
+  if (/VivoBrowser/i.test(ua)) return 'vivo浏览器';
+  if (/SamsungBrowser/i.test(ua)) return '三星浏览器';
+  if (/UCBrowser/i.test(ua)) return 'UC浏览器';
+  if (/Quark/i.test(ua)) return '夸克浏览器';
+  if (/EdgA|Edg/i.test(ua)) return 'Edge 浏览器';
+  if (/Firefox/i.test(ua)) return 'Firefox';
+  if (/Chrome/i.test(ua)) return 'Chrome';
+  if (/Safari/i.test(ua)) return 'Safari';
+  return '手机浏览器';
+}
+
+document.getElementById('browserTag').textContent = '已适配：' + detectBrowserName() + '（支持变焦与多图同屏）';
+
+// 双指捏合缩放摄像头画面
+stageBox.addEventListener('touchstart', function(e) {
+  if (streaming && e.touches && e.touches.length === 2) {
+    var dx = e.touches[0].clientX - e.touches[1].clientX;
+    var dy = e.touches[0].clientY - e.touches[1].clientY;
+    pinchStartDist = Math.sqrt(dx * dx + dy * dy);
+    pinchStartZoom = currentZoom;
+  }
+}, { passive: true });
+
+stageBox.addEventListener('touchmove', function(e) {
+  if (streaming && e.touches && e.touches.length === 2 && pinchStartDist > 10) {
+    var dx = e.touches[0].clientX - e.touches[1].clientX;
+    var dy = e.touches[0].clientY - e.touches[1].clientY;
+    var dist = Math.sqrt(dx * dx + dy * dy);
+    setZoom(pinchStartZoom * (dist / pinchStartDist));
+  }
+}, { passive: true });
+
+function ensureHttpsHint() {
+  if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
+    var httpsUrl = 'https://' + location.hostname + ':8443/';
+    tipText.innerHTML = '当前为 HTTP 模式，调用摄像头/录屏需要 HTTPS。<a href="' + httpsUrl + '" style="color:#38bdf8;font-weight:700">点此一键切换 HTTPS</a>（证书提示点“继续访问”即可），或直接使用「📷 拍照连传 / 🖼 选多张图」。';
+    return false;
+  }
+  return true;
+}
+
+function getLegacyUserMedia(constraints) {
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    return navigator.mediaDevices.getUserMedia(constraints);
+  }
+  var legacy = navigator.webkitGetUserMedia || navigator.mozGetUserMedia || navigator.getUserMedia;
+  if (!legacy) {
+    return Promise.reject(new Error('当前浏览器未开放摄像头接口'));
+  }
+  return new Promise(function(resolve, reject) {
+    legacy.call(navigator, constraints, resolve, reject);
+  });
+}
+
+function setupCameraZoomCapabilities() {
+  hwZoomSupported = false;
+  hwZoomMin = 1.0;
+  hwZoomMax = 1.0;
+  currentZoom = 1.0;
+  zoomSlider.value = '1';
+  zoomValText.textContent = '1.0x';
+  updateZoomPills();
+
+  if (!activeStream) return;
+  var tracks = activeStream.getVideoTracks();
+  if (!tracks || tracks.length === 0) return;
+  var track = tracks[0];
+  try {
+    if (typeof track.getCapabilities === 'function') {
+      var caps = track.getCapabilities();
+      if (caps && caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
+        hwZoomSupported = true;
+        hwZoomMin = caps.zoom.min || 1.0;
+        hwZoomMax = Math.min(8.0, caps.zoom.max);
+      }
+    }
+  } catch (e) {}
+}
+
+function setZoom(z) {
+  z = Math.max(1.0, Math.min(5.0, Math.round(z * 10) / 10));
+  currentZoom = z;
+  zoomSlider.value = String(z);
+  zoomValText.textContent = z.toFixed(1) + 'x';
+  updateZoomPills();
+
+  var digitalFallback = z;
+  if (hwZoomSupported && activeStream && currentMode === 'camera') {
+    var tracks = activeStream.getVideoTracks();
+    if (tracks && tracks.length > 0) {
+      var hwTarget = Math.min(hwZoomMax, Math.max(hwZoomMin, z));
+      try {
+        tracks[0].applyConstraints({ advanced: [{ zoom: hwTarget }] }).catch(function() {});
+        digitalFallback = z / hwTarget;
+      } catch (e) {
+        digitalFallback = z;
+      }
+    }
+  }
+  video.style.transform = digitalFallback > 1.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
+}
+
+function updateZoomPills() {
+  var list = [1, 2, 3, 5];
+  for (var i = 0; i < list.length; i++) {
+    var el = document.getElementById('zp' + list[i]);
+    if (el) {
+      el.className = Math.abs(currentZoom - list[i]) < 0.2 ? 'zoom-pill active' : 'zoom-pill';
+    }
+  }
+}
+
+function startCamera() {
+  if (!ensureHttpsHint()) return;
+  stopStream();
+  currentMode = 'camera';
+  setStatus('正在打开摄像头...');
+
+  var idealConstraints = {
+    video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false
+  };
+  var fallbackConstraints = { video: true, audio: false };
+
+  getLegacyUserMedia(idealConstraints).catch(function() {
+    return getLegacyUserMedia(fallbackConstraints);
+  }).then(function(stream) {
+    activeStream = stream;
+    setupCameraZoomCapabilities();
+    zoomBar.className = 'zoom-bar show';
+    beginSendingStream('摄像头实时传输');
+    tipText.textContent = '双指捏合画面或拖动上方滑块可 1x~5x 缩放摄像头；电脑白板同步高清放大。';
+  }).catch(function(err) {
+    setStatus('摄像头权限失败');
+    tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请在系统设置中允许' + detectBrowserName() + '使用相机）';
+  });
+}
+
+function switchFacing() {
+  facingMode = (facingMode === 'environment') ? 'user' : 'environment';
+  if (streaming && currentMode === 'camera') {
+    startCamera();
+  }
+}
+
+function tryGetDisplayStream() {
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function') {
+    return navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 20, max: 30 } }, audio: false })
+      .catch(function(err) {
+        if (err && err.name === 'NotAllowedError') throw err;
+        return navigator.mediaDevices.getDisplayMedia({ video: true });
+      });
+  }
+  if (typeof navigator.getDisplayMedia === 'function') {
+    return navigator.getDisplayMedia({ video: true });
+  }
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function' && /Firefox/i.test(navigator.userAgent)) {
+    return navigator.mediaDevices.getUserMedia({ video: { mediaSource: 'screen' }, audio: false });
+  }
+  return Promise.reject({ code: 'UNSUPPORTED' });
+}
+
+function startScreen() {
+  if (!ensureHttpsHint()) return;
+  stopStream();
+  currentMode = 'screen';
+  setStatus('请求屏幕录制权限...');
+
+  tryGetDisplayStream().then(function(stream) {
+    activeStream = stream;
+    currentZoom = 1.0;
+    hwZoomSupported = false;
+    zoomBar.className = 'zoom-bar show';
+    var tracks = activeStream.getVideoTracks();
+    if (tracks && tracks.length > 0) {
+      tracks[0].onended = function() { stopStream(); };
+    }
+    beginSendingStream('网页实时录屏');
+    tipText.textContent = '已开启网页实时录屏，电脑白板自动自适应屏幕大小，可直接批注。';
+  }).catch(function(err) {
+    var bName = detectBrowserName();
+    if (err && err.code === 'UNSUPPORTED') {
+      setStatus(bName + '未开放网页录屏');
+      var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
+      if (isIOS) {
+        tipText.innerHTML = '<b>iOS 系统限制：</b>Safari 无法直接网页录屏。<br/>请使用电脑端 AirPlay 接收软件（如 UxPlay / 5KPlayer / 幕享）+ 苹果控制中心「屏幕镜像」实时投屏；或用本页「📹 实时传摄像头 / 🖼 选多张图」。';
+      } else {
+        tipText.innerHTML = '<b>' + bName + ' 内核限制：</b>当前版本未开放网页 <code>getDisplayMedia</code> 录屏。<br/>• <b>方案 1（网页录屏）</b>：在安卓端使用支持网页录屏的浏览器（或开启「桌面版网页」重试）。<br/>• <b>方案 2（零延迟整机投屏）</b>：在电脑扫码窗点「打开 Windows 无线投屏接收」，手机下拉点「无线投屏 / 多屏互动」即可实时同屏。';
+      }
+    } else {
+      setStatus('已取消网页录屏');
+      tipText.textContent = '未授予屏幕录制权限，可再次点击「🖥 网页实时录屏」重试。';
+    }
+  });
+}
+
+function beginSendingStream(label) {
+  photoPreview.style.display = 'none';
+  placeholder.style.display = 'none';
+  video.style.display = 'block';
+  video.srcObject = activeStream;
+  var p = video.play();
+  if (p && typeof p.catch === 'function') p.catch(function() {});
+  streaming = true;
+  sentFrames = 0;
+  lastFpsTime = Date.now();
+  setStatus(label + '...');
+  pumpNextFrame();
+}
+
+function canvasToJpegBlob(quality, callback) {
+  if (typeof canvas.toBlob === 'function') {
+    try {
+      canvas.toBlob(function(blob) {
+        if (blob) { callback(blob); return; }
+        callback(dataUrlToBlob(canvas.toDataURL('image/jpeg', quality)));
+      }, 'image/jpeg', quality);
+      return;
+    } catch (e) {}
+  }
+  callback(dataUrlToBlob(canvas.toDataURL('image/jpeg', quality)));
+}
+
+function dataUrlToBlob(dataUrl) {
+  var parts = dataUrl.split(',');
+  var bin = atob(parts[1]);
+  var arr = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+  return new Blob([arr], { type: 'image/jpeg' });
+}
+
+function postJpegBlob(url, blob, onDone, onFail) {
+  if (typeof fetch === 'function') {
+    fetch(url, { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob })
+      .then(function() { onDone(); })
+      .catch(function() { onFail(); });
+    return;
+  }
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', url, true);
+  xhr.setRequestHeader('Content-Type', 'image/jpeg');
+  xhr.onload = function() { onDone(); };
+  xhr.onerror = function() { onFail(); };
+  xhr.send(blob);
+}
+
+function pumpNextFrame() {
+  if (!streaming) return;
+  if (video.readyState >= 2 && video.videoWidth > 0) {
+    var vw = video.videoWidth;
+    var vh = video.videoHeight;
+    var maxW = 1280;
+    var scale = vw > maxW ? (maxW / vw) : 1;
+    var w = Math.round(vw * scale);
+    var h = Math.round(vh * scale);
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+
+    // 计算数码变焦裁剪区（当硬件变焦不可用或超出硬件上限时生效）
+    var digitalZoom = currentZoom;
+    if (hwZoomSupported && currentMode === 'camera') {
+      var hwApplied = Math.min(hwZoomMax, Math.max(hwZoomMin, currentZoom));
+      digitalZoom = currentZoom / hwApplied;
+    }
+    if (digitalZoom > 1.02) {
+      var sw = vw / digitalZoom;
+      var sh = vh / digitalZoom;
+      var sx = (vw - sw) * 0.5;
+      var sy = (vh - sh) * 0.5;
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+    } else {
+      ctx.drawImage(video, 0, 0, w, h);
+    }
+
+    canvasToJpegBlob(0.74, function(blob) {
+      if (!blob || !streaming) return;
+      postJpegBlob('/frame?mode=' + currentMode, blob, function() {
+        sentFrames++;
+        var now = Date.now();
+        if (now - lastFpsTime >= 1000) {
+          var fps = Math.round(sentFrames * 1000 / (now - lastFpsTime));
+          setStatus((currentMode === 'screen' ? '录屏中 ' : '直播中 ') + fps + ' FPS');
+          sentFrames = 0;
+          lastFpsTime = now;
+        }
+        if (streaming) setTimeout(pumpNextFrame, 0);
+      }, function() {
+        setStatus('网络重连中...');
+        if (streaming) setTimeout(pumpNextFrame, 300);
+      });
+    });
+  } else {
+    setTimeout(pumpNextFrame, 45);
+  }
+}
+
+function uploadPhotos(input) {
+  var files = input.files ? Array.prototype.slice.call(input.files) : [];
+  if (files.length === 0) return;
+  stopStream();
+
+  var idx = 0;
+  var successCount = 0;
+
+  function nextFile() {
+    if (idx >= files.length) {
+      setStatus('已传 ' + successCount + ' 张到白板 ✓');
+      tipText.textContent = '已上传 ' + successCount + ' 张照片到电脑白板，支持同屏多图对比与自适应缩放！';
+      input.value = '';
+      return;
+    }
+    var file = files[idx];
+    setStatus('上传中 ' + (idx + 1) + '/' + files.length + '...');
+    var imgUrl = URL.createObjectURL(file);
+    photoPreview.src = imgUrl;
+    photoPreview.style.display = 'block';
+    placeholder.style.display = 'none';
+    video.style.display = 'none';
+
+    var img = new Image();
+    img.onload = function() {
+      var maxW = 1920;
+      var scale = img.width > maxW ? (maxW / img.width) : 1;
+      canvas.width = Math.round(img.width * scale);
+      canvas.height = Math.round(img.height * scale);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvasToJpegBlob(0.85, function(blob) {
+        postJpegBlob('/frame?mode=photo', blob, function() {
+          successCount++;
+          URL.revokeObjectURL(imgUrl);
+          idx++;
+          nextFile();
+        }, function() {
+          URL.revokeObjectURL(imgUrl);
+          idx++;
+          nextFile();
+        });
+      });
+    };
+    img.onerror = function() {
+      URL.revokeObjectURL(imgUrl);
+      idx++;
+      nextFile();
+    };
+    img.src = imgUrl;
+  }
+
+  nextFile();
+}
+
+function stopStream() {
+  streaming = false;
+  zoomBar.className = 'zoom-bar';
+  video.style.transform = 'none';
+  if (activeStream) {
+    var tracks = activeStream.getTracks();
+    for (var i = 0; i < tracks.length; i++) tracks[i].stop();
+    activeStream = null;
+  }
+  video.srcObject = null;
+  video.style.display = 'none';
+  if (photoPreview.style.display !== 'block') placeholder.style.display = 'block';
+  setStatus('已停止');
+}
+
+ensureHttpsHint();
+</script>
+</body>
+</html>
+""";
+}
