@@ -687,14 +687,6 @@
                                     <TextBlock Text="收起" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </Button>
-
-                            <!-- 退出 -->
-                            <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnExit_Click" ToolTip="退出程序">
-                                <StackPanel>
-                                    <ic:SymbolIcon Symbol="Power" FontSize="18" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="退出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
-                                </StackPanel>
-                            </Button>
                         </StackPanel>
                     </Border>
                 </StackPanel>

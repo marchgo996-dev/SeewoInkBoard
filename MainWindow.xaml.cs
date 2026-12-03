@@ -58,6 +58,7 @@ public partial class MainWindow : Window
     private readonly Dictionary<int, WhiteboardPage> _pdfSingleInkPages = new();
     private readonly WhiteboardPage _pdfScrollInkPage = new();
     private bool _isDockMirrored;
+    private bool _allowExit;
 
     // 课堂聚光灯状态
     private bool _isSpotlightDragging;
@@ -364,6 +365,17 @@ public partial class MainWindow : Window
         }
     }
 
+    protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+    {
+        if (!_allowExit)
+        {
+            e.Cancel = true;
+            ShowToast("为防止课堂误关，请点击「设置 → 退出程序」关闭软件");
+            return;
+        }
+        base.OnClosing(e);
+    }
+
     protected override void OnClosed(EventArgs e)
     {
         SettingsPersistence.Save(_settings);
@@ -551,6 +563,12 @@ public partial class MainWindow : Window
             SnapDockToEdge(_settings.DockSnapMode, animate: true);
             SettingsPersistence.Save(_settings);
             UpdateStatusBadge();
+        };
+        _settingsWindow.ExitAppRequested += (_, _) =>
+        {
+            _allowExit = true;
+            StopAndClearVideo();
+            Close();
         };
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();

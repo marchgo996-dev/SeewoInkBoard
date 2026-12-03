@@ -119,7 +119,21 @@
                         </DockPanel>
                     </Border>
 
-                    <!-- 底部关于项 -->
+                    <!-- 底部退出与关于项 -->
+                    <Button DockPanel.Dock="Bottom"
+                            Margin="0,6,0,0"
+                            Padding="12,9"
+                            Style="{StaticResource PillButtonStyle}"
+                            Background="#24EF4444"
+                            Foreground="#FFEF4444"
+                            Click="BtnExitApp_Click"
+                            ToolTip="安全退出 SeewoInkBoard">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                            <ic:SymbolIcon Symbol="Power" FontSize="15" Foreground="#FFEF4444" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                            <TextBlock Text="退出程序" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+
                     <ToggleButton x:Name="NavAbout" DockPanel.Dock="Bottom" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="About">
                         <StackPanel Orientation="Horizontal">
                             <ic:SymbolIcon Symbol="Info" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>

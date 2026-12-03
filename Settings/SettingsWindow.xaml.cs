@@ -15,6 +15,7 @@ public partial class SettingsWindow : Window
     private bool _isReady;
 
     public event EventHandler? SettingsUpdated;
+    public event EventHandler? ExitAppRequested;
 
     public SettingsWindow(AppSettings settings)
     {
@@ -166,6 +167,11 @@ public partial class SettingsWindow : Window
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
+
+    private void BtnExitApp_Click(object sender, RoutedEventArgs e)
+    {
+        ExitAppRequested?.Invoke(this, EventArgs.Empty);
+    }
 
     private void NavigateTo(string tag)
     {

@@ -818,20 +818,20 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 默认高清 1.0x 原生完整传感器视野，绝不强行指定 16:9 裁切画面
+  // 显式优先请求手机原生 4:3 完整传感器分辨率 (1280x960)，避免浏览器默认匹配 1280x720 (16:9) 裁切上下视野！
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, frameRate: { ideal: 30, max: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 30, max: 30 } },
       audio: false
     });
   }
   tries.push({
-    video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, frameRate: { ideal: 30, max: 30 } },
+    video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 30, max: 30 } },
     audio: false
   });
   tries.push({
-    video: { facingMode: facingMode, width: { ideal: 1280 } },
+    video: { facingMode: facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
     audio: false
   });
   tries.push({ video: true, audio: false });
