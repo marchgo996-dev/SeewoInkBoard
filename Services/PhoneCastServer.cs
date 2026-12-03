@@ -464,9 +464,9 @@ public sealed class PhoneCastServer : IDisposable
   <div id="zoomBar" class="zoom-bar">
     <button class="zoom-pill" onclick="setZoom(currentZoom - 0.2)">－</button>
     <span style="font-size:12px;color:#94a3b8;white-space:nowrap">🔍 <b id="zoomValText" style="color:#7dd3fc">1.0x</b></span>
-    <input id="zoomSlider" type="range" min="0.5" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
+    <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
     <button class="zoom-pill" onclick="setZoom(currentZoom + 0.2)">＋</button>
-    <button class="zoom-pill" id="zp05" onclick="setZoom(0.5)">0.5x</button>
+    <button class="zoom-pill" id="zp05" onclick="switchUltraWide()">0.5x广角</button>
     <button class="zoom-pill active" id="zp1" onclick="setZoom(1)">1x</button>
     <button class="zoom-pill" id="zp2" onclick="setZoom(2)">2x</button>
     <button class="zoom-pill" id="zp3" onclick="setZoom(3)">3x</button>
@@ -610,8 +610,11 @@ function setupCameraZoomCapabilities() {
     if (typeof track.getCapabilities === 'function') {
       var caps = track.getCapabilities();
       if (caps && caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
-        hwZoomMin = caps.zoom.min || 1.0;
+        hwZoomMin = (typeof caps.zoom.min === 'number' && caps.zoom.min > 0) ? caps.zoom.min : 1.0;
         hwZoomMax = Math.min(8.0, caps.zoom.max);
+        zoomSlider.min = String(hwZoomMin < 0.95 ? hwZoomMin : 1);
+      } else {
+        zoomSlider.min = '1';
       }
     }
   } catch (e) {}
@@ -619,18 +622,68 @@ function setupCameraZoomCapabilities() {
 
 function applyDigitalPreviewZoom() {
   var digitalFallback = currentZoom / Math.max(0.1, hwZoomConfirmed);
-  video.style.transform = Math.abs(digitalFallback - 1.0) > 0.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
+  video.style.transform = digitalFallback > 1.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
+}
+
+function switchUltraWide() {
+  if (!streaming || currentMode !== 'camera') {
+    tipText.textContent = '请先开启「实时传摄像头」再切换 0.5x 超广角镜头。';
+    return;
+  }
+  // 方案 1：如果当前镜头原生支持硬件超广角变焦（如 zoom.min = 0.5），直接调用真实光学 0.5x
+  if (hwZoomMin < 0.95) {
+    setZoom(hwZoomMin);
+    tipText.textContent = '已切换至真实硬件超广角 (' + hwZoomMin.toFixed(1) + 'x)，完整视野无裁切。';
+    return;
+  }
+  // 方案 2：如果手机将超广角拆分为独立后置物理镜头，自动切换到另一颗后置镜头
+  refreshVideoDevices().then(function(devs) {
+    var backDevs = [];
+    for (var i = 0; i < devs.length; i++) {
+      var lbl = (devs[i].label || '').toLowerCase();
+      if (lbl.indexOf('front') < 0 && lbl.indexOf('user') < 0 && lbl.indexOf('前置') < 0) {
+        backDevs.push(devs[i]);
+      }
+    }
+    if (backDevs.length >= 2) {
+      var curTrack = activeStream ? activeStream.getVideoTracks()[0] : null;
+      var curId = (curTrack && typeof curTrack.getSettings === 'function') ? curTrack.getSettings().deviceId : '';
+      var pick = null;
+      // 优先找带 wide / ultra / 0.5 标识的镜头，否则轮换另一颗后置物理镜头
+      for (var j = 0; j < backDevs.length; j++) {
+        var l = (backDevs[j].label || '').toLowerCase();
+        if (backDevs[j].deviceId !== curId && (l.indexOf('ultra') >= 0 || l.indexOf('wide') >= 0 || l.indexOf('广角') >= 0)) {
+          pick = backDevs[j].deviceId;
+          break;
+        }
+      }
+      if (!pick) {
+        for (var k = 0; k < backDevs.length; k++) {
+          if (backDevs[k].deviceId !== curId) { pick = backDevs[k].deviceId; break; }
+        }
+      }
+      if (pick) {
+        facingMode = 'environment';
+        startCamera(pick);
+        tipText.textContent = '已切换到手机另一颗物理后置镜头（超广角/主摄轮切），完整视野无裁切。';
+        return;
+      }
+    }
+    setZoom(1.0);
+    tipText.textContent = '当前手机浏览器仅开放了单颗后置镜头（原生 1.0x 完整传感器视野，未做任何裁切）。';
+  });
 }
 
 function setZoom(z) {
   if (isNaN(z)) return;
-  z = Math.max(0.5, Math.min(5.0, Math.round(z * 10) / 10));
+  var minZ = hwZoomMin < 0.95 ? hwZoomMin : 1.0;
+  z = Math.max(minZ, Math.min(5.0, Math.round(z * 10) / 10));
   currentZoom = z;
   zoomSlider.value = String(z);
   zoomValText.textContent = z.toFixed(1) + 'x';
   updateZoomPills();
 
-  // 先立即应用数码缩放预览（支持 0.5x 缩小与 5.0x 放大），再异步尝试硬件光学/超广角变焦并核验是否真实生效
+  // 绝不把画面缩小加黑边：仅在硬件光学变焦生效或 >=1.0x 放大时处理
   hwZoomConfirmed = 1.0;
   applyDigitalPreviewZoom();
 
@@ -685,19 +738,20 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
+  // 不强行指定 16:9 宽高比，让手机摄像头按 4:3 原生完整传感器视野输出，绝不切割上下画面！
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 960 }, frameRate: { ideal: 30, max: 30 } },
       audio: false
     });
   }
   tries.push({
-    video: { facingMode: { exact: facingMode }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } },
+    video: { facingMode: { exact: facingMode }, width: { ideal: 960 }, frameRate: { ideal: 30, max: 30 } },
     audio: false
   });
   tries.push({
-    video: { facingMode: facingMode, width: { ideal: 960 }, height: { ideal: 540 } },
+    video: { facingMode: facingMode, width: { ideal: 960 } },
     audio: false
   });
   tries.push({ video: true, audio: false });
@@ -961,7 +1015,7 @@ function pumpNextFrame() {
       canvas.height = h;
     }
 
-    // 支持 0.5x 缩小（画布等比居中缩屏，或硬件超广角真缩焦）与 >1.0x 放大裁剪
+    // 完整原画传输，绝不缩屏加黑边；仅当用户主动放大 (>1.0x) 且未完全由硬件变焦承担时执行放大
     var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
     if (digitalZoom > 1.02) {
       var sw = vw / digitalZoom;
@@ -969,14 +1023,6 @@ function pumpNextFrame() {
       var sx = (vw - sw) * 0.5;
       var sy = (vh - sh) * 0.5;
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
-    } else if (digitalZoom < 0.98) {
-      ctx.fillStyle = '#0b0f17';
-      ctx.fillRect(0, 0, w, h);
-      var dw = w * digitalZoom;
-      var dh = h * digitalZoom;
-      var dx = (w - dw) * 0.5;
-      var dy = (h - dh) * 0.5;
-      ctx.drawImage(video, 0, 0, vw, vh, dx, dy, dw, dh);
     } else {
       ctx.drawImage(video, 0, 0, w, h);
     }
