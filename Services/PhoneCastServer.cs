@@ -526,11 +526,14 @@ public sealed class PhoneCastServer : IDisposable
     <label class="btn" for="multiPhotoInput">🖼 选多张图</label>
   </div>
   <div class="row3">
-    <button id="btnFreeze" onclick="toggleFreeze()">❄ 定格画面</button>
+    <button id="btnFreeze" onclick="toggleFreeze()">❄ 定格高清</button>
+    <button id="btnQuality" onclick="toggleQuality()">⚡ 流畅模式</button>
     <button id="btnScan" onclick="toggleScanEnhance()">✨ 扫描增强</button>
-    <label class="btn" for="screenVideoInput">🎬 传录屏视频</label>
   </div>
-  <button class="danger" onclick="stopStream()">⏹ 停止实时传输</button>
+  <div class="row">
+    <label class="btn" for="screenVideoInput">🎬 传录屏视频</label>
+    <button class="danger" onclick="stopStream()">⏹ 停止传输</button>
+  </div>
   <input id="cameraSnapInput" type="file" accept="image/*" capture="environment" onchange="uploadPhotos(this)" />
   <input id="multiPhotoInput" type="file" accept="image/*" multiple="multiple" onchange="uploadPhotos(this)" />
   <input id="screenVideoInput" type="file" accept="video/*" onchange="streamLocalVideo(this)" />
@@ -562,9 +565,11 @@ var pinchLastMidY = 0;
 var localVideoUrl = null;
 var isFrozen = false;
 var isScanEnhanced = false;
+var isHdMode = false;
 
 var video = document.getElementById('preview');
 var btnFreeze = document.getElementById('btnFreeze');
+var btnQuality = document.getElementById('btnQuality');
 var btnScan = document.getElementById('btnScan');
 var photoPreview = document.getElementById('photoPreview');
 var placeholder = document.getElementById('placeholder');
@@ -818,20 +823,20 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 显式优先请求手机原生 4:3 完整传感器分辨率 (1280x960)，避免浏览器默认匹配 1280x720 (16:9) 裁切上下视野！
+  // 不传任何 width/height/aspectRatio 限制！让手机无论横竖屏都以 100% 原生完整传感器视野输出，绝不裁切！
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 30, max: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, frameRate: { ideal: 30 } },
       audio: false
     });
   }
   tries.push({
-    video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 1.3333 }, frameRate: { ideal: 30, max: 30 } },
+    video: { facingMode: { exact: facingMode }, frameRate: { ideal: 30 } },
     audio: false
   });
   tries.push({
-    video: { facingMode: facingMode, width: { ideal: 1280 }, height: { ideal: 960 } },
+    video: { facingMode: facingMode },
     audio: false
   });
   tries.push({ video: true, audio: false });
@@ -1052,22 +1057,62 @@ function sendControl(action) {
   xhr.send();
 }
 
+function toggleQuality() {
+  isHdMode = !isHdMode;
+  btnQuality.textContent = isHdMode ? '💎 高清模式' : '⚡ 流畅模式';
+  btnQuality.style.background = isHdMode ? '#0284c7' : '#334155';
+  tipText.textContent = isHdMode
+    ? '已切至高清模式（1120px 高清传输，细节更锐利）'
+    : '已切至流畅高帧率模式（25~30 FPS 丝滑不卡顿，点击定格时自动补发超清图）';
+}
+
+function sendHighResStillBeforeFreeze(doneCb) {
+  if (!streaming || video.readyState < 2 || video.videoWidth <= 0) { doneCb(); return; }
+  var vw = video.videoWidth;
+  var vh = video.videoHeight;
+  var maxW = 1600;
+  var scale = vw > maxW ? (maxW / vw) : 1;
+  canvas.width = Math.round(vw * scale);
+  canvas.height = Math.round(vh * scale);
+  var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
+  if (digitalZoom > 1.02) {
+    var sw = vw / digitalZoom;
+    var sh = vh / digitalZoom;
+    var sx = Math.max(0, Math.min(vw - sw, (vw - sw) * 0.5 + panX * vw));
+    var sy = Math.max(0, Math.min(vh - sh, (vh - sh) * 0.5 + panY * vh));
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  } else {
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+  }
+  canvasToJpegBlob(0.88, function(blob) {
+    if (!blob) { doneCb(); return; }
+    postJpegBlob('/frame?mode=' + currentMode, blob, doneCb, doneCb);
+  });
+}
+
 function toggleFreeze() {
   if (!streaming && photoPreview.style.display !== 'block') {
     tipText.textContent = '请先开启「实时传摄像头」或「网页实时录屏」后再定格画面。';
     return;
   }
   isFrozen = !isFrozen;
-  btnFreeze.textContent = isFrozen ? '▶ 恢复画面' : '❄ 定格画面';
+  btnFreeze.textContent = isFrozen ? '▶ 恢复画面' : '❄ 定格高清';
   btnFreeze.style.background = isFrozen ? '#0284c7' : '#334155';
   if (streaming) {
     if (isFrozen) {
-      try { video.pause(); } catch (e) {}
-      setStatus('画面已定格 ❄');
+      setStatus('正在抓拍高清定格帧...');
+      sendHighResStillBeforeFreeze(function() {
+        try { video.pause(); } catch (e) {}
+        setStatus('已高清定格 ❄');
+        sendControl('freeze');
+      });
+      return;
     } else {
       try { video.play(); } catch (e) {}
       setStatus('已恢复实时传输');
+      sendControl('unfreeze');
       setTimeout(pumpNextFrame, 0);
+      return;
     }
   }
   sendControl(isFrozen ? 'freeze' : 'unfreeze');
@@ -1088,7 +1133,7 @@ function pumpNextFrame() {
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
-    var maxW = 1280;
+    var maxW = currentMode === 'screen' ? 1080 : (isHdMode ? 1120 : 720);
     var scale = vw > maxW ? (maxW / vw) : 1;
     var w = Math.round(vw * scale);
     var h = Math.round(vh * scale);
@@ -1097,7 +1142,7 @@ function pumpNextFrame() {
       canvas.height = h;
     }
 
-    // 默认 1.0x 高清完整无裁切传输；放大 (>1.0x) 时支持双指拖动平移 (panX/panY)
+    // 默认 1.0x 原生完整视野无裁切；放大 (>1.0x) 时支持双指拖动平移 (panX/panY)
     var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
     if (digitalZoom > 1.02) {
       var sw = vw / digitalZoom;
@@ -1109,7 +1154,7 @@ function pumpNextFrame() {
       ctx.drawImage(video, 0, 0, w, h);
     }
 
-    var q = currentMode === 'screen' ? 0.78 : 0.76;
+    var q = currentMode === 'screen' ? 0.68 : (isHdMode ? 0.72 : 0.52);
     canvasToJpegBlob(q, function(blob) {
       if (!blob || !streaming || isFrozen) return;
       postJpegBlob('/frame?mode=' + currentMode, blob, function() {

@@ -24,6 +24,14 @@ public partial class SettingsWindow : Window
         LoadFromSettings();
         _isReady = true;
         RefreshPreview();
+        Loaded += (_, _) =>
+        {
+            RootCardBorder.Opacity = 0;
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            RootCardBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+            WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+        };
     }
 
     private void LoadFromSettings()

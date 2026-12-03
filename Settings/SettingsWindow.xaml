@@ -67,11 +67,16 @@
         </Style>
     </Window.Resources>
 
-    <Border Margin="14"
+    <Border x:Name="RootCardBorder"
+            Margin="14"
             Background="{DynamicResource PanelBgBrush}"
             BorderBrush="{DynamicResource DockBorderBrush}"
             BorderThickness="1"
-            CornerRadius="22">
+            CornerRadius="22"
+            RenderTransformOrigin="0.5,0.5">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="WindowScaleTransform" ScaleX="1" ScaleY="1"/>
+        </Border.RenderTransform>
         <Border.Effect>
             <DropShadowEffect Color="Black" BlurRadius="36" ShadowDepth="10" Opacity="0.58"/>
         </Border.Effect>

@@ -308,7 +308,32 @@ public partial class MainWindow : Window
         }
 
         UpdateToolbarState();
+        PlayDockEntranceAnimation();
         _pptSync.Start();
+    }
+
+    private void PlayDockEntranceAnimation()
+    {
+        DockContainer.Opacity = 0;
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(300))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        var slide = new DoubleAnimation(26, 0, TimeSpan.FromMilliseconds(320))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        DockContainer.BeginAnimation(OpacityProperty, fade);
+        DockEntranceTranslate.BeginAnimation(TranslateTransform.YProperty, slide);
+    }
+
+    private static void FadeInElement(UIElement el, int ms = 190)
+    {
+        el.Opacity = 0;
+        el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(ms))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
     }
 
     private void ApplyBoardAndDisplaySettings()
@@ -608,12 +633,18 @@ public partial class MainWindow : Window
         _isWhiteboardMode = enabled;
         InkCanvas.IsWhiteboardMode = enabled;
         BtnWhiteboardMode.IsChecked = enabled;
+        bool wasBoard = WhiteboardBgLayer.Visibility == Visibility.Visible;
         WhiteboardBgLayer.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (enabled && !wasBoard)
+            FadeInElement(WhiteboardBgLayer, 200);
         PageControlsPanel.Visibility = enabled && !_hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
         PdfControlBar.Visibility = enabled && _hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
-        CameraControlBar.Visibility = enabled && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived))
-            ? Visibility.Visible : Visibility.Collapsed;
+        bool showCamBar = enabled && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));
+        bool wasCamBar = CameraControlBar.Visibility == Visibility.Visible;
+        CameraControlBar.Visibility = showCamBar ? Visibility.Visible : Visibility.Collapsed;
+        if (showCamBar && !wasCamBar)
+            FadeInElement(CameraControlBar, 180);
         ModeBtnLabel.Text = enabled ? "桌面" : "白板";
 
         if (enabled)
@@ -1364,6 +1395,7 @@ public partial class MainWindow : Window
             CameraFeedImage.Visibility = Visibility.Collapsed;
             RebuildMultiPhotoGrid();
             MultiPhotoGrid.Visibility = Visibility.Visible;
+            FadeInElement(MultiPhotoGrid, 180);
         }
         else
         {

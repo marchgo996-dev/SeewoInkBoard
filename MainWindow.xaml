@@ -184,7 +184,10 @@
         <Canvas x:Name="UiOverlayCanvas">
             <StackPanel x:Name="DockContainer" Canvas.Left="200" Canvas.Bottom="22" HorizontalAlignment="Center" RenderTransformOrigin="0.5,1">
                 <StackPanel.RenderTransform>
-                    <ScaleTransform x:Name="DockScale" ScaleX="1" ScaleY="1"/>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="DockScale" ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform x:Name="DockEntranceTranslate" Y="0"/>
+                    </TransformGroup>
                 </StackPanel.RenderTransform>
 
                 <!-- 弹出面板 1：画笔快捷面板 -->
