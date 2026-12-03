@@ -202,7 +202,7 @@ public partial class MainWindow : Window
         using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SeewoInkBoard");
         if (key == null) return;
         key.SetValue("DisplayName", "SeewoInkBoard 教学白板");
-        key.SetValue("DisplayVersion", "1.0.0");
+        key.SetValue("DisplayVersion", "1.1.0");
         key.SetValue("Publisher", "SeewoInkBoard");
         key.SetValue("InstallLocation", installDir);
         key.SetValue("DisplayIcon", exePath);

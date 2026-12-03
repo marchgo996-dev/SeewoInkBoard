@@ -30,9 +30,9 @@
 
 | 版本 | 文件名 | 适用场景 |
 | --- | --- | --- |
-| **安装包（自研向导）** | `SeewoInkBoard-v1.0.0-win-x64-Setup.exe` | 推荐，免管理员权限一键安装，自动创建桌面/开始菜单快捷方式与卸载入口 |
-| **绿色单文件 EXE** | `SeewoInkBoard-v1.0.0-win-x64-SingleFile.exe` | 放入 U 盘即拷即用，无需解压 |
-| **绿色解压版 ZIP** | `SeewoInkBoard-v1.0.0-win-x64-Portable.zip` | 解压后直接运行 `SeewoInkBoard.exe`，启动最快 |
+| **安装包（自研向导）** | `SeewoInkBoard-v1.1.0-win-x64-Setup.exe` | 推荐，免管理员权限一键安装，自动创建桌面/开始菜单快捷方式与卸载入口 |
+| **绿色单文件 EXE** | `SeewoInkBoard-v1.1.0-win-x64-SingleFile.exe` | 放入 U 盘即拷即用，无需解压 |
+| **绿色解压版 ZIP** | `SeewoInkBoard-v1.1.0-win-x64-Portable.zip` | 解压后直接运行 `SeewoInkBoard.exe`，启动最快 |
 
 ## 从源码构建
 

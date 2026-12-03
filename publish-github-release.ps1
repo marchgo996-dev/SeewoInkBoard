@@ -36,14 +36,16 @@ try {
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Owner/$Repo/releases" -Headers $headers -Method Post -Body ([System.Text.Encoding]::UTF8.GetBytes($body)) -ContentType "application/json; charset=utf-8"
 }
 
-$uploadBase = ($release.upload_url -replace '\{\?name,label\}$', '')
+$releaseId = $release.id
+if (-not $releaseId) { throw "Failed to get GitHub Release ID." }
+$uploadBase = "https://uploads.github.com/repos/$Owner/$Repo/releases/$releaseId/assets"
 $files = @(
     "SeewoInkBoard-$Tag-win-x64-SingleFile.exe",
     "SeewoInkBoard-$Tag-win-x64-Portable.zip",
     "SeewoInkBoard-$Tag-win-x64-Setup.exe"
 )
 
-Write-Host "[3/3] Uploading 3 release packages..."
+Write-Host "[3/3] Uploading 3 release packages to release #$releaseId..."
 foreach ($name in $files) {
     $path = Join-Path $dist $name
     if (-not (Test-Path $path)) { throw "Missing artifact: $path" }
@@ -56,7 +58,14 @@ foreach ($name in $files) {
 
     Write-Host "  Uploading $name..."
     $contentType = if ($name.EndsWith(".zip")) { "application/zip" } else { "application/octet-stream" }
-    Invoke-RestMethod -Uri "$uploadBase?name=$name" -Headers $headers -Method Post -InFile $path -ContentType $contentType | Out-Null
+    & curl.exe --fail --show-error -sS -X POST `
+        -H "Authorization: Bearer $Token" `
+        -H "Accept: application/vnd.github+json" `
+        -H "Content-Type: $contentType" `
+        --data-binary "@$path" `
+        "${uploadBase}?name=$name" | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Failed to upload $name (curl exit $LASTEXITCODE)" }
+    Write-Host "  Uploaded $name OK!"
 }
 
 Write-Host "Done! Published to: https://github.com/$Owner/$Repo/releases/tag/$Tag"
