@@ -661,6 +661,9 @@ var isHdMode = false;
 var wsConn = null;
 var wsReady = false;
 var triedBackDeviceIds = {};
+var autoWideAttempted = false;
+var cachedWideDeviceId = '';
+try { cachedWideDeviceId = localStorage.getItem('seewo_ultrawide_id') || ''; } catch (e) {}
 
 var video = document.getElementById('preview');
 var btnFreeze = document.getElementById('btnFreeze');
@@ -904,8 +907,14 @@ function switchUltraWide() {
     facingMode = 'environment';
     startCamera(pick, function() {
       clearTimeout(fallbackTimer);
+      cachedWideDeviceId = pick;
+      try { localStorage.setItem('seewo_ultrawide_id', pick); } catch (e) {}
     }, function() {
       clearTimeout(fallbackTimer);
+      if (cachedWideDeviceId === pick) {
+        cachedWideDeviceId = '';
+        try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
+      }
       tipText.textContent = '该副摄不支持网页输出，已自动切回主摄。';
       startCamera(curId || null);
     });
@@ -1024,7 +1033,15 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
   currentMode = 'camera';
   panX = 0;
   panY = 0;
-  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
+
+  // 若是后置首次进入且本地已记住上次成功的 0.5x 超广角镜头 ID，直接一步到位打开，无需二次切换！
+  var usingCachedWide = false;
+  if (!preferExactDeviceId && facingMode === 'environment' && cachedWideDeviceId) {
+    preferExactDeviceId = cachedWideDeviceId;
+    usingCachedWide = true;
+  }
+
+  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置广角') + '摄像头...');
 
   // 等待 150ms 让手机系统彻底释放上一颗摄像头硬件
   setTimeout(function() {
@@ -1041,9 +1058,27 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
         }
       });
       beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '摄像头');
-      tipText.textContent = 'WebSocket 极速推流已开启，支持双指捏合缩放 + 双指拖动平移与一键定格高清！';
+      tipText.textContent = '已自动进入⚡流畅模式 + 0.5x广角，支持双指捏合缩放/拖动与一键定格高清！';
       if (typeof onReadyCb === 'function') onReadyCb();
+
+      // 首次进入后置摄像头且未使用缓存广角时，自动触发一次 0.5x 广角逻辑
+      if (facingMode === 'environment' && !preferExactDeviceId && !autoWideAttempted) {
+        autoWideAttempted = true;
+        if (hwZoomMin < 0.95) {
+          setZoom(hwZoomMin);
+        } else {
+          setTimeout(function() {
+            if (streaming && currentMode === 'camera') switchUltraWide();
+          }, 260);
+        }
+      }
     }).catch(function(err) {
+      if (usingCachedWide) {
+        cachedWideDeviceId = '';
+        try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
+        startCamera(null, onReadyCb, onFailCb);
+        return;
+      }
       if (typeof onFailCb === 'function') { onFailCb(err); return; }
       setStatus('摄像头权限失败');
       tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请确认已允许' + detectBrowserName() + '使用相机）';
