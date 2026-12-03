@@ -9,8 +9,8 @@ namespace SeewoInkBoard.Ink;
 /// <summary>
 /// 高性能多图层 WPF 墨迹画布：
 /// - 完整集成 seewo-ink-test.html 算法（可调去抖、Catmull-Rom、闭合贝塞尔轮廓、矢量切分擦除）
-/// - GoodNotes 风格画完停顿自动图形识别（Draw & Hold）
-/// - GoodNotes 风格激光笔（拖尾淡出 / 点状激光）
+/// - 画完停顿自动图形识别（Draw & Hold）
+/// - 激光笔（拖尾淡出 / 点状激光）
 /// - 手掌擦除 / 压感笔尾擦除 / 鼠标右键快擦
 /// </summary>
 public sealed class SeewoInkCanvas : FrameworkElement
@@ -62,7 +62,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private double _activeEraserRadius = 22.0;
     private int? _palmTouchId;
 
-    // ICC-CE 套索选择状态
+    // 套索选择状态
     private readonly List<Point> _lassoLoop = new();
     private readonly List<InkStrokeData> _selectedStrokes = new();
     private Rect _selectionBounds = Rect.Empty;
@@ -250,7 +250,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    #region GoodNotes Draw & Hold Shape Recognition
+    #region Draw & Hold Shape Recognition
 
     private void ResetHoldTimer(Point pos)
     {
@@ -752,7 +752,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        // GoodNotes 点状激光模式
+        // 点状激光模式
         if (ToolMode == ToolMode.Pen && PenStyle == PenStyle.Laser && Settings.Laser.Mode == LaserMode.Dot)
         {
             _isLaserDotActive = true;
@@ -1074,7 +1074,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         double now = _clock.Elapsed.TotalMilliseconds;
 
-        // GoodNotes 核心体验：只要有一条激光笔正在书写，其他已画出的激光轨迹就保持常亮绝不消失！
+        // 多笔联动常亮：只要有一条激光笔正在书写，其他已画出的激光轨迹就保持常亮绝不消失！
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
         if (isWritingLaser)
         {

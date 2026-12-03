@@ -10,7 +10,7 @@ namespace SeewoInkBoard.Ink;
 /// 3. 3 轮半径邻域平滑 + 宽窗口切线 + 2 轮左右轮廓平滑 + 外凸半圆封帽 + 闭合中点二次贝塞尔曲线（C1 连续）
 /// 4. 基于弧长的 Smoothstep 收笔笔锋（高灵敏度，速度自适应）
 /// 5. 精准矢量切分擦除（VectorSplit）与整笔擦除（WholeStroke）
-/// 6. 12 种教学几何图形 + GoodNotes 风格画完停顿自动图形识别（Draw & Hold）
+/// 6. 12 种教学几何图形 + 画完停顿自动图形识别（Draw & Hold）
 /// </summary>
 public static class SeewoStrokeAlgorithm
 {
@@ -568,7 +568,7 @@ public static class SeewoStrokeAlgorithm
 
     #endregion
 
-    #region 5. GoodNotes 风格图形识别 (直线 / 任意多边形 / 椭圆 / 抛物线 / 折线)
+    #region 5. 智能图形识别 (直线 / 任意多边形 / 椭圆 / 抛物线 / 折线)
 
     /// <summary>
     /// 识别手绘笔迹为：直线、圆/椭圆、任意多边形（保留真实顶点，不强行变正多边形）、抛物线、折线

@@ -72,7 +72,7 @@
         <!-- Layer 2: 希沃笔锋高性能墨迹画布 -->
         <ink:SeewoInkCanvas x:Name="InkCanvas" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
 
-        <!-- Layer 2.5: ICC-CE 课堂聚光灯遮罩（拖动移动光圈，滚轮调节大小） -->
+        <!-- Layer 2.5: 课堂聚光灯遮罩（拖动移动光圈，滚轮调节大小） -->
         <Grid x:Name="SpotlightLayer"
               Visibility="Collapsed"
               Background="Transparent"
@@ -91,8 +91,9 @@
             </Border>
         </Grid>
 
-        <!-- Layer 3: 左上角极简状态指示胶囊 -->
+        <!-- Layer 3: 左上角极简状态指示胶囊（默认隐藏，可在设置中开启） -->
         <Border x:Name="StatusBadge"
+                Visibility="Collapsed"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Top"
                 Margin="16,14,0,0"
@@ -164,7 +165,7 @@
                     <ScaleTransform x:Name="DockScale" ScaleX="1" ScaleY="1"/>
                 </StackPanel.RenderTransform>
 
-                <!-- 弹出面板 1：GoodNotes 风格画笔快捷面板 -->
+                <!-- 弹出面板 1：画笔快捷面板 -->
                 <Border x:Name="PenPopover"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
@@ -207,7 +208,7 @@
                             </Button>
                         </WrapPanel>
 
-                        <!-- 粗细：GoodNotes 三档圆点 + 精细滑块 -->
+                        <!-- 粗细：三档圆点 + 精细滑块 -->
                         <DockPanel Margin="2,0,2,10">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
                                 <ToggleButton x:Name="GnThickThin" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="3.5" ToolTip="细 (3.5px)">
@@ -317,7 +318,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 弹出面板 4：ICC-CE 课堂工具箱（套索 / 倒计时 / 随机点名 / 聚光灯） -->
+                <!-- 弹出面板 4：课堂工具箱（倒计时 / 随机点名 / 聚光灯 / 函数绘图） -->
                 <Border x:Name="ToolsPopover"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
@@ -335,7 +336,7 @@
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="5" Opacity="0.5"/>
                     </Border.Effect>
                     <StackPanel Width="340">
-                        <TextBlock Text="ICC-CE 课堂互动工具" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,8"/>
+                        <TextBlock Text="课堂互动工具" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,8"/>
                         <UniformGrid Columns="2">
                             <Button Content="📱 手机扫码传摄像头/屏幕" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Click="BtnOpenPhoneCast_Click"/>
                             <Button Content="📹 电脑实物展台" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Click="BtnToggleCamera_Click"/>
@@ -437,7 +438,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 主悬浮底栏（多样式可切换：ICA 浅色亚克力 / 深空磨砂暗黑 / 极简灵动胶囊 / 护眼黑板绿） -->
+                <!-- 主悬浮底栏（多样式可切换：清透浅色 / 深空磨砂暗黑 / 极简灵动胶囊 / 护眼黑板绿） -->
                 <StackPanel x:Name="MainDock" Orientation="Horizontal" HorizontalAlignment="Center">
                     <!-- 浮岛 1：核心书写与批注胶囊 -->
                     <Border x:Name="DockCapsule1"

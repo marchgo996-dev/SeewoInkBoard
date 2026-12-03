@@ -129,7 +129,7 @@ public static class ThemeManager
         res["InputBgBrush"] = new SolidColorBrush(inputBg);
         res["PillBgBrush"] = new SolidColorBrush(pillBg);
 
-        // 同步 ICA 底栏专用资源键
+        // 同步底栏专用资源键
         res["IcaDockBgBrush"] = dockBrush;
         res["IcaDockBorderBrush"] = new SolidColorBrush(border);
         res["IcaTextBrush"] = new SolidColorBrush(text);

@@ -4,7 +4,7 @@ $dist = Join-Path $root "dist"
 $version = "v1.0.0"
 
 Write-Host "[1/5] Stopping running SeewoInkBoard instances..."
-Get-Process SeewoInkBoard -ErrorAction SilentlyContinue | Stop-Process -Force
+Get-Process SeewoInkBoard* -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep -Milliseconds 500
 
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }

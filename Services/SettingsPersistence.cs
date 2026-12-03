@@ -42,7 +42,7 @@ public static class SettingsPersistence
         public double HighlighterOpacity { get; set; } = 0.42;
         public double DockScaleFactor { get; set; } = 1.0;
         public double DockOpacity { get; set; } = 1.0;
-        public bool ShowStatusBadge { get; set; } = true;
+        public bool ShowStatusBadge { get; set; } = false;
         public DockSnapMode DockSnapMode { get; set; } = DockSnapMode.BottomCenter;
         public ToolbarTheme ToolbarTheme { get; set; } = ToolbarTheme.ArtistryLight;
         public string LastPenColorHex { get; set; } = "#FFEF4444";

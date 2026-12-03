@@ -38,9 +38,9 @@ public enum PenStyle
 
 public enum EraserMode
 {
-    /// <summary>精准矢量切分擦除（参考 seewo-ink-test.html / GoodNotes 精准橡皮）</summary>
+    /// <summary>精准矢量切分擦除</summary>
     VectorSplit,
-    /// <summary>整笔擦除（GoodNotes 笔画橡皮）</summary>
+    /// <summary>整笔擦除</summary>
     WholeStroke
 }
 
@@ -219,7 +219,7 @@ public sealed class BrushCurveConfig
 }
 
 /// <summary>
-/// GoodNotes 风格图形识别设置（画完停顿自动规整）
+/// 智能图形识别设置（画完停顿自动规整）
 /// </summary>
 public sealed class ShapeRecognitionConfig
 {
@@ -233,7 +233,7 @@ public sealed class ShapeRecognitionConfig
 }
 
 /// <summary>
-/// GoodNotes 风格激光笔设置
+/// 激光笔设置
 /// </summary>
 public sealed class LaserConfig
 {
@@ -275,7 +275,7 @@ public sealed class AppSettings
     public double HighlighterOpacity { get; set; } = 0.42;
     public double DockScaleFactor { get; set; } = 1.0;
     public double DockOpacity { get; set; } = 1.0;
-    public bool ShowStatusBadge { get; set; } = true;
+    public bool ShowStatusBadge { get; set; } = false;
     public DockSnapMode DockSnapMode { get; set; } = DockSnapMode.BottomCenter;
     public ToolbarTheme ToolbarTheme { get; set; } = ToolbarTheme.ArtistryLight;
 

@@ -1747,7 +1747,7 @@ public partial class MainWindow : Window
         finally
         {
             UiOverlayCanvas.Visibility = Visibility.Visible;
-            StatusBadge.Visibility = Visibility.Visible;
+            StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 

@@ -266,7 +266,7 @@
                                 <DockPanel>
                                     <CheckBox x:Name="HomeChkShapeRecog" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeQuickToggle_Changed" Unchecked="HomeQuickToggle_Changed"/>
                                     <StackPanel>
-                                        <TextBlock Text="GoodNotes 画完停顿图形识别" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="画完停顿自动图形识别" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
                                         <TextBlock Text="支持直线、圆/椭圆、矩形、菱形、多边形、抛物线与折线自动规整（激光笔同样生效）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </DockPanel>
@@ -782,7 +782,7 @@
                                         </StackPanel>
                                     </StackPanel>
                                     <UniformGrid Columns="4" Margin="0,0,0,12">
-                                        <ToggleButton x:Name="ThemeArtistryBtn" Content="ICA 浅色" Style="{StaticResource ToolToggleStyle}" Tag="ArtistryLight" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeArtistryBtn" Content="清透浅色" Style="{StaticResource ToolToggleStyle}" Tag="ArtistryLight" Click="ToolbarTheme_Click"/>
                                         <ToggleButton x:Name="ThemeObsidianBtn" Content="深空暗黑" Style="{StaticResource ToolToggleStyle}" Tag="ObsidianGlass" Click="ToolbarTheme_Click"/>
                                         <ToggleButton x:Name="ThemeMacBtn" Content="极简胶囊" Style="{StaticResource ToolToggleStyle}" Tag="MacFrosted" Click="ToolbarTheme_Click"/>
                                         <ToggleButton x:Name="ThemeEmeraldBtn" Content="黑板翠绿" Style="{StaticResource ToolToggleStyle}" Tag="ChalkboardEmerald" Click="ToolbarTheme_Click"/>
@@ -881,7 +881,7 @@
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <StackPanel>
                                     <TextBlock Text="SeewoInkBoard · 类希沃笔锋教学白板与无线展台" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15.5" FontWeight="Bold"/>
-                                    <TextBlock Text="基于 .NET 10 + WPF 构建，融合类希沃 Catmull-Rom 实时轮廓笔锋算法、GoodNotes 智能图形与激光体验、手机扫码无线展台，以及现代 Fluent 设置体系。"
+                                    <TextBlock Text="基于 .NET 10 + WPF 构建，融合类希沃 Catmull-Rom 实时轮廓笔锋算法、智能图形识别与激光笔、手机扫码无线展台，以及现代 Fluent 设置体系。"
                                                Foreground="{DynamicResource TextMutedBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"/>
                                 </StackPanel>
                             </Border>
