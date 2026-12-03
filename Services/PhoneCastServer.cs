@@ -415,13 +415,12 @@ public sealed class PhoneCastServer : IDisposable
            display: flex; align-items: center; justify-content: space-between; }
   .title { font-weight: 700; font-size: 15px; }
   .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(56,189,248,0.18); color: #7dd3fc; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .stage { flex: 1; position: relative; background: #020617; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 42vh; }
-  video, #photoPreview { max-width: 100%; max-height: 54vh; object-fit: contain; display: none; transform-origin: center center; transition: transform 0.08s linear; }
+  .stage { flex: 1; position: relative; background: #020617; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 40vh; touch-action: none; }
+  video, #photoPreview { max-width: 100%; max-height: 52vh; object-fit: contain; display: none; transform-origin: center center; transition: transform 0.06s linear; touch-action: none; }
   .placeholder { text-align: center; color: #94a3b8; padding: 24px; font-size: 14px; line-height: 1.7; }
-  .zoom-bar { display: none; align-items: center; gap: 8px; padding: 8px 12px; background: #0f172a; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); }
-  .zoom-bar.show { display: flex; }
-  .zoom-bar input[type=range] { flex: 1; accent-color: #38bdf8; }
-  .zoom-pill { border: none; border-radius: 8px; padding: 5px 8px; font-size: 12px; font-weight: 600; color: #cbd5e1; background: #1e293b; }
+  .zoom-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #0f172a; border-radius: 12px; border: 1px solid rgba(56,189,248,0.28); }
+  .zoom-bar input[type=range] { flex: 1; accent-color: #38bdf8; min-width: 70px; }
+  .zoom-pill { border: none; border-radius: 8px; padding: 6px 9px; font-size: 12px; font-weight: 700; color: #cbd5e1; background: #1e293b; }
   .zoom-pill.active { background: #2563eb; color: #fff; }
   .controls { padding: 12px 14px 18px; background: #1e293b; border-top: 1px solid rgba(255,255,255,0.1); display: grid; gap: 9px; }
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
@@ -454,8 +453,10 @@ public sealed class PhoneCastServer : IDisposable
 
 <div class="controls">
   <div id="zoomBar" class="zoom-bar">
-    <span style="font-size:12px;color:#94a3b8;white-space:nowrap">🔍 变焦 <b id="zoomValText" style="color:#7dd3fc">1.0x</b></span>
-    <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" />
+    <button class="zoom-pill" onclick="setZoom(currentZoom - 0.5)">－</button>
+    <span style="font-size:12px;color:#94a3b8;white-space:nowrap">🔍 <b id="zoomValText" style="color:#7dd3fc">1.0x</b></span>
+    <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
+    <button class="zoom-pill" onclick="setZoom(currentZoom + 0.5)">＋</button>
     <button class="zoom-pill active" id="zp1" onclick="setZoom(1)">1x</button>
     <button class="zoom-pill" id="zp2" onclick="setZoom(2)">2x</button>
     <button class="zoom-pill" id="zp3" onclick="setZoom(3)">3x</button>
@@ -470,13 +471,15 @@ public sealed class PhoneCastServer : IDisposable
     <label class="btn" for="cameraSnapInput">📷 拍照连传</label>
     <label class="btn" for="multiPhotoInput">🖼 选多张图</label>
   </div>
-  <div class="row">
+  <div class="row3">
     <button id="btnFreeze" onclick="toggleFreeze()">❄ 定格画面</button>
-    <button id="btnScan" onclick="toggleScanEnhance()">✨ 文档扫描增强</button>
+    <button id="btnScan" onclick="toggleScanEnhance()">✨ 扫描增强</button>
+    <label class="btn" for="screenVideoInput">🎬 传录屏视频</label>
   </div>
   <button class="danger" onclick="stopStream()">⏹ 停止实时传输</button>
   <input id="cameraSnapInput" type="file" accept="image/*" capture="environment" onchange="uploadPhotos(this)" />
   <input id="multiPhotoInput" type="file" accept="image/*" multiple="multiple" onchange="uploadPhotos(this)" />
+  <input id="screenVideoInput" type="file" accept="video/*" onchange="streamLocalVideo(this)" />
   <div id="tipText" class="tip">支持摄像头 1x~5x 变焦、多张照片同屏展示与网页实时录屏（兼容主流国产浏览器与 QQ 浏览器）。</div>
 </div>
 
@@ -490,11 +493,12 @@ var currentMode = 'camera';
 var sentFrames = 0;
 var lastFpsTime = Date.now();
 var currentZoom = 1.0;
-var hwZoomSupported = false;
+var hwZoomConfirmed = 1.0;
 var hwZoomMin = 1.0;
 var hwZoomMax = 1.0;
 var pinchStartDist = 0;
 var pinchStartZoom = 1.0;
+var localVideoUrl = null;
 var isFrozen = false;
 var isScanEnhanced = false;
 
@@ -533,24 +537,26 @@ function detectBrowserName() {
 
 document.getElementById('browserTag').textContent = '已适配：' + detectBrowserName() + '（支持变焦与多图同屏）';
 
-// 双指捏合缩放摄像头画面
+// 双指捏合缩放摄像头 / 录屏画面（阻止浏览器缩放整个网页）
 stageBox.addEventListener('touchstart', function(e) {
   if (streaming && e.touches && e.touches.length === 2) {
+    e.preventDefault();
     var dx = e.touches[0].clientX - e.touches[1].clientX;
     var dy = e.touches[0].clientY - e.touches[1].clientY;
     pinchStartDist = Math.sqrt(dx * dx + dy * dy);
     pinchStartZoom = currentZoom;
   }
-}, { passive: true });
+}, { passive: false });
 
 stageBox.addEventListener('touchmove', function(e) {
   if (streaming && e.touches && e.touches.length === 2 && pinchStartDist > 10) {
+    e.preventDefault();
     var dx = e.touches[0].clientX - e.touches[1].clientX;
     var dy = e.touches[0].clientY - e.touches[1].clientY;
     var dist = Math.sqrt(dx * dx + dy * dy);
     setZoom(pinchStartZoom * (dist / pinchStartDist));
   }
-}, { passive: true });
+}, { passive: false });
 
 function ensureHttpsHint() {
   if (location.protocol !== 'https:' && location.hostname !== 'localhost') {
@@ -575,12 +581,13 @@ function getLegacyUserMedia(constraints) {
 }
 
 function setupCameraZoomCapabilities() {
-  hwZoomSupported = false;
+  hwZoomConfirmed = 1.0;
   hwZoomMin = 1.0;
   hwZoomMax = 1.0;
   currentZoom = 1.0;
   zoomSlider.value = '1';
   zoomValText.textContent = '1.0x';
+  video.style.transform = 'none';
   updateZoomPills();
 
   if (!activeStream) return;
@@ -591,7 +598,6 @@ function setupCameraZoomCapabilities() {
     if (typeof track.getCapabilities === 'function') {
       var caps = track.getCapabilities();
       if (caps && caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
-        hwZoomSupported = true;
         hwZoomMin = caps.zoom.min || 1.0;
         hwZoomMax = Math.min(8.0, caps.zoom.max);
       }
@@ -599,27 +605,50 @@ function setupCameraZoomCapabilities() {
   } catch (e) {}
 }
 
+function applyDigitalPreviewZoom() {
+  var digitalFallback = currentZoom / Math.max(1.0, hwZoomConfirmed);
+  video.style.transform = digitalFallback > 1.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
+}
+
 function setZoom(z) {
+  if (isNaN(z)) return;
   z = Math.max(1.0, Math.min(5.0, Math.round(z * 10) / 10));
   currentZoom = z;
   zoomSlider.value = String(z);
   zoomValText.textContent = z.toFixed(1) + 'x';
   updateZoomPills();
 
-  var digitalFallback = z;
-  if (hwZoomSupported && activeStream && currentMode === 'camera') {
+  // 先立即应用数码缩放预览（确保 100% 跟手响应），再异步尝试硬件光学变焦并核验是否真实生效
+  hwZoomConfirmed = 1.0;
+  applyDigitalPreviewZoom();
+
+  if (hwZoomMax > 1.05 && activeStream && currentMode === 'camera') {
     var tracks = activeStream.getVideoTracks();
     if (tracks && tracks.length > 0) {
+      var track = tracks[0];
       var hwTarget = Math.min(hwZoomMax, Math.max(hwZoomMin, z));
       try {
-        tracks[0].applyConstraints({ advanced: [{ zoom: hwTarget }] }).catch(function() {});
-        digitalFallback = z / hwTarget;
+        var res = track.applyConstraints({ advanced: [{ zoom: hwTarget }] });
+        if (res && typeof res.then === 'function') {
+          res.then(function() {
+            try {
+              var st = typeof track.getSettings === 'function' ? track.getSettings() : null;
+              if (st && typeof st.zoom === 'number' && Math.abs(st.zoom - hwTarget) < 0.35) {
+                hwZoomConfirmed = Math.max(1.0, st.zoom);
+                applyDigitalPreviewZoom();
+              }
+            } catch (e) {}
+          }).catch(function() {
+            hwZoomConfirmed = 1.0;
+            applyDigitalPreviewZoom();
+          });
+        }
       } catch (e) {
-        digitalFallback = z;
+        hwZoomConfirmed = 1.0;
+        applyDigitalPreviewZoom();
       }
     }
   }
-  video.style.transform = digitalFallback > 1.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
 }
 
 function updateZoomPills() {
@@ -691,8 +720,8 @@ function startScreen() {
   tryGetDisplayStream().then(function(stream) {
     activeStream = stream;
     currentZoom = 1.0;
-    hwZoomSupported = false;
-    zoomBar.className = 'zoom-bar show';
+    hwZoomConfirmed = 1.0;
+    hwZoomMax = 1.0;
     var tracks = activeStream.getVideoTracks();
     if (tracks && tracks.length > 0) {
       tracks[0].onended = function() { stopStream(); };
@@ -702,18 +731,45 @@ function startScreen() {
   }).catch(function(err) {
     var bName = detectBrowserName();
     if (err && err.code === 'UNSUPPORTED') {
-      setStatus(bName + '未开放网页录屏');
+      setStatus(bName + '系统限制网页录屏');
       var isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent);
       if (isIOS) {
-        tipText.innerHTML = '<b>iOS 系统限制：</b>Safari 无法直接网页录屏。<br/>请使用电脑端 AirPlay 接收软件（如 UxPlay / 5KPlayer / 幕享）+ 苹果控制中心「屏幕镜像」实时投屏；或用本页「📹 实时传摄像头 / 🖼 选多张图」。';
+        tipText.innerHTML = '<b>苹果系统内核限制：</b>iOS Safari 底层未开放网页 <code>getDisplayMedia</code> 录屏接口。<br/>• <b>替代 1</b>：点上方「🎬 传录屏视频」把系统录屏实时推流到电脑白板播放并批注。<br/>• <b>替代 2</b>：电脑装 AirPlay 接收端（如 UxPlay / 5KPlayer / 幕享）+ 控制中心「屏幕镜像」整机实时同屏。';
       } else {
-        tipText.innerHTML = '<b>' + bName + ' 内核限制：</b>当前版本未开放网页 <code>getDisplayMedia</code> 录屏。<br/>• <b>方案 1（网页录屏）</b>：在安卓端使用支持网页录屏的浏览器（或开启「桌面版网页」重试）。<br/>• <b>方案 2（零延迟整机投屏）</b>：在电脑扫码窗点「打开 Windows 无线投屏接收」，手机下拉点「无线投屏 / 多屏互动」即可实时同屏。';
+        tipText.innerHTML = '<b>' + bName + ' 内核限制：</b>安卓手机版浏览器内核底层未开放网页 <code>getDisplayMedia</code> 录屏。<br/>• <b>零延迟实时共享整机屏幕</b>：请在电脑扫码窗点击「打开 Windows 无线投屏接收」，手机下拉点「无线投屏 / 多屏互动」即可实时同屏并批注！<br/>• <b>或点上方「🎬 传录屏视频」</b>直接把手机录屏实时播放到白板。';
       }
     } else {
       setStatus('已取消网页录屏');
       tipText.textContent = '未授予屏幕录制权限，可再次点击「🖥 网页实时录屏」重试。';
     }
   });
+}
+
+function streamLocalVideo(input) {
+  var file = input.files && input.files[0];
+  if (!file) return;
+  stopStream();
+  currentMode = 'screen';
+  currentZoom = 1.0;
+  hwZoomConfirmed = 1.0;
+  hwZoomMax = 1.0;
+  if (localVideoUrl) { URL.revokeObjectURL(localVideoUrl); localVideoUrl = null; }
+  localVideoUrl = URL.createObjectURL(file);
+  photoPreview.style.display = 'none';
+  placeholder.style.display = 'none';
+  video.style.display = 'block';
+  video.srcObject = null;
+  video.src = localVideoUrl;
+  video.loop = true;
+  var p = video.play();
+  if (p && typeof p.catch === 'function') p.catch(function() {});
+  streaming = true;
+  sentFrames = 0;
+  lastFpsTime = Date.now();
+  setStatus('录屏视频播放推流中...');
+  tipText.textContent = '正在将手机录屏视频实时推流到电脑白板，可随时点击「❄ 定格画面」暂停讲解！';
+  input.value = '';
+  pumpNextFrame();
 }
 
 function beginSendingStream(label) {
@@ -822,12 +878,8 @@ function pumpNextFrame() {
       canvas.height = h;
     }
 
-    // 计算数码变焦裁剪区（当硬件变焦不可用或超出硬件上限时生效）
-    var digitalZoom = currentZoom;
-    if (hwZoomSupported && currentMode === 'camera') {
-      var hwApplied = Math.min(hwZoomMax, Math.max(hwZoomMin, currentZoom));
-      digitalZoom = currentZoom / hwApplied;
-    }
+    // 计算数码变焦裁剪区（只有当硬件光学变焦经 getSettings 确认真实生效时才扣除硬件倍率，否则 100% 执行高清数码裁剪缩放！）
+    var digitalZoom = currentZoom / Math.max(1.0, hwZoomConfirmed);
     if (digitalZoom > 1.02) {
       var sw = vw / digitalZoom;
       var sh = vh / digitalZoom;
@@ -928,7 +980,12 @@ function stopStream() {
     for (var i = 0; i < tracks.length; i++) tracks[i].stop();
     activeStream = null;
   }
+  if (localVideoUrl) {
+    URL.revokeObjectURL(localVideoUrl);
+    localVideoUrl = null;
+  }
   video.srcObject = null;
+  video.removeAttribute('src');
   video.style.display = 'none';
   if (photoPreview.style.display !== 'block') placeholder.style.display = 'block';
   setStatus('已停止');

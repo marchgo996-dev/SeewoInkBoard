@@ -1,3 +1,6 @@
+> [!IMPORTANT]
+> **\*这是一个 vibe coding 项目**
+
 <p align="center">
   <img src="Assets/logo.png" width="112" alt="SeewoInkBoard Logo" />
 </p>
