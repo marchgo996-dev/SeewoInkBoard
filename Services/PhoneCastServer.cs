@@ -193,7 +193,12 @@ public sealed class PhoneCastServer : IDisposable
                     if (req == null)
                         break;
 
-                    if (req.Method == "GET" && (req.Path == "/" || req.Path.StartsWith("/?")))
+                    if (req.Method == "GET" && req.Path.StartsWith("/ws") && !string.IsNullOrEmpty(req.WebSocketKey))
+                    {
+                        await HandleWebSocketLoopAsync(stream, reader, req.WebSocketKey, ct);
+                        break;
+                    }
+                    else if (req.Method == "GET" && (req.Path == "/" || req.Path.StartsWith("/?")))
                     {
                         byte[] htmlBytes = Encoding.UTF8.GetBytes(MobileWebPageHtml);
                         await WriteHttpResponseAsync(stream, "200 OK", "text/html; charset=utf-8", htmlBytes, keepAlive: true, ct);
@@ -270,7 +275,89 @@ public sealed class PhoneCastServer : IDisposable
         public string Method { get; init; } = "";
         public string Path { get; init; } = "";
         public string QueryMode { get; init; } = "camera";
+        public string WebSocketKey { get; init; } = "";
         public byte[] Body { get; init; } = Array.Empty<byte>();
+    }
+
+    private async Task HandleWebSocketLoopAsync(Stream stream, BufferedStreamReader reader, string wsKey, CancellationToken ct)
+    {
+        string acceptKey = Convert.ToBase64String(
+            SHA1.HashData(Encoding.ASCII.GetBytes(wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
+
+        string handshake =
+            "HTTP/1.1 101 Switching Protocols\r\n" +
+            "Upgrade: websocket\r\n" +
+            "Connection: Upgrade\r\n" +
+            $"Sec-WebSocket-Accept: {acceptKey}\r\n\r\n";
+
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(handshake), ct);
+        await stream.FlushAsync(ct);
+
+        byte[] header2 = new byte[2];
+        byte[] maskKey = new byte[4];
+
+        while (!ct.IsCancellationRequested)
+        {
+            if (!await reader.ReadExactAsync(header2, ct)) break;
+            int opcode = header2[0] & 0x0F;
+            bool masked = (header2[1] & 0x80) != 0;
+            long payloadLen = header2[1] & 0x7F;
+
+            if (payloadLen == 126)
+            {
+                byte[] ext = new byte[2];
+                if (!await reader.ReadExactAsync(ext, ct)) break;
+                payloadLen = (ext[0] << 8) | ext[1];
+            }
+            else if (payloadLen == 127)
+            {
+                byte[] ext = new byte[8];
+                if (!await reader.ReadExactAsync(ext, ct)) break;
+                payloadLen = 0;
+                for (int i = 0; i < 8; i++) payloadLen = (payloadLen << 8) | ext[i];
+            }
+
+            if (payloadLen < 0 || payloadLen > 12 * 1024 * 1024) break;
+            if (masked && !await reader.ReadExactAsync(maskKey, ct)) break;
+
+            byte[] payload = payloadLen > 0 ? new byte[payloadLen] : Array.Empty<byte>();
+            if (payloadLen > 0 && !await reader.ReadExactAsync(payload, ct)) break;
+
+            if (masked)
+            {
+                for (int i = 0; i < payload.Length; i++)
+                    payload[i] ^= maskKey[i & 3];
+            }
+
+            if (opcode == 0x8) // Close
+                break;
+
+            if (opcode == 0x9) // Ping -> Pong
+            {
+                byte[] pong = new byte[2];
+                pong[0] = 0x8A;
+                pong[1] = 0x00;
+                await stream.WriteAsync(pong, ct);
+                continue;
+            }
+
+            if (opcode == 0x2 && payload.Length > 1) // Binary frame: [0]=mode (0=camera,1=screen,2=photo), [1..]=JPEG
+            {
+                byte modeByte = payload[0];
+                bool isPhoto = modeByte == 2;
+                ActiveSourceLabel = modeByte == 1 ? "无线共享屏幕" : (isPhoto ? "手机多图相册" : "手机无线摄像头");
+
+                if (isPhoto || !IsFrozen)
+                {
+                    byte[] jpeg = new byte[payload.Length - 1];
+                    Buffer.BlockCopy(payload, 1, jpeg, 0, jpeg.Length);
+                    if (isPhoto)
+                        DecodeAndPublishFrame(jpeg, isPhoto: true);
+                    else
+                        _ = Task.Run(() => DecodeAndPublishFrame(jpeg, isPhoto: false));
+                }
+            }
+        }
     }
 
     private sealed class BufferedStreamReader(Stream stream)
@@ -347,11 +434,16 @@ public sealed class PhoneCastServer : IDisposable
         else if (rawPath.Contains("mode=photo", StringComparison.OrdinalIgnoreCase)) mode = "photo";
 
         int contentLength = 0;
+        string wsKey = "";
         for (int i = 1; i < lines.Length; i++)
         {
             if (lines[i].StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
             {
                 int.TryParse(lines[i]["Content-Length:".Length..].Trim(), out contentLength);
+            }
+            else if (lines[i].StartsWith("Sec-WebSocket-Key:", StringComparison.OrdinalIgnoreCase))
+            {
+                wsKey = lines[i]["Sec-WebSocket-Key:".Length..].Trim();
             }
         }
 
@@ -363,7 +455,7 @@ public sealed class PhoneCastServer : IDisposable
                 return null;
         }
 
-        return new SimpleHttpRequest { Method = method, Path = rawPath, QueryMode = mode, Body = body };
+        return new SimpleHttpRequest { Method = method, Path = rawPath, QueryMode = mode, WebSocketKey = wsKey, Body = body };
     }
 
     private static async Task WriteHttpResponseAsync(Stream stream, string status, string contentType, byte[] body, bool keepAlive, CancellationToken ct)
@@ -566,6 +658,9 @@ var localVideoUrl = null;
 var isFrozen = false;
 var isScanEnhanced = false;
 var isHdMode = false;
+var wsConn = null;
+var wsReady = false;
+var triedBackDeviceIds = {};
 
 var video = document.getElementById('preview');
 var btnFreeze = document.getElementById('btnFreeze');
@@ -710,18 +805,56 @@ function applyDigitalPreviewZoom() {
   }
 }
 
+function ensureWebSocket() {
+  if (typeof WebSocket !== 'function') return;
+  if (wsConn && (wsConn.readyState === 0 || wsConn.readyState === 1)) return;
+  try {
+    var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
+    wsConn = new WebSocket(proto + location.host + '/ws');
+    wsConn.binaryType = 'arraybuffer';
+    wsConn.onopen = function() { wsReady = true; };
+    wsConn.onclose = function() { wsReady = false; };
+    wsConn.onerror = function() { wsReady = false; };
+  } catch (e) {
+    wsReady = false;
+  }
+}
+
+function sendFrameFast(modeName, blob, onDone, onFail) {
+  if (wsReady && wsConn && wsConn.readyState === 1 && wsConn.bufferedAmount < 120000) {
+    var modeByte = modeName === 'screen' ? 1 : (modeName === 'photo' ? 2 : 0);
+    var fr = new FileReader();
+    fr.onload = function() {
+      try {
+        var jpegBytes = new Uint8Array(fr.result);
+        var packet = new Uint8Array(jpegBytes.length + 1);
+        packet[0] = modeByte;
+        packet.set(jpegBytes, 1);
+        wsConn.send(packet.buffer);
+        onDone();
+      } catch (e) {
+        postJpegBlob('/frame?mode=' + modeName, blob, onDone, onFail);
+      }
+    };
+    fr.onerror = function() { postJpegBlob('/frame?mode=' + modeName, blob, onDone, onFail); };
+    fr.readAsArrayBuffer(blob);
+    return;
+  }
+  postJpegBlob('/frame?mode=' + modeName, blob, onDone, onFail);
+}
+
 function switchUltraWide() {
   if (!streaming || currentMode !== 'camera') {
     tipText.textContent = '请先开启「实时传摄像头」再切换 0.5x 超广角镜头。';
     return;
   }
-  // 方案 1：如果当前镜头原生支持硬件超广角变焦（如 zoom.min = 0.5），直接调用真实光学 0.5x
+  // 方案 1：如果当前镜头原生支持硬件超广角变焦（zoom.min < 1），零延迟直接切到真实光学 0.5x
   if (hwZoomMin < 0.95) {
     setZoom(hwZoomMin);
-    tipText.textContent = '已切换至真实硬件超广角 (' + hwZoomMin.toFixed(1) + 'x)，完整视野无裁切。';
+    tipText.textContent = '已切换至真实硬件超广角 (' + hwZoomMin.toFixed(1) + 'x)。';
     return;
   }
-  // 方案 2：如果手机将超广角拆分为独立后置物理镜头，自动切换到另一颗后置镜头
+  // 方案 2：仅尝试带明确 wide/ultra 标识或未失败过的后置镜头，且带 2.5 秒超时保护与自动回退，绝不黑屏卡死！
   refreshVideoDevices().then(function(devs) {
     var backDevs = [];
     for (var i = 0; i < devs.length; i++) {
@@ -730,32 +863,52 @@ function switchUltraWide() {
         backDevs.push(devs[i]);
       }
     }
-    if (backDevs.length >= 2) {
-      var curTrack = activeStream ? activeStream.getVideoTracks()[0] : null;
-      var curId = (curTrack && typeof curTrack.getSettings === 'function') ? curTrack.getSettings().deviceId : '';
-      var pick = null;
-      // 优先找带 wide / ultra / 0.5 标识的镜头，否则轮换另一颗后置物理镜头
-      for (var j = 0; j < backDevs.length; j++) {
-        var l = (backDevs[j].label || '').toLowerCase();
-        if (backDevs[j].deviceId !== curId && (l.indexOf('ultra') >= 0 || l.indexOf('wide') >= 0 || l.indexOf('广角') >= 0)) {
-          pick = backDevs[j].deviceId;
-          break;
-        }
-      }
-      if (!pick) {
-        for (var k = 0; k < backDevs.length; k++) {
-          if (backDevs[k].deviceId !== curId) { pick = backDevs[k].deviceId; break; }
-        }
-      }
-      if (pick) {
-        facingMode = 'environment';
-        startCamera(pick);
-        tipText.textContent = '已切换到手机另一颗物理后置镜头（超广角/主摄轮切），完整视野无裁切。';
-        return;
+    if (backDevs.length < 2) {
+      setZoom(1.0);
+      tipText.textContent = '当前浏览器仅开放了 1 颗主摄（手机系统未向网页开放 0.5x 超广角副摄）。';
+      return;
+    }
+
+    var curTrack = activeStream ? activeStream.getVideoTracks()[0] : null;
+    var curId = (curTrack && typeof curTrack.getSettings === 'function') ? curTrack.getSettings().deviceId : '';
+    var pick = null;
+    for (var j = 0; j < backDevs.length; j++) {
+      var id = backDevs[j].deviceId;
+      var l = (backDevs[j].label || '').toLowerCase();
+      if (id !== curId && !triedBackDeviceIds[id] && (l.indexOf('ultra') >= 0 || l.indexOf('wide') >= 0 || l.indexOf('0.5') >= 0 || l.indexOf('广角') >= 0)) {
+        pick = id; break;
       }
     }
-    setZoom(1.0);
-    tipText.textContent = '当前手机浏览器仅开放了单颗后置镜头（原生 1.0x 完整传感器视野，未做任何裁切）。';
+    if (!pick) {
+      for (var k = 0; k < backDevs.length; k++) {
+        var id2 = backDevs[k].deviceId;
+        if (id2 !== curId && !triedBackDeviceIds[id2]) { pick = id2; break; }
+      }
+    }
+    if (!pick) {
+      triedBackDeviceIds = {};
+      setZoom(1.0);
+      tipText.textContent = '已轮询全部可用后置镜头，当前手机系统未向网页开放可用的 0.5x 超广角镜头。';
+      return;
+    }
+
+    setStatus('正在探测广角镜头...');
+    triedBackDeviceIds[pick] = true;
+    var fallbackTimer = setTimeout(function() {
+      if (!streaming || video.videoWidth <= 0) {
+        tipText.textContent = '该副摄不支持网页输出，已自动切回主摄。';
+        startCamera(curId || null);
+      }
+    }, 2500);
+
+    facingMode = 'environment';
+    startCamera(pick, function() {
+      clearTimeout(fallbackTimer);
+    }, function() {
+      clearTimeout(fallbackTimer);
+      tipText.textContent = '该副摄不支持网页输出，已自动切回主摄。';
+      startCamera(curId || null);
+    });
   });
 }
 
@@ -823,23 +976,34 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 不传任何 width/height/aspectRatio 限制！让手机无论横竖屏都以 100% 原生完整传感器视野输出，绝不裁切！
+  // 自动匹配当前握持方向（竖屏 3:4 / 横屏 4:3）+ resizeMode:'none'，确保完整原生传感器视野不裁切！
+  var isPortrait = window.innerHeight > window.innerWidth;
+  var nativeAspect = isPortrait ? (3 / 4) : (4 / 3);
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, aspectRatio: { ideal: nativeAspect }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId } },
+      audio: false
+    });
+  } else {
+    tries.push({
+      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: nativeAspect }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { exact: facingMode }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: facingMode },
+      audio: false
+    });
+    tries.push({ video: true, audio: false });
   }
-  tries.push({
-    video: { facingMode: { exact: facingMode }, frameRate: { ideal: 30 } },
-    audio: false
-  });
-  tries.push({
-    video: { facingMode: facingMode },
-    audio: false
-  });
-  tries.push({ video: true, audio: false });
 
   var idx = 0;
   function tryNext(lastErr) {
@@ -853,15 +1017,16 @@ function openCameraStream(preferExactDeviceId) {
   return tryNext(null);
 }
 
-function startCamera(preferExactDeviceId) {
+function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
   if (!ensureHttpsHint()) return;
   stopStream();
+  ensureWebSocket();
   currentMode = 'camera';
   panX = 0;
   panY = 0;
-  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '高清摄像头...');
+  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
 
-  // 等待 160ms 让手机系统彻底释放上一颗摄像头硬件（解决安卓/QQ浏览器切前后失败的核心原因）
+  // 等待 150ms 让手机系统彻底释放上一颗摄像头硬件
   setTimeout(function() {
     openCameraStream(preferExactDeviceId).then(function(stream) {
       activeStream = stream;
@@ -875,13 +1040,15 @@ function startCamera(preferExactDeviceId) {
           }
         }
       });
-      beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '高清摄像头');
-      tipText.textContent = '默认 1.0x 高清无裁切传输；支持双指捏合缩放 + 双指拖动平移画面！';
+      beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '摄像头');
+      tipText.textContent = 'WebSocket 极速推流已开启，支持双指捏合缩放 + 双指拖动平移与一键定格高清！';
+      if (typeof onReadyCb === 'function') onReadyCb();
     }).catch(function(err) {
+      if (typeof onFailCb === 'function') { onFailCb(err); return; }
       setStatus('摄像头权限失败');
       tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请确认已允许' + detectBrowserName() + '使用相机）';
     });
-  }, 160);
+  }, 150);
 }
 
 function switchFacing() {
@@ -1133,8 +1300,9 @@ function pumpNextFrame() {
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
-    var maxW = currentMode === 'screen' ? 1080 : (isHdMode ? 1120 : 720);
-    var scale = vw > maxW ? (maxW / vw) : 1;
+    var maxSide = currentMode === 'screen' ? 1080 : (isHdMode ? 1024 : 640);
+    var longest = Math.max(vw, vh);
+    var scale = longest > maxSide ? (maxSide / longest) : 1;
     var w = Math.round(vw * scale);
     var h = Math.round(vh * scale);
     if (canvas.width !== w || canvas.height !== h) {
@@ -1154,15 +1322,15 @@ function pumpNextFrame() {
       ctx.drawImage(video, 0, 0, w, h);
     }
 
-    var q = currentMode === 'screen' ? 0.68 : (isHdMode ? 0.72 : 0.52);
+    var q = currentMode === 'screen' ? 0.66 : (isHdMode ? 0.72 : 0.50);
     canvasToJpegBlob(q, function(blob) {
       if (!blob || !streaming || isFrozen) return;
-      postJpegBlob('/frame?mode=' + currentMode, blob, function() {
+      sendFrameFast(currentMode, blob, function() {
         sentFrames++;
         var now = Date.now();
         if (now - lastFpsTime >= 1000) {
           var fps = Math.round(sentFrames * 1000 / (now - lastFpsTime));
-          setStatus((currentMode === 'screen' ? '录屏中 ' : '直播中 ') + fps + ' FPS');
+          setStatus((wsReady ? '⚡' : '') + (currentMode === 'screen' ? '录屏 ' : '直播 ') + fps + 'FPS ' + w + 'x' + h);
           sentFrames = 0;
           lastFpsTime = now;
         }
