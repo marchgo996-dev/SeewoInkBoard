@@ -1061,7 +1061,7 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
       tipText.textContent = '已自动进入⚡流畅模式 + 0.5x广角，支持双指捏合缩放/拖动与一键定格高清！';
       if (typeof onReadyCb === 'function') onReadyCb();
 
-      // 首次进入后置摄像头且未使用缓存广角时，自动触发一次 0.5x 广角逻辑
+      // 首次进入后置摄像头且未使用缓存广角时，立即自动触发 0.5x 广角逻辑
       if (facingMode === 'environment' && !preferExactDeviceId && !autoWideAttempted) {
         autoWideAttempted = true;
         if (hwZoomMin < 0.95) {
@@ -1069,7 +1069,7 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
         } else {
           setTimeout(function() {
             if (streaming && currentMode === 'camera') switchUltraWide();
-          }, 260);
+          }, 80);
         }
       }
     }).catch(function(err) {

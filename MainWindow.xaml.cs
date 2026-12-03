@@ -593,7 +593,12 @@ public partial class MainWindow : Window
         {
             _allowExit = true;
             StopAndClearVideo();
-            Close();
+            var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease };
+            var slide = new DoubleAnimation(0, 26, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease };
+            fade.Completed += (_, _) => Close();
+            DockEntranceTranslate.BeginAnimation(TranslateTransform.YProperty, slide);
+            RootGrid.BeginAnimation(OpacityProperty, fade);
         };
         _settingsWindow.Closed += (_, _) => _settingsWindow = null;
         _settingsWindow.Show();
@@ -634,9 +639,32 @@ public partial class MainWindow : Window
         InkCanvas.IsWhiteboardMode = enabled;
         BtnWhiteboardMode.IsChecked = enabled;
         bool wasBoard = WhiteboardBgLayer.Visibility == Visibility.Visible;
-        WhiteboardBgLayer.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        if (enabled && !wasBoard)
-            FadeInElement(WhiteboardBgLayer, 200);
+        if (enabled)
+        {
+            WhiteboardBgLayer.BeginAnimation(OpacityProperty, null);
+            WhiteboardBgLayer.Visibility = Visibility.Visible;
+            if (!wasBoard)
+                FadeInElement(WhiteboardBgLayer, 200);
+            else
+                WhiteboardBgLayer.Opacity = 1;
+        }
+        else if (wasBoard)
+        {
+            var fadeOut = new DoubleAnimation(WhiteboardBgLayer.Opacity, 0, TimeSpan.FromMilliseconds(160))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            };
+            fadeOut.Completed += (_, _) =>
+            {
+                if (!_isWhiteboardMode)
+                    WhiteboardBgLayer.Visibility = Visibility.Collapsed;
+            };
+            WhiteboardBgLayer.BeginAnimation(OpacityProperty, fadeOut);
+        }
+        else
+        {
+            WhiteboardBgLayer.Visibility = Visibility.Collapsed;
+        }
         PageControlsPanel.Visibility = enabled && !_hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
         PdfControlBar.Visibility = enabled && _hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;

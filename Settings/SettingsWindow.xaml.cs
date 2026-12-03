@@ -13,6 +13,7 @@ public partial class SettingsWindow : Window
 {
     private readonly AppSettings _settings;
     private bool _isReady;
+    private bool _isClosingAnimated;
 
     public event EventHandler? SettingsUpdated;
     public event EventHandler? ExitAppRequested;
@@ -28,9 +29,10 @@ public partial class SettingsWindow : Window
         {
             RootCardBorder.Opacity = 0;
             var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
-            RootCardBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
-            WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
-            WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+            RootCardBorder.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(210)) { EasingFunction = ease });
+            WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, 1.0, TimeSpan.FromMilliseconds(230)) { EasingFunction = ease });
+            WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, 1.0, TimeSpan.FromMilliseconds(230)) { EasingFunction = ease });
+            WindowTranslateTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(230)) { EasingFunction = ease });
         };
     }
 
@@ -174,11 +176,33 @@ public partial class SettingsWindow : Window
             DragMove();
     }
 
-    private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
+    private void BtnClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isClosingAnimated) return;
+        _isClosingAnimated = true;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+        fade.Completed += (_, _) => Close();
+        RootCardBorder.BeginAnimation(OpacityProperty, fade);
+        WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.94, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.94, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        WindowTranslateTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 12, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+    }
 
     private void BtnExitApp_Click(object sender, RoutedEventArgs e)
     {
-        ExitAppRequested?.Invoke(this, EventArgs.Empty);
+        if (_isClosingAnimated) return;
+        _isClosingAnimated = true;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
+        {
+            Close();
+            ExitAppRequested?.Invoke(this, EventArgs.Empty);
+        };
+        RootCardBorder.BeginAnimation(OpacityProperty, fade);
+        WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.94, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
+        WindowScaleTransform.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.94, TimeSpan.FromMilliseconds(150)) { EasingFunction = ease });
     }
 
     private void NavigateTo(string tag)
