@@ -553,8 +553,12 @@ var currentZoom = 1.0;
 var hwZoomConfirmed = 1.0;
 var hwZoomMin = 1.0;
 var hwZoomMax = 1.0;
+var panX = 0.0;
+var panY = 0.0;
 var pinchStartDist = 0;
 var pinchStartZoom = 1.0;
+var pinchLastMidX = 0;
+var pinchLastMidY = 0;
 var localVideoUrl = null;
 var isFrozen = false;
 var isScanEnhanced = false;
@@ -594,7 +598,7 @@ function detectBrowserName() {
 
 document.getElementById('browserTag').textContent = '已适配：' + detectBrowserName() + '（支持变焦与多图同屏）';
 
-// 双指捏合缩放摄像头 / 录屏画面（阻止浏览器缩放整个网页）
+// 双指捏合缩放 + 双指拖动平移画面（阻止浏览器缩放整个网页）
 stageBox.addEventListener('touchstart', function(e) {
   if (streaming && e.touches && e.touches.length === 2) {
     e.preventDefault();
@@ -602,6 +606,8 @@ stageBox.addEventListener('touchstart', function(e) {
     var dy = e.touches[0].clientY - e.touches[1].clientY;
     pinchStartDist = Math.sqrt(dx * dx + dy * dy);
     pinchStartZoom = currentZoom;
+    pinchLastMidX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+    pinchLastMidY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
   }
 }, { passive: false });
 
@@ -611,7 +617,25 @@ stageBox.addEventListener('touchmove', function(e) {
     var dx = e.touches[0].clientX - e.touches[1].clientX;
     var dy = e.touches[0].clientY - e.touches[1].clientY;
     var dist = Math.sqrt(dx * dx + dy * dy);
+    var midX = (e.touches[0].clientX + e.touches[1].clientX) * 0.5;
+    var midY = (e.touches[0].clientY + e.touches[1].clientY) * 0.5;
+    var moveX = midX - pinchLastMidX;
+    var moveY = midY - pinchLastMidY;
+    pinchLastMidX = midX;
+    pinchLastMidY = midY;
+
     setZoom(pinchStartZoom * (dist / pinchStartDist));
+
+    var dz = currentZoom / Math.max(0.1, hwZoomConfirmed);
+    if (dz > 1.02) {
+      var rect = video.getBoundingClientRect();
+      var refW = Math.max(120, rect.width || stageBox.clientWidth || 320);
+      var refH = Math.max(120, rect.height || stageBox.clientHeight || 240);
+      var maxShift = (1.0 - 1.0 / dz) * 0.5;
+      panX = Math.max(-maxShift, Math.min(maxShift, panX - (moveX / refW) / dz));
+      panY = Math.max(-maxShift, Math.min(maxShift, panY - (moveY / refH) / dz));
+      applyDigitalPreviewZoom();
+    }
   }
 }, { passive: false });
 
@@ -667,7 +691,18 @@ function setupCameraZoomCapabilities() {
 
 function applyDigitalPreviewZoom() {
   var digitalFallback = currentZoom / Math.max(0.1, hwZoomConfirmed);
-  video.style.transform = digitalFallback > 1.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
+  if (digitalFallback <= 1.01) {
+    panX = 0;
+    panY = 0;
+    video.style.transform = 'none';
+  } else {
+    var maxShift = (1.0 - 1.0 / digitalFallback) * 0.5;
+    panX = Math.max(-maxShift, Math.min(maxShift, panX));
+    panY = Math.max(-maxShift, Math.min(maxShift, panY));
+    var txPct = (-panX * 100 * digitalFallback).toFixed(2);
+    var tyPct = (-panY * 100 * digitalFallback).toFixed(2);
+    video.style.transform = 'translate(' + txPct + '%, ' + tyPct + '%) scale(' + digitalFallback.toFixed(2) + ')';
+  }
 }
 
 function switchUltraWide() {
@@ -783,20 +818,20 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 不强行指定 16:9 宽高比，让手机摄像头按 4:3 原生完整传感器视野输出，绝不切割上下画面！
+  // 默认高清 1.0x 原生完整传感器视野，绝不强行指定 16:9 裁切画面
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 960 }, frameRate: { ideal: 30, max: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, frameRate: { ideal: 30, max: 30 } },
       audio: false
     });
   }
   tries.push({
-    video: { facingMode: { exact: facingMode }, width: { ideal: 960 }, frameRate: { ideal: 30, max: 30 } },
+    video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, frameRate: { ideal: 30, max: 30 } },
     audio: false
   });
   tries.push({
-    video: { facingMode: facingMode, width: { ideal: 960 } },
+    video: { facingMode: facingMode, width: { ideal: 1280 } },
     audio: false
   });
   tries.push({ video: true, audio: false });
@@ -813,37 +848,19 @@ function openCameraStream(preferExactDeviceId) {
   return tryNext(null);
 }
 
-function startCamera(preferExactDeviceId, skipAutoWide) {
+function startCamera(preferExactDeviceId) {
   if (!ensureHttpsHint()) return;
   stopStream();
   currentMode = 'camera';
-  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
+  panX = 0;
+  panY = 0;
+  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '高清摄像头...');
 
   // 等待 160ms 让手机系统彻底释放上一颗摄像头硬件（解决安卓/QQ浏览器切前后失败的核心原因）
   setTimeout(function() {
     openCameraStream(preferExactDeviceId).then(function(stream) {
       activeStream = stream;
       setupCameraZoomCapabilities();
-
-      // 进入后置摄像头默认自动启用 0.5x 超广角（优先硬件 0.5x，其次自动切到物理超广角镜头）
-      if (facingMode === 'environment' && !skipAutoWide) {
-        if (hwZoomMin < 0.95) {
-          setZoom(hwZoomMin);
-        } else if (!preferExactDeviceId) {
-          refreshVideoDevices().then(function(devs) {
-            var curTrack = stream.getVideoTracks()[0];
-            var curId = (curTrack && typeof curTrack.getSettings === 'function') ? curTrack.getSettings().deviceId : '';
-            for (var i = 0; i < devs.length; i++) {
-              var lbl = (devs[i].label || '').toLowerCase();
-              if (devs[i].deviceId !== curId && (lbl.indexOf('ultra') >= 0 || lbl.indexOf('wide') >= 0 || lbl.indexOf('0.5') >= 0 || lbl.indexOf('广角') >= 0)) {
-                startCamera(devs[i].deviceId, true);
-                return;
-              }
-            }
-          });
-        }
-      }
-
       refreshVideoDevices().then(function(devs) {
         var tracks = stream.getVideoTracks();
         if (tracks && tracks.length > 0 && typeof tracks[0].getSettings === 'function') {
@@ -853,8 +870,8 @@ function startCamera(preferExactDeviceId, skipAutoWide) {
           }
         }
       });
-      beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '摄像头');
-      tipText.textContent = '已开启零延迟高帧率模式（默认 0.5x 广角完整视野），支持双指捏合缩放与一键定格。';
+      beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '高清摄像头');
+      tipText.textContent = '默认 1.0x 高清无裁切传输；支持双指捏合缩放 + 双指拖动平移画面！';
     }).catch(function(err) {
       setStatus('摄像头权限失败');
       tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请确认已允许' + detectBrowserName() + '使用相机）';
@@ -1071,7 +1088,7 @@ function pumpNextFrame() {
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
-    var maxW = currentMode === 'screen' ? 1024 : 720;
+    var maxW = 1280;
     var scale = vw > maxW ? (maxW / vw) : 1;
     var w = Math.round(vw * scale);
     var h = Math.round(vh * scale);
@@ -1080,19 +1097,19 @@ function pumpNextFrame() {
       canvas.height = h;
     }
 
-    // 完整原画传输，绝不缩屏加黑边；仅当用户主动放大 (>1.0x) 且未完全由硬件变焦承担时执行放大
+    // 默认 1.0x 高清完整无裁切传输；放大 (>1.0x) 时支持双指拖动平移 (panX/panY)
     var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
     if (digitalZoom > 1.02) {
       var sw = vw / digitalZoom;
       var sh = vh / digitalZoom;
-      var sx = (vw - sw) * 0.5;
-      var sy = (vh - sh) * 0.5;
+      var sx = Math.max(0, Math.min(vw - sw, (vw - sw) * 0.5 + panX * vw));
+      var sy = Math.max(0, Math.min(vh - sh, (vh - sh) * 0.5 + panY * vh));
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
     } else {
       ctx.drawImage(video, 0, 0, w, h);
     }
 
-    var q = currentMode === 'screen' ? 0.64 : 0.52;
+    var q = currentMode === 'screen' ? 0.78 : 0.76;
     canvasToJpegBlob(q, function(blob) {
       if (!blob || !streaming || isFrozen) return;
       postJpegBlob('/frame?mode=' + currentMode, blob, function() {
