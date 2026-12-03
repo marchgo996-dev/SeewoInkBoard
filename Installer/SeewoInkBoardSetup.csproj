@@ -8,6 +8,7 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>SeewoInkBoardSetup</AssemblyName>
     <RootNamespace>SeewoInkBoardSetup</RootNamespace>
+    <ApplicationIcon>..\Assets\app.ico</ApplicationIcon>
     <Version>1.0.0</Version>
     <Product>SeewoInkBoard 安装程序</Product>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>

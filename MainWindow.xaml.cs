@@ -27,22 +27,36 @@ public partial class MainWindow : Window
     private readonly PptSyncService _pptSync = new();
     private readonly CameraService _cameraService = new();
     private readonly PhoneCastServer _phoneCastServer = new();
+    private readonly PdfDocumentService _pdfService = new();
     private SettingsWindow? _settingsWindow;
     private CountdownWindow? _countdownWindow;
     private RandomPickerWindow? _randomPickerWindow;
     private PhoneCastWindow? _phoneCastWindow;
 
-    // 实物展台 & 手机无线传屏状态
+    // 实物展台 & 手机无线传屏 & 扫描增强状态
     private bool _hasCameraActive;
     private bool _hasPhoneCastActive;
     private bool _phoneCastFirstFrameReceived;
+    private readonly List<BitmapSource> _phonePhotoOriginals = new();
     private readonly List<BitmapSource> _phonePhotos = new();
     private int _phonePhotoIndex = -1;
     private bool _isMultiPhotoGridMode;
+    private bool _isScanEnhanced;
+    private BitmapSource? _lastRawLiveFrame;
     private int _cameraDeviceIndex;
     private double _cameraRotation;
     private bool _cameraMirrored;
     private double _cameraZoom = 1.0;
+
+    // PDF 讲义状态
+    private bool _hasPdfLoaded;
+    private bool _isPdfScrollMode = true;
+    private int _pdfCurrentPageIndex;
+    private double _pdfZoom = 1.0;
+    private readonly List<BitmapSource> _pdfPageBitmaps = new();
+    private readonly Dictionary<int, WhiteboardPage> _pdfSingleInkPages = new();
+    private readonly WhiteboardPage _pdfScrollInkPage = new();
+    private bool _isDockMirrored;
 
     // 课堂聚光灯状态
     private bool _isSpotlightDragging;
@@ -108,6 +122,12 @@ public partial class MainWindow : Window
         InkCanvas.PanOffsetChanged += (_, offset) =>
         {
             BtnResetPan.Visibility = offset.Length > 8.0 ? Visibility.Visible : Visibility.Collapsed;
+            if (_hasPdfLoaded && _isPdfScrollMode)
+            {
+                PdfScrollTransform.X = offset.X;
+                PdfScrollTransform.Y = offset.Y;
+                UpdatePdfCurrentPageFromScroll(offset.Y);
+            }
         };
 
         _pptSync.StateChanged += OnPptStateChanged;
@@ -116,7 +136,10 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 if (_hasCameraActive)
+                {
+                    _lastRawLiveFrame = frame;
                     CameraFeedImage.Source = frame;
+                }
             });
         };
         _phoneCastServer.FrameArrived += (_, frame) =>
@@ -124,6 +147,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 if (!_hasPhoneCastActive) return;
+                _lastRawLiveFrame = frame;
                 PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
                 MultiPhotoGrid.Visibility = Visibility.Collapsed;
                 CameraFeedImage.Visibility = Visibility.Visible;
@@ -152,7 +176,8 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 if (!_hasPhoneCastActive) return;
-                _phonePhotos.Add(photo);
+                _phonePhotoOriginals.Add(photo);
+                _phonePhotos.Add(_isScanEnhanced ? DocumentScanEnhancer.Enhance(photo) : photo);
                 _phonePhotoIndex = _phonePhotos.Count - 1;
                 if (_phonePhotos.Count >= 2)
                     _isMultiPhotoGridMode = true;
@@ -172,7 +197,24 @@ public partial class MainWindow : Window
                 }
                 ShowToast(_isMultiPhotoGridMode
                     ? $"已收到手机照片（共 {_phonePhotos.Count} 张），已自动同屏展示"
-                    : "已收到手机照片，已自适应屏幕大小");
+                    : (_isScanEnhanced ? "已收到手机照片并完成文档扫描增强" : "已收到手机照片，已自适应屏幕大小"));
+            });
+        };
+        _phoneCastServer.FreezeStateChanged += (_, frozen) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_hasPhoneCastActive) return;
+                ApplyFreezeState(frozen, fromPhone: true);
+            });
+        };
+        _phoneCastServer.ScanEnhanceChanged += (_, enhanced) =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (!_hasPhoneCastActive) return;
+                BtnScanEnhance.IsChecked = enhanced;
+                ApplyScanEnhanceState(enhanced);
             });
         };
         _phoneCastServer.StatusChanged += (_, info) =>
@@ -344,6 +386,8 @@ public partial class MainWindow : Window
 
     private void SnapDockToEdge(DockSnapMode mode, bool animate)
     {
+        ApplyDockSymmetry(mode == DockSnapMode.BottomRight);
+
         if (mode == DockSnapMode.Manual)
             return;
 
@@ -380,6 +424,44 @@ public partial class MainWindow : Window
         };
         anim.Completed += (_, _) => Canvas.SetLeft(DockContainer, targetLeft);
         DockContainer.BeginAnimation(Canvas.LeftProperty, anim);
+    }
+
+    private void ApplyDockSymmetry(bool mirrorForRight)
+    {
+        if (_isDockMirrored == mirrorForRight)
+            return;
+
+        _isDockMirrored = mirrorForRight;
+
+        // 交换主副胶囊位置，使吸附右下角时核心书写胶囊紧贴右下角边缘
+        MainDock.Children.Clear();
+        double gap = _settings.ToolbarTheme == ToolbarTheme.MacFrosted ? 6.0 : 9.0;
+        if (mirrorForRight)
+        {
+            DockCapsule2.Margin = new Thickness(0);
+            DockCapsule1.Margin = new Thickness(gap, 0, 0, 0);
+            MainDock.Children.Add(DockCapsule2);
+            MainDock.Children.Add(DockCapsule1);
+        }
+        else
+        {
+            DockCapsule1.Margin = new Thickness(0);
+            DockCapsule2.Margin = new Thickness(gap, 0, 0, 0);
+            MainDock.Children.Add(DockCapsule1);
+            MainDock.Children.Add(DockCapsule2);
+        }
+
+        ReversePanelChildren(DockCapsule1Panel);
+        ReversePanelChildren(DockCapsule2Panel);
+    }
+
+    private static void ReversePanelChildren(Panel panel)
+    {
+        var items = new UIElement[panel.Children.Count];
+        panel.Children.CopyTo(items, 0);
+        panel.Children.Clear();
+        for (int i = items.Length - 1; i >= 0; i--)
+            panel.Children.Add(items[i]);
     }
 
     private static void ShowPopoverAnimated(Border popover)
@@ -504,7 +586,8 @@ public partial class MainWindow : Window
         InkCanvas.IsWhiteboardMode = enabled;
         BtnWhiteboardMode.IsChecked = enabled;
         WhiteboardBgLayer.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        PageControlsPanel.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        PageControlsPanel.Visibility = enabled && !_hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
+        PdfControlBar.Visibility = enabled && _hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
         CameraControlBar.Visibility = enabled && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived))
             ? Visibility.Visible : Visibility.Collapsed;
@@ -512,7 +595,10 @@ public partial class MainWindow : Window
 
         if (enabled)
         {
-            InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+            if (_hasPdfLoaded)
+                InkCanvas.SetPage(_isPdfScrollMode ? _pdfScrollInkPage : GetOrCreatePdfSinglePage(_pdfCurrentPageIndex));
+            else
+                InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
             ApplyToolMode(InkCanvas.ToolMode == ToolMode.Cursor ? ToolMode.Pen : InkCanvas.ToolMode);
         }
         else
@@ -1346,6 +1432,7 @@ public partial class MainWindow : Window
 
     private void BtnClearPhonePhotos_Click(object sender, RoutedEventArgs e)
     {
+        _phonePhotoOriginals.Clear();
         _phonePhotos.Clear();
         _phonePhotoIndex = -1;
         _isMultiPhotoGridMode = false;
@@ -1382,6 +1469,10 @@ public partial class MainWindow : Window
         _hasPhoneCastActive = false;
         _phoneCastFirstFrameReceived = false;
         _isMultiPhotoGridMode = false;
+        _isScanEnhanced = false;
+        BtnScanEnhance.IsChecked = false;
+        _lastRawLiveFrame = null;
+        _phonePhotoOriginals.Clear();
         _phonePhotos.Clear();
         _phonePhotoIndex = -1;
         MultiPhotoGrid.Children.Clear();
@@ -1496,10 +1587,60 @@ public partial class MainWindow : Window
 
     private void BtnCameraFreeze_Click(object sender, RoutedEventArgs e)
     {
-        bool frozen = BtnCameraFreeze.IsChecked == true;
+        ApplyFreezeState(BtnCameraFreeze.IsChecked == true, fromPhone: false);
+    }
+
+    private void ApplyFreezeState(bool frozen, bool fromPhone)
+    {
+        BtnCameraFreeze.IsChecked = frozen;
         _cameraService.IsFrozen = frozen;
         _phoneCastServer.IsFrozen = frozen;
         BtnCameraFreeze.Content = frozen ? "▶ 恢复" : "❄ 定格";
+
+        if (frozen && _isScanEnhanced && _lastRawLiveFrame != null && _phonePhotoOriginals.Count == 0)
+        {
+            CameraFeedImage.Source = DocumentScanEnhancer.Enhance(_lastRawLiveFrame);
+        }
+        else if (!frozen && _lastRawLiveFrame != null && _phonePhotoOriginals.Count == 0)
+        {
+            CameraFeedImage.Source = _lastRawLiveFrame;
+        }
+
+        if (fromPhone)
+            ShowToast(frozen ? "手机端已定格画面" : "手机端已恢复实时传输");
+    }
+
+    private void BtnScanEnhance_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyScanEnhanceState(BtnScanEnhance.IsChecked == true);
+    }
+
+    private void ApplyScanEnhanceState(bool enhanced)
+    {
+        _isScanEnhanced = enhanced;
+        BtnScanEnhance.IsChecked = enhanced;
+
+        if (_phonePhotoOriginals.Count > 0)
+        {
+            _phonePhotos.Clear();
+            foreach (var raw in _phonePhotoOriginals)
+                _phonePhotos.Add(enhanced ? DocumentScanEnhancer.Enhance(raw) : raw);
+            ShowCurrentPhonePhoto();
+            ShowToast(enhanced ? "已开启文档扫描增强（纸底漂白 + 字迹锐化）" : "已恢复照片原图");
+            return;
+        }
+
+        if (_lastRawLiveFrame != null)
+        {
+            if (enhanced && BtnCameraFreeze.IsChecked != true)
+            {
+                ApplyFreezeState(true, fromPhone: false);
+            }
+            CameraFeedImage.Source = enhanced
+                ? DocumentScanEnhancer.Enhance(_lastRawLiveFrame)
+                : _lastRawLiveFrame;
+            ShowToast(enhanced ? "已定格并应用文档扫描增强" : "已恢复原画");
+        }
     }
 
     private void BtnCameraZoomIn_Click(object sender, RoutedEventArgs e)
@@ -1538,6 +1679,7 @@ public partial class MainWindow : Window
     {
         CloseAllPopovers();
         StopAndClearVideo();
+        ClosePdfDocument();
         if (_hasPhoneCastActive)
             StopPhoneCast();
         if (_hasCameraActive)
@@ -1546,6 +1688,292 @@ public partial class MainWindow : Window
         BgImage.Visibility = Visibility.Collapsed;
         UpdateStatusBadge();
     }
+
+    #region PDF Document Reader & Scroll Annotation
+
+    private async void BtnLoadPdf_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new OpenFileDialog
+        {
+            Title = "选择 PDF 讲义 / 试卷",
+            Filter = "PDF 文档 (*.pdf)|*.pdf|所有文件 (*.*)|*.*"
+        };
+
+        if (dlg.ShowDialog(this) == true)
+            await LoadPdfAsync(dlg.FileName);
+    }
+
+    private async Task LoadPdfAsync(string filePath)
+    {
+        try
+        {
+            if (_hasPhoneCastActive) StopPhoneCast();
+            if (_hasCameraActive) await StopCameraAsync();
+            StopAndClearVideo();
+            BgImage.Source = null;
+            BgImage.Visibility = Visibility.Collapsed;
+
+            ShowToast("正在加载 PDF 讲义...");
+            bool ok = await _pdfService.LoadAsync(filePath);
+            if (!ok)
+            {
+                MessageBox.Show(this, "该 PDF 文件没有可显示的页面。", "PDF 加载提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            _hasPdfLoaded = true;
+            _isPdfScrollMode = _settings.PdfDefaultScrollMode;
+            _pdfCurrentPageIndex = 0;
+            _pdfZoom = 1.0;
+            _pdfPageBitmaps.Clear();
+            _pdfSingleInkPages.Clear();
+            _pdfScrollInkPage.Strokes.Clear();
+            _pdfScrollInkPage.PanOffset = new Vector(0, 0);
+
+            // 先快速渲染前 3 页，实现秒开体验
+            int total = _pdfService.PageCount;
+            int preload = Math.Min(total, 3);
+            for (int i = 0; i < preload; i++)
+            {
+                var bmp = await _pdfService.RenderPageAsync(i, 1600);
+                if (bmp != null) _pdfPageBitmaps.Add(bmp);
+            }
+
+            PdfFileNameText.Text = $"📄 {_pdfService.FileName}";
+            BtnPdfScrollMode.IsChecked = _isPdfScrollMode;
+            BtnPdfScrollMode.Content = _isPdfScrollMode ? "📜 连续滚动" : "📄 单页翻页";
+            BtnPdfZoomReset.Content = "100%";
+            MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
+
+            SetWhiteboardMode(true);
+            ApplyPdfViewMode();
+            ShowToast($"已打开 PDF（共 {total} 页，{(_isPdfScrollMode ? "连续滚动模式，滚轮/双指即可上下翻阅" : "单页翻页模式")}）");
+
+            // 后台渐进渲染剩余页面（最多预渲染 40 页，防止超大文档占满内存）
+            int maxRender = Math.Min(total, 40);
+            string loadedPath = filePath;
+            for (int i = preload; i < maxRender; i++)
+            {
+                if (!_hasPdfLoaded || _pdfService.FilePath != loadedPath)
+                    break;
+                var bmp = await _pdfService.RenderPageAsync(i, 1500);
+                if (bmp != null && _hasPdfLoaded && _pdfService.FilePath == loadedPath)
+                {
+                    _pdfPageBitmaps.Add(bmp);
+                    if (_isPdfScrollMode)
+                        AppendPdfScrollPageCard(bmp, _pdfPageBitmaps.Count);
+                    UpdatePdfIndicator();
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"无法打开 PDF 文件：{ex.Message}", "PDF 加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ClosePdfDocument();
+        }
+    }
+
+    private WhiteboardPage GetOrCreatePdfSinglePage(int index)
+    {
+        if (!_pdfSingleInkPages.TryGetValue(index, out var page))
+        {
+            page = new WhiteboardPage();
+            _pdfSingleInkPages[index] = page;
+        }
+        return page;
+    }
+
+    private void ApplyPdfViewMode()
+    {
+        if (!_hasPdfLoaded || _pdfPageBitmaps.Count == 0)
+            return;
+
+        PdfControlBar.Visibility = _isWhiteboardMode ? Visibility.Visible : Visibility.Collapsed;
+        BtnPdfScrollMode.IsChecked = _isPdfScrollMode;
+        BtnPdfScrollMode.Content = _isPdfScrollMode ? "📜 连续滚动" : "📄 单页翻页";
+
+        if (_isPdfScrollMode)
+        {
+            PdfSinglePageImage.Visibility = Visibility.Collapsed;
+            PdfScrollContainer.Visibility = Visibility.Visible;
+            RebuildPdfScrollCards();
+            InkCanvas.SetPage(_pdfScrollInkPage);
+            PdfScrollTransform.X = _pdfScrollInkPage.PanOffset.X;
+            PdfScrollTransform.Y = _pdfScrollInkPage.PanOffset.Y;
+        }
+        else
+        {
+            PdfScrollContainer.Visibility = Visibility.Collapsed;
+            _pdfCurrentPageIndex = Math.Clamp(_pdfCurrentPageIndex, 0, _pdfPageBitmaps.Count - 1);
+            PdfSinglePageImage.Source = _pdfPageBitmaps[_pdfCurrentPageIndex];
+            PdfSingleScaleTransform.ScaleX = _pdfZoom;
+            PdfSingleScaleTransform.ScaleY = _pdfZoom;
+            PdfSinglePageImage.Visibility = Visibility.Visible;
+            InkCanvas.SetPage(GetOrCreatePdfSinglePage(_pdfCurrentPageIndex));
+        }
+
+        UpdatePdfIndicator();
+    }
+
+    private void RebuildPdfScrollCards()
+    {
+        PdfScrollPagesPanel.Children.Clear();
+        for (int i = 0; i < _pdfPageBitmaps.Count; i++)
+            AppendPdfScrollPageCard(_pdfPageBitmaps[i], i + 1);
+    }
+
+    private void AppendPdfScrollPageCard(BitmapSource bmp, int pageNumber)
+    {
+        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double targetW = Math.Clamp(screenW * 0.78, 560, 1280) * _pdfZoom;
+
+        var img = new Image
+        {
+            Source = bmp,
+            Width = targetW,
+            Stretch = Stretch.Uniform
+        };
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+
+        var card = new Border
+        {
+            Margin = new Thickness(0, 0, 0, 18),
+            CornerRadius = new CornerRadius(10),
+            Background = Brushes.White,
+            BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+            BorderThickness = new Thickness(1),
+            Child = img,
+            Effect = new System.Windows.Media.Effects.DropShadowEffect
+            {
+                Color = Colors.Black,
+                BlurRadius = 18,
+                ShadowDepth = 4,
+                Opacity = 0.32
+            }
+        };
+        PdfScrollPagesPanel.Children.Add(card);
+    }
+
+    private void UpdatePdfCurrentPageFromScroll(double offsetY)
+    {
+        if (_pdfPageBitmaps.Count == 0 || PdfScrollPagesPanel.Children.Count == 0)
+            return;
+
+        double scrolled = Math.Max(0, -offsetY);
+        double accum = 0;
+        int found = 0;
+        for (int i = 0; i < PdfScrollPagesPanel.Children.Count; i++)
+        {
+            if (PdfScrollPagesPanel.Children[i] is FrameworkElement fe)
+            {
+                double h = fe.ActualHeight > 10 ? fe.ActualHeight + 18 : 900;
+                if (scrolled < accum + h * 0.65)
+                {
+                    found = i;
+                    break;
+                }
+                accum += h;
+                found = i;
+            }
+        }
+        _pdfCurrentPageIndex = Math.Clamp(found, 0, _pdfPageBitmaps.Count - 1);
+        UpdatePdfIndicator();
+    }
+
+    private void UpdatePdfIndicator()
+    {
+        int total = Math.Max(_pdfService.PageCount, _pdfPageBitmaps.Count);
+        PdfPageIndicatorText.Text = $"{_pdfCurrentPageIndex + 1} / {Math.Max(1, total)}";
+    }
+
+    private void BtnPdfPrev_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_hasPdfLoaded || _pdfCurrentPageIndex <= 0) return;
+        _pdfCurrentPageIndex--;
+        if (_isPdfScrollMode)
+            JumpPdfScrollToPage(_pdfCurrentPageIndex);
+        else
+            ApplyPdfViewMode();
+    }
+
+    private void BtnPdfNext_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_hasPdfLoaded || _pdfCurrentPageIndex >= _pdfPageBitmaps.Count - 1) return;
+        _pdfCurrentPageIndex++;
+        if (_isPdfScrollMode)
+            JumpPdfScrollToPage(_pdfCurrentPageIndex);
+        else
+            ApplyPdfViewMode();
+    }
+
+    private void JumpPdfScrollToPage(int pageIdx)
+    {
+        double targetY = 0;
+        for (int i = 0; i < pageIdx && i < PdfScrollPagesPanel.Children.Count; i++)
+        {
+            if (PdfScrollPagesPanel.Children[i] is FrameworkElement fe)
+                targetY += (fe.ActualHeight > 10 ? fe.ActualHeight : 900) + 18;
+        }
+        _pdfScrollInkPage.PanOffset = new Vector(0, -targetY);
+        InkCanvas.SetPage(_pdfScrollInkPage);
+        PdfScrollTransform.X = 0;
+        PdfScrollTransform.Y = -targetY;
+        UpdatePdfIndicator();
+    }
+
+    private void BtnPdfScrollMode_Click(object sender, RoutedEventArgs e)
+    {
+        _isPdfScrollMode = BtnPdfScrollMode.IsChecked == true;
+        _settings.PdfDefaultScrollMode = _isPdfScrollMode;
+        SettingsPersistence.Save(_settings);
+        ApplyPdfViewMode();
+        ShowToast(_isPdfScrollMode ? "已切换为 PDF 连续滚动模式" : "已切换为 PDF 单页翻页模式（每页独立笔迹）");
+    }
+
+    private void BtnPdfZoomIn_Click(object sender, RoutedEventArgs e)
+    {
+        _pdfZoom = Math.Min(2.2, Math.Round(_pdfZoom + 0.15, 2));
+        BtnPdfZoomReset.Content = $"{Math.Round(_pdfZoom * 100)}%";
+        ApplyPdfViewMode();
+    }
+
+    private void BtnPdfZoomOut_Click(object sender, RoutedEventArgs e)
+    {
+        _pdfZoom = Math.Max(0.55, Math.Round(_pdfZoom - 0.15, 2));
+        BtnPdfZoomReset.Content = $"{Math.Round(_pdfZoom * 100)}%";
+        ApplyPdfViewMode();
+    }
+
+    private void BtnPdfZoomReset_Click(object sender, RoutedEventArgs e)
+    {
+        _pdfZoom = 1.0;
+        BtnPdfZoomReset.Content = "100%";
+        ApplyPdfViewMode();
+    }
+
+    private void BtnClosePdf_Click(object sender, RoutedEventArgs e)
+    {
+        ClosePdfDocument();
+        SetWhiteboardMode(_isWhiteboardMode);
+    }
+
+    private void ClosePdfDocument()
+    {
+        _hasPdfLoaded = false;
+        _pdfService.Close();
+        _pdfPageBitmaps.Clear();
+        _pdfSingleInkPages.Clear();
+        PdfScrollPagesPanel.Children.Clear();
+        PdfSinglePageImage.Source = null;
+        PdfSinglePageImage.Visibility = Visibility.Collapsed;
+        PdfScrollContainer.Visibility = Visibility.Collapsed;
+        PdfControlBar.Visibility = Visibility.Collapsed;
+        if (!_hasCameraActive && !_hasPhoneCastActive)
+            MediaBackdropBorder.Visibility = Visibility.Collapsed;
+    }
+
+    #endregion
 
     private void StopAndClearVideo()
     {
@@ -1852,7 +2280,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Window_Drop(object sender, DragEventArgs e)
+    private async void Window_Drop(object sender, DragEventArgs e)
     {
         if (!e.Data.GetDataPresent(DataFormats.FileDrop))
             return;
@@ -1861,7 +2289,9 @@ public partial class MainWindow : Window
         {
             string file = files[0];
             string ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
-            if (ext is ".mp4" or ".wmv" or ".mov" or ".avi" or ".mkv" or ".m4v")
+            if (ext == ".pdf")
+                await LoadPdfAsync(file);
+            else if (ext is ".mp4" or ".wmv" or ".mov" or ".avi" or ".mkv" or ".m4v")
                 LoadVideoBackground(file);
             else if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
                 LoadImageBackground(file);

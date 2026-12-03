@@ -736,11 +736,18 @@
                                         <ToggleButton x:Name="MediaFitUniformBtn" Content="⛶ 自适应屏幕（完整不裁剪）" Style="{StaticResource ToolToggleStyle}" Tag="Uniform" Click="MediaFitMode_Click"/>
                                         <ToggleButton x:Name="MediaFitFillBtn" Content="⊞ 等比铺满全屏" Style="{StaticResource ToolToggleStyle}" Tag="UniformToFill" Click="MediaFitMode_Click"/>
                                     </UniformGrid>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
                                         <CheckBox x:Name="ChkDarkBackdropMedia" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="展台 / 照片 / 传屏启用深色护眼衬底" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="自动将画面四周压暗为深黑衬底，突出手机照片或投屏主体" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkPdfDefaultScroll" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="PDF 讲义默认开启连续滚动模式" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启后滚轮或双指可直接上下连续滚动 PDF 与批注；关闭则默认按单页翻页" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

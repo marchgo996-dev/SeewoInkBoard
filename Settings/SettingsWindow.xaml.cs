@@ -77,6 +77,7 @@ public partial class SettingsWindow : Window
         ScrollStepSlider.Value = Math.Clamp(_settings.WhiteboardScrollStep, 0.25, 1.60);
         SyncMediaFitButtons();
         ChkDarkBackdropMedia.IsChecked = _settings.DarkBackdropForMedia;
+        ChkPdfDefaultScroll.IsChecked = _settings.PdfDefaultScrollMode;
 
         // Interaction & Appearance
         SyncStartupModeButtons();
@@ -463,6 +464,7 @@ public partial class SettingsWindow : Window
     {
         if (!_isReady) return;
         _settings.DarkBackdropForMedia = ChkDarkBackdropMedia.IsChecked == true;
+        _settings.PdfDefaultScrollMode = ChkPdfDefaultScroll.IsChecked == true;
         NotifyChanged();
     }
 

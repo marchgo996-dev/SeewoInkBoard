@@ -39,6 +39,8 @@ public sealed class PhoneCastServer : IDisposable
 
     public event EventHandler<BitmapSource>? FrameArrived;
     public event EventHandler<BitmapSource>? PhotoUploaded;
+    public event EventHandler<bool>? FreezeStateChanged;
+    public event EventHandler<bool>? ScanEnhanceChanged;
     public event EventHandler<(string Status, double Fps)>? StatusChanged;
 
     public static List<NetworkAdapterIp> GetLocalIpv4Addresses()
@@ -196,6 +198,30 @@ public sealed class PhoneCastServer : IDisposable
                         if (req.Body.Length > 0 && (isPhoto || !IsFrozen))
                         {
                             DecodeAndPublishFrame(req.Body, isPhoto);
+                        }
+
+                        byte[] okBytes = Encoding.UTF8.GetBytes("{\"ok\":true}");
+                        await WriteHttpResponseAsync(stream, "200 OK", "application/json", okBytes, keepAlive: true, ct);
+                    }
+                    else if (req.Method == "POST" && req.Path.StartsWith("/control"))
+                    {
+                        if (req.Path.Contains("action=freeze", StringComparison.OrdinalIgnoreCase))
+                        {
+                            IsFrozen = true;
+                            FreezeStateChanged?.Invoke(this, true);
+                        }
+                        else if (req.Path.Contains("action=unfreeze", StringComparison.OrdinalIgnoreCase))
+                        {
+                            IsFrozen = false;
+                            FreezeStateChanged?.Invoke(this, false);
+                        }
+                        else if (req.Path.Contains("action=scan_on", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ScanEnhanceChanged?.Invoke(this, true);
+                        }
+                        else if (req.Path.Contains("action=scan_off", StringComparison.OrdinalIgnoreCase))
+                        {
+                            ScanEnhanceChanged?.Invoke(this, false);
                         }
 
                         byte[] okBytes = Encoding.UTF8.GetBytes("{\"ok\":true}");
@@ -444,6 +470,10 @@ public sealed class PhoneCastServer : IDisposable
     <label class="btn" for="cameraSnapInput">📷 拍照连传</label>
     <label class="btn" for="multiPhotoInput">🖼 选多张图</label>
   </div>
+  <div class="row">
+    <button id="btnFreeze" onclick="toggleFreeze()">❄ 定格画面</button>
+    <button id="btnScan" onclick="toggleScanEnhance()">✨ 文档扫描增强</button>
+  </div>
   <button class="danger" onclick="stopStream()">⏹ 停止实时传输</button>
   <input id="cameraSnapInput" type="file" accept="image/*" capture="environment" onchange="uploadPhotos(this)" />
   <input id="multiPhotoInput" type="file" accept="image/*" multiple="multiple" onchange="uploadPhotos(this)" />
@@ -465,8 +495,12 @@ var hwZoomMin = 1.0;
 var hwZoomMax = 1.0;
 var pinchStartDist = 0;
 var pinchStartZoom = 1.0;
+var isFrozen = false;
+var isScanEnhanced = false;
 
 var video = document.getElementById('preview');
+var btnFreeze = document.getElementById('btnFreeze');
+var btnScan = document.getElementById('btnScan');
 var photoPreview = document.getElementById('photoPreview');
 var placeholder = document.getElementById('placeholder');
 var canvas = document.getElementById('captureCanvas');
@@ -732,8 +766,50 @@ function postJpegBlob(url, blob, onDone, onFail) {
   xhr.send(blob);
 }
 
+function sendControl(action) {
+  var url = '/control?action=' + action;
+  if (typeof fetch === 'function') {
+    fetch(url, { method: 'POST' }).catch(function() {});
+    return;
+  }
+  var xhr = new XMLHttpRequest();
+  xhr.open('POST', url, true);
+  xhr.send();
+}
+
+function toggleFreeze() {
+  if (!streaming && photoPreview.style.display !== 'block') {
+    tipText.textContent = '请先开启「实时传摄像头」或「网页实时录屏」后再定格画面。';
+    return;
+  }
+  isFrozen = !isFrozen;
+  btnFreeze.textContent = isFrozen ? '▶ 恢复画面' : '❄ 定格画面';
+  btnFreeze.style.background = isFrozen ? '#0284c7' : '#334155';
+  if (streaming) {
+    if (isFrozen) {
+      try { video.pause(); } catch (e) {}
+      setStatus('画面已定格 ❄');
+    } else {
+      try { video.play(); } catch (e) {}
+      setStatus('已恢复实时传输');
+      setTimeout(pumpNextFrame, 0);
+    }
+  }
+  sendControl(isFrozen ? 'freeze' : 'unfreeze');
+}
+
+function toggleScanEnhance() {
+  isScanEnhanced = !isScanEnhanced;
+  btnScan.textContent = isScanEnhanced ? '✨ 扫描增强：开' : '✨ 文档扫描增强';
+  btnScan.style.background = isScanEnhanced ? '#7c3aed' : '#334155';
+  sendControl(isScanEnhanced ? 'scan_on' : 'scan_off');
+  tipText.textContent = isScanEnhanced
+    ? '已开启文档扫描增强：拍照/传图/定格时自动漂白纸底、加深清晰字迹！'
+    : '已关闭文档扫描增强，恢复原图显示。';
+}
+
 function pumpNextFrame() {
-  if (!streaming) return;
+  if (!streaming || isFrozen) return;
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
@@ -840,6 +916,11 @@ function uploadPhotos(input) {
 
 function stopStream() {
   streaming = false;
+  isFrozen = false;
+  if (btnFreeze) {
+    btnFreeze.textContent = '❄ 定格画面';
+    btnFreeze.style.background = '#334155';
+  }
   zoomBar.className = 'zoom-bar';
   video.style.transform = 'none';
   if (activeStream) {

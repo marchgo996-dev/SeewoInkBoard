@@ -271,6 +271,7 @@ public sealed class AppSettings
     public double WhiteboardGridOpacity { get; set; } = 0.22;
     public MediaFitMode MediaFitMode { get; set; } = MediaFitMode.Uniform;
     public bool DarkBackdropForMedia { get; set; } = true;
+    public bool PdfDefaultScrollMode { get; set; } = true;
     public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
     public double HighlighterOpacity { get; set; } = 0.42;
     public double DockScaleFactor { get; set; } = 1.0;
