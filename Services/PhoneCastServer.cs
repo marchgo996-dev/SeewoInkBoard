@@ -462,14 +462,14 @@ public sealed class PhoneCastServer : IDisposable
 
 <div class="controls">
   <div id="zoomBar" class="zoom-bar">
-    <button class="zoom-pill" onclick="setZoom(currentZoom - 0.5)">－</button>
+    <button class="zoom-pill" onclick="setZoom(currentZoom - 0.2)">－</button>
     <span style="font-size:12px;color:#94a3b8;white-space:nowrap">🔍 <b id="zoomValText" style="color:#7dd3fc">1.0x</b></span>
-    <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
-    <button class="zoom-pill" onclick="setZoom(currentZoom + 0.5)">＋</button>
+    <input id="zoomSlider" type="range" min="0.5" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
+    <button class="zoom-pill" onclick="setZoom(currentZoom + 0.2)">＋</button>
+    <button class="zoom-pill" id="zp05" onclick="setZoom(0.5)">0.5x</button>
     <button class="zoom-pill active" id="zp1" onclick="setZoom(1)">1x</button>
     <button class="zoom-pill" id="zp2" onclick="setZoom(2)">2x</button>
     <button class="zoom-pill" id="zp3" onclick="setZoom(3)">3x</button>
-    <button class="zoom-pill" id="zp5" onclick="setZoom(5)">5x</button>
   </div>
   <div class="row">
     <button class="primary" onclick="startCamera()">📹 实时传摄像头</button>
@@ -618,23 +618,23 @@ function setupCameraZoomCapabilities() {
 }
 
 function applyDigitalPreviewZoom() {
-  var digitalFallback = currentZoom / Math.max(1.0, hwZoomConfirmed);
-  video.style.transform = digitalFallback > 1.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
+  var digitalFallback = currentZoom / Math.max(0.1, hwZoomConfirmed);
+  video.style.transform = Math.abs(digitalFallback - 1.0) > 0.01 ? ('scale(' + digitalFallback.toFixed(2) + ')') : 'none';
 }
 
 function setZoom(z) {
   if (isNaN(z)) return;
-  z = Math.max(1.0, Math.min(5.0, Math.round(z * 10) / 10));
+  z = Math.max(0.5, Math.min(5.0, Math.round(z * 10) / 10));
   currentZoom = z;
   zoomSlider.value = String(z);
   zoomValText.textContent = z.toFixed(1) + 'x';
   updateZoomPills();
 
-  // 先立即应用数码缩放预览（确保 100% 跟手响应），再异步尝试硬件光学变焦并核验是否真实生效
+  // 先立即应用数码缩放预览（支持 0.5x 缩小与 5.0x 放大），再异步尝试硬件光学/超广角变焦并核验是否真实生效
   hwZoomConfirmed = 1.0;
   applyDigitalPreviewZoom();
 
-  if (hwZoomMax > 1.05 && activeStream && currentMode === 'camera') {
+  if ((hwZoomMax > 1.05 || hwZoomMin < 0.95) && activeStream && currentMode === 'camera') {
     var tracks = activeStream.getVideoTracks();
     if (tracks && tracks.length > 0) {
       var track = tracks[0];
@@ -645,8 +645,8 @@ function setZoom(z) {
           res.then(function() {
             try {
               var st = typeof track.getSettings === 'function' ? track.getSettings() : null;
-              if (st && typeof st.zoom === 'number' && Math.abs(st.zoom - hwTarget) < 0.35) {
-                hwZoomConfirmed = Math.max(1.0, st.zoom);
+              if (st && typeof st.zoom === 'number' && Math.abs(st.zoom - hwTarget) < 0.25) {
+                hwZoomConfirmed = Math.max(0.2, st.zoom);
                 applyDigitalPreviewZoom();
               }
             } catch (e) {}
@@ -664,11 +664,11 @@ function setZoom(z) {
 }
 
 function updateZoomPills() {
-  var list = [1, 2, 3, 5];
-  for (var i = 0; i < list.length; i++) {
-    var el = document.getElementById('zp' + list[i]);
+  var pairs = [[0.5, 'zp05'], [1, 'zp1'], [2, 'zp2'], [3, 'zp3']];
+  for (var i = 0; i < pairs.length; i++) {
+    var el = document.getElementById(pairs[i][1]);
     if (el) {
-      el.className = Math.abs(currentZoom - list[i]) < 0.2 ? 'zoom-pill active' : 'zoom-pill';
+      el.className = Math.abs(currentZoom - pairs[i][0]) < 0.15 ? 'zoom-pill active' : 'zoom-pill';
     }
   }
 }
@@ -961,14 +961,22 @@ function pumpNextFrame() {
       canvas.height = h;
     }
 
-    // 计算数码变焦裁剪区（只有当硬件光学变焦经 getSettings 确认真实生效时才扣除硬件倍率，否则 100% 执行高清数码裁剪缩放！）
-    var digitalZoom = currentZoom / Math.max(1.0, hwZoomConfirmed);
+    // 支持 0.5x 缩小（画布等比居中缩屏，或硬件超广角真缩焦）与 >1.0x 放大裁剪
+    var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
     if (digitalZoom > 1.02) {
       var sw = vw / digitalZoom;
       var sh = vh / digitalZoom;
       var sx = (vw - sw) * 0.5;
       var sy = (vh - sh) * 0.5;
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
+    } else if (digitalZoom < 0.98) {
+      ctx.fillStyle = '#0b0f17';
+      ctx.fillRect(0, 0, w, h);
+      var dw = w * digitalZoom;
+      var dh = h * digitalZoom;
+      var dx = (w - dw) * 0.5;
+      var dy = (h - dh) * 0.5;
+      ctx.drawImage(video, 0, 0, vw, vh, dx, dy, dw, dh);
     } else {
       ctx.drawImage(video, 0, 0, w, h);
     }
