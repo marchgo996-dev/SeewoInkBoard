@@ -197,7 +197,16 @@ public sealed class PhoneCastServer : IDisposable
 
                         if (req.Body.Length > 0 && (isPhoto || !IsFrozen))
                         {
-                            DecodeAndPublishFrame(req.Body, isPhoto);
+                            byte[] frameCopy = req.Body;
+                            if (isPhoto)
+                            {
+                                DecodeAndPublishFrame(frameCopy, isPhoto: true);
+                            }
+                            else
+                            {
+                                // 非阻塞立即回 ACK，后台异步解码最新帧，大幅降低手机端等待延迟、拉满 FPS
+                                _ = Task.Run(() => DecodeAndPublishFrame(frameCopy, isPhoto: false));
+                            }
                         }
 
                         byte[] okBytes = Encoding.UTF8.GetBytes("{\"ok\":true}");
@@ -489,9 +498,12 @@ public sealed class PhoneCastServer : IDisposable
 var activeStream = null;
 var streaming = false;
 var facingMode = 'environment';
+var currentDeviceIndex = -1;
+var videoDevices = [];
 var currentMode = 'camera';
 var sentFrames = 0;
 var lastFpsTime = Date.now();
+var inFlightRequests = 0;
 var currentZoom = 1.0;
 var hwZoomConfirmed = 1.0;
 var hwZoomMin = 1.0;
@@ -661,37 +673,108 @@ function updateZoomPills() {
   }
 }
 
-function startCamera() {
+function refreshVideoDevices() {
+  if (!navigator.mediaDevices || typeof navigator.mediaDevices.enumerateDevices !== 'function') return Promise.resolve([]);
+  return navigator.mediaDevices.enumerateDevices().then(function(list) {
+    videoDevices = [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].kind === 'videoinput') videoDevices.push(list[i]);
+    }
+    return videoDevices;
+  }).catch(function() { return []; });
+}
+
+function openCameraStream(preferExactDeviceId) {
+  var tries = [];
+  if (preferExactDeviceId) {
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } },
+      audio: false
+    });
+  }
+  tries.push({
+    video: { facingMode: { exact: facingMode }, width: { ideal: 960 }, height: { ideal: 540 }, frameRate: { ideal: 30, max: 30 } },
+    audio: false
+  });
+  tries.push({
+    video: { facingMode: facingMode, width: { ideal: 960 }, height: { ideal: 540 } },
+    audio: false
+  });
+  tries.push({ video: true, audio: false });
+
+  var idx = 0;
+  function tryNext(lastErr) {
+    if (idx >= tries.length) return Promise.reject(lastErr || new Error('无法打开摄像头'));
+    var c = tries[idx++];
+    return getLegacyUserMedia(c).catch(function(err) {
+      if (err && err.name === 'NotAllowedError') throw err;
+      return tryNext(err);
+    });
+  }
+  return tryNext(null);
+}
+
+function startCamera(preferExactDeviceId) {
   if (!ensureHttpsHint()) return;
   stopStream();
   currentMode = 'camera';
-  setStatus('正在打开摄像头...');
+  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
 
-  var idealConstraints = {
-    video: { facingMode: { ideal: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 } },
-    audio: false
-  };
-  var fallbackConstraints = { video: true, audio: false };
-
-  getLegacyUserMedia(idealConstraints).catch(function() {
-    return getLegacyUserMedia(fallbackConstraints);
-  }).then(function(stream) {
-    activeStream = stream;
-    setupCameraZoomCapabilities();
-    zoomBar.className = 'zoom-bar show';
-    beginSendingStream('摄像头实时传输');
-    tipText.textContent = '双指捏合画面或拖动上方滑块可 1x~5x 缩放摄像头；电脑白板同步高清放大。';
-  }).catch(function(err) {
-    setStatus('摄像头权限失败');
-    tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请在系统设置中允许' + detectBrowserName() + '使用相机）';
-  });
+  // 等待 180ms 让手机系统彻底释放上一颗摄像头硬件（解决安卓/QQ浏览器切前后失败的核心原因）
+  setTimeout(function() {
+    openCameraStream(preferExactDeviceId).then(function(stream) {
+      activeStream = stream;
+      setupCameraZoomCapabilities();
+      refreshVideoDevices().then(function(devs) {
+        var tracks = stream.getVideoTracks();
+        if (tracks && tracks.length > 0 && typeof tracks[0].getSettings === 'function') {
+          var activeId = tracks[0].getSettings().deviceId;
+          for (var i = 0; i < devs.length; i++) {
+            if (devs[i].deviceId === activeId) { currentDeviceIndex = i; break; }
+          }
+        }
+      });
+      beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '摄像头');
+      tipText.textContent = '已开启高帧率流畅模式，支持双指捏合 / 滑块 1x~5x 缩放与一键定格。';
+    }).catch(function(err) {
+      setStatus('摄像头权限失败');
+      tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请确认已允许' + detectBrowserName() + '使用相机）';
+    });
+  }, 180);
 }
 
 function switchFacing() {
   facingMode = (facingMode === 'environment') ? 'user' : 'environment';
-  if (streaming && currentMode === 'camera') {
-    startCamera();
+  if (!streaming || currentMode !== 'camera') {
+    setStatus('已设为' + (facingMode === 'user' ? '前置' : '后置') + '摄像头');
+    return;
   }
+
+  refreshVideoDevices().then(function(devs) {
+    var nextDeviceId = null;
+    if (devs && devs.length >= 2) {
+      // 优先按 label 匹配前置/后置，否则按序号轮换下一颗镜头
+      var wantFront = (facingMode === 'user');
+      for (var i = 0; i < devs.length; i++) {
+        var lbl = (devs[i].label || '').toLowerCase();
+        if (wantFront && (lbl.indexOf('front') >= 0 || lbl.indexOf('user') >= 0 || lbl.indexOf('前置') >= 0)) {
+          nextDeviceId = devs[i].deviceId;
+          currentDeviceIndex = i;
+          break;
+        }
+        if (!wantFront && (lbl.indexOf('back') >= 0 || lbl.indexOf('rear') >= 0 || lbl.indexOf('environment') >= 0 || lbl.indexOf('后置') >= 0)) {
+          nextDeviceId = devs[i].deviceId;
+          currentDeviceIndex = i;
+          break;
+        }
+      }
+      if (!nextDeviceId) {
+        currentDeviceIndex = (currentDeviceIndex + 1) % devs.length;
+        nextDeviceId = devs[currentDeviceIndex].deviceId;
+      }
+    }
+    startCamera(nextDeviceId);
+  });
 }
 
 function tryGetDisplayStream() {
@@ -866,10 +949,10 @@ function toggleScanEnhance() {
 
 function pumpNextFrame() {
   if (!streaming || isFrozen) return;
-  if (video.readyState >= 2 && video.videoWidth > 0) {
+  if (video.readyState >= 2 && video.videoWidth > 0 && inFlightRequests < 2) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
-    var maxW = 1280;
+    var maxW = currentMode === 'screen' ? 1152 : 840;
     var scale = vw > maxW ? (maxW / vw) : 1;
     var w = Math.round(vw * scale);
     var h = Math.round(vh * scale);
@@ -890,9 +973,12 @@ function pumpNextFrame() {
       ctx.drawImage(video, 0, 0, w, h);
     }
 
-    canvasToJpegBlob(0.74, function(blob) {
-      if (!blob || !streaming) return;
+    inFlightRequests++;
+    var q = currentMode === 'screen' ? 0.68 : 0.56;
+    canvasToJpegBlob(q, function(blob) {
+      if (!blob || !streaming) { inFlightRequests = Math.max(0, inFlightRequests - 1); return; }
       postJpegBlob('/frame?mode=' + currentMode, blob, function() {
+        inFlightRequests = Math.max(0, inFlightRequests - 1);
         sentFrames++;
         var now = Date.now();
         if (now - lastFpsTime >= 1000) {
@@ -901,14 +987,17 @@ function pumpNextFrame() {
           sentFrames = 0;
           lastFpsTime = now;
         }
-        if (streaming) setTimeout(pumpNextFrame, 0);
       }, function() {
+        inFlightRequests = Math.max(0, inFlightRequests - 1);
         setStatus('网络重连中...');
-        if (streaming) setTimeout(pumpNextFrame, 300);
       });
     });
+
+    if (streaming && !isFrozen) {
+      setTimeout(pumpNextFrame, 30);
+    }
   } else {
-    setTimeout(pumpNextFrame, 45);
+    setTimeout(pumpNextFrame, 25);
   }
 }
 
@@ -969,6 +1058,7 @@ function uploadPhotos(input) {
 function stopStream() {
   streaming = false;
   isFrozen = false;
+  inFlightRequests = 0;
   if (btnFreeze) {
     btnFreeze.textContent = '❄ 定格画面';
     btnFreeze.style.background = '#334155';
