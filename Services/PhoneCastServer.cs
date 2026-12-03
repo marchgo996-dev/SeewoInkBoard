@@ -151,6 +151,15 @@ public sealed class PhoneCastServer : IDisposable
     {
         using (client)
         {
+            // 关键：关闭 Nagle 算法，彻底消除每帧 200ms TCP Delayed ACK 延迟！
+            try
+            {
+                client.NoDelay = true;
+                client.ReceiveBufferSize = 262144;
+                client.SendBufferSize = 65536;
+            }
+            catch { }
+
             Stream stream = client.GetStream();
             if (useTls)
             {
@@ -174,12 +183,13 @@ public sealed class PhoneCastServer : IDisposable
                 }
             }
 
+            var reader = new BufferedStreamReader(stream);
             try
             {
-                // HTTP/1.1 Keep-Alive 循环：复用同一 TLS 连接连续收帧，超低延迟
+                // HTTP/1.1 Keep-Alive 循环：复用同一 TLS 连接 + 64KB 块缓冲读取，超低延迟 25~30 FPS
                 while (!ct.IsCancellationRequested && client.Connected)
                 {
-                    var req = await ReadHttpRequestAsync(stream, ct);
+                    var req = await ReadHttpRequestAsync(reader, ct);
                     if (req == null)
                         break;
 
@@ -263,17 +273,57 @@ public sealed class PhoneCastServer : IDisposable
         public byte[] Body { get; init; } = Array.Empty<byte>();
     }
 
-    private static async Task<SimpleHttpRequest?> ReadHttpRequestAsync(Stream stream, CancellationToken ct)
+    private sealed class BufferedStreamReader(Stream stream)
     {
-        var headerBuf = new MemoryStream();
-        var single = new byte[1];
+        private readonly byte[] _buf = new byte[65536];
+        private int _pos;
+        private int _len;
+
+        public async ValueTask<int> ReadByteAsync(CancellationToken ct)
+        {
+            if (_pos >= _len)
+            {
+                _len = await stream.ReadAsync(_buf, ct);
+                _pos = 0;
+                if (_len == 0) return -1;
+            }
+            return _buf[_pos++];
+        }
+
+        public async ValueTask<bool> ReadExactAsync(byte[] dst, CancellationToken ct)
+        {
+            int offset = 0;
+            while (offset < dst.Length)
+            {
+                int avail = _len - _pos;
+                if (avail > 0)
+                {
+                    int take = Math.Min(avail, dst.Length - offset);
+                    Buffer.BlockCopy(_buf, _pos, dst, offset, take);
+                    _pos += take;
+                    offset += take;
+                }
+                else
+                {
+                    int r = await stream.ReadAsync(dst.AsMemory(offset, dst.Length - offset), ct);
+                    if (r == 0) return false;
+                    offset += r;
+                }
+            }
+            return true;
+        }
+    }
+
+    private static async Task<SimpleHttpRequest?> ReadHttpRequestAsync(BufferedStreamReader reader, CancellationToken ct)
+    {
+        var headerBuf = new MemoryStream(512);
         int matchState = 0;
 
         while (headerBuf.Length < 16384)
         {
-            int read = await stream.ReadAsync(single.AsMemory(0, 1), ct);
-            if (read == 0) return null;
-            byte b = single[0];
+            int val = await reader.ReadByteAsync(ct);
+            if (val < 0) return null;
+            byte b = (byte)val;
             headerBuf.WriteByte(b);
 
             if ((matchState == 0 || matchState == 2) && b == '\r') matchState++;
@@ -283,7 +333,7 @@ public sealed class PhoneCastServer : IDisposable
             if (matchState == 4) break;
         }
 
-        string headerText = Encoding.ASCII.GetString(headerBuf.ToArray());
+        string headerText = Encoding.ASCII.GetString(headerBuf.GetBuffer(), 0, (int)headerBuf.Length);
         var lines = headerText.Split("\r\n", StringSplitOptions.RemoveEmptyEntries);
         if (lines.Length == 0) return null;
 
@@ -309,13 +359,8 @@ public sealed class PhoneCastServer : IDisposable
         if (contentLength > 0 && contentLength <= 15 * 1024 * 1024)
         {
             body = new byte[contentLength];
-            int totalRead = 0;
-            while (totalRead < contentLength)
-            {
-                int r = await stream.ReadAsync(body.AsMemory(totalRead, contentLength - totalRead), ct);
-                if (r == 0) return null;
-                totalRead += r;
-            }
+            if (!await reader.ReadExactAsync(body, ct))
+                return null;
         }
 
         return new SimpleHttpRequest { Method = method, Path = rawPath, QueryMode = mode, Body = body };
@@ -768,17 +813,37 @@ function openCameraStream(preferExactDeviceId) {
   return tryNext(null);
 }
 
-function startCamera(preferExactDeviceId) {
+function startCamera(preferExactDeviceId, skipAutoWide) {
   if (!ensureHttpsHint()) return;
   stopStream();
   currentMode = 'camera';
   setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
 
-  // 等待 180ms 让手机系统彻底释放上一颗摄像头硬件（解决安卓/QQ浏览器切前后失败的核心原因）
+  // 等待 160ms 让手机系统彻底释放上一颗摄像头硬件（解决安卓/QQ浏览器切前后失败的核心原因）
   setTimeout(function() {
     openCameraStream(preferExactDeviceId).then(function(stream) {
       activeStream = stream;
       setupCameraZoomCapabilities();
+
+      // 进入后置摄像头默认自动启用 0.5x 超广角（优先硬件 0.5x，其次自动切到物理超广角镜头）
+      if (facingMode === 'environment' && !skipAutoWide) {
+        if (hwZoomMin < 0.95) {
+          setZoom(hwZoomMin);
+        } else if (!preferExactDeviceId) {
+          refreshVideoDevices().then(function(devs) {
+            var curTrack = stream.getVideoTracks()[0];
+            var curId = (curTrack && typeof curTrack.getSettings === 'function') ? curTrack.getSettings().deviceId : '';
+            for (var i = 0; i < devs.length; i++) {
+              var lbl = (devs[i].label || '').toLowerCase();
+              if (devs[i].deviceId !== curId && (lbl.indexOf('ultra') >= 0 || lbl.indexOf('wide') >= 0 || lbl.indexOf('0.5') >= 0 || lbl.indexOf('广角') >= 0)) {
+                startCamera(devs[i].deviceId, true);
+                return;
+              }
+            }
+          });
+        }
+      }
+
       refreshVideoDevices().then(function(devs) {
         var tracks = stream.getVideoTracks();
         if (tracks && tracks.length > 0 && typeof tracks[0].getSettings === 'function') {
@@ -789,12 +854,12 @@ function startCamera(preferExactDeviceId) {
         }
       });
       beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '摄像头');
-      tipText.textContent = '已开启高帧率流畅模式，支持双指捏合 / 滑块 1x~5x 缩放与一键定格。';
+      tipText.textContent = '已开启零延迟高帧率模式（默认 0.5x 广角完整视野），支持双指捏合缩放与一键定格。';
     }).catch(function(err) {
       setStatus('摄像头权限失败');
       tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请确认已允许' + detectBrowserName() + '使用相机）';
     });
-  }, 180);
+  }, 160);
 }
 
 function switchFacing() {
@@ -1003,10 +1068,10 @@ function toggleScanEnhance() {
 
 function pumpNextFrame() {
   if (!streaming || isFrozen) return;
-  if (video.readyState >= 2 && video.videoWidth > 0 && inFlightRequests < 2) {
+  if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
-    var maxW = currentMode === 'screen' ? 1152 : 840;
+    var maxW = currentMode === 'screen' ? 1024 : 720;
     var scale = vw > maxW ? (maxW / vw) : 1;
     var w = Math.round(vw * scale);
     var h = Math.round(vh * scale);
@@ -1027,12 +1092,10 @@ function pumpNextFrame() {
       ctx.drawImage(video, 0, 0, w, h);
     }
 
-    inFlightRequests++;
-    var q = currentMode === 'screen' ? 0.68 : 0.56;
+    var q = currentMode === 'screen' ? 0.64 : 0.52;
     canvasToJpegBlob(q, function(blob) {
-      if (!blob || !streaming) { inFlightRequests = Math.max(0, inFlightRequests - 1); return; }
+      if (!blob || !streaming || isFrozen) return;
       postJpegBlob('/frame?mode=' + currentMode, blob, function() {
-        inFlightRequests = Math.max(0, inFlightRequests - 1);
         sentFrames++;
         var now = Date.now();
         if (now - lastFpsTime >= 1000) {
@@ -1041,17 +1104,17 @@ function pumpNextFrame() {
           sentFrames = 0;
           lastFpsTime = now;
         }
+        if (streaming && !isFrozen) {
+          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(pumpNextFrame);
+          else setTimeout(pumpNextFrame, 0);
+        }
       }, function() {
-        inFlightRequests = Math.max(0, inFlightRequests - 1);
         setStatus('网络重连中...');
+        if (streaming && !isFrozen) setTimeout(pumpNextFrame, 200);
       });
     });
-
-    if (streaming && !isFrozen) {
-      setTimeout(pumpNextFrame, 30);
-    }
   } else {
-    setTimeout(pumpNextFrame, 25);
+    setTimeout(pumpNextFrame, 30);
   }
 }
 

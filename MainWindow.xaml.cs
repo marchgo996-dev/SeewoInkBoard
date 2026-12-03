@@ -43,6 +43,7 @@ public partial class MainWindow : Window
     private bool _isMultiPhotoGridMode;
     private bool _isScanEnhanced;
     private BitmapSource? _lastRawLiveFrame;
+    private int _uiFramePending;
     private int _cameraDeviceIndex;
     private double _cameraRotation;
     private bool _cameraMirrored;
@@ -133,25 +134,29 @@ public partial class MainWindow : Window
         _pptSync.StateChanged += OnPptStateChanged;
         _cameraService.FrameArrived += (_, frame) =>
         {
+            _lastRawLiveFrame = frame;
+            if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
+                return;
             Dispatcher.BeginInvoke(() =>
             {
-                if (_hasCameraActive)
-                {
-                    _lastRawLiveFrame = frame;
-                    CameraFeedImage.Source = frame;
-                }
-            });
+                Interlocked.Exchange(ref _uiFramePending, 0);
+                if (_hasCameraActive && _lastRawLiveFrame != null)
+                    CameraFeedImage.Source = _lastRawLiveFrame;
+            }, DispatcherPriority.Render);
         };
         _phoneCastServer.FrameArrived += (_, frame) =>
         {
+            _lastRawLiveFrame = frame;
+            if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
+                return;
             Dispatcher.BeginInvoke(() =>
             {
-                if (!_hasPhoneCastActive) return;
-                _lastRawLiveFrame = frame;
+                Interlocked.Exchange(ref _uiFramePending, 0);
+                if (!_hasPhoneCastActive || _lastRawLiveFrame == null) return;
                 PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
                 MultiPhotoGrid.Visibility = Visibility.Collapsed;
                 CameraFeedImage.Visibility = Visibility.Visible;
-                CameraFeedImage.Source = frame;
+                CameraFeedImage.Source = _lastRawLiveFrame;
                 CameraNameText.Text = $"📱 {_phoneCastServer.ActiveSourceLabel}";
                 if (!_phoneCastFirstFrameReceived)
                 {
@@ -169,7 +174,7 @@ public partial class MainWindow : Window
                     _phoneCastWindow?.Hide();
                     ShowToast($"已接入{_phoneCastServer.ActiveSourceLabel}，已自适应屏幕大小");
                 }
-            });
+            }, DispatcherPriority.Render);
         };
         _phoneCastServer.PhotoUploaded += (_, photo) =>
         {

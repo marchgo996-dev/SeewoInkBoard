@@ -30,13 +30,13 @@
             <!-- 展台/传屏/照片深色护眼衬底（可调） -->
             <Border x:Name="MediaBackdropBorder" Background="#FF0B0F17" Visibility="Collapsed" IsHitTestVisible="False"/>
 
-            <!-- 实物展台 / 手机照片 / 实时传屏画面（旋转走 LayoutTransform，确保任意比例与旋转后都自动适配屏幕大小） -->
+            <!-- 实物展台 / 手机照片 / 实时传屏画面（旋转走 LayoutTransform，实时画面用 GPU Linear 缩放防卡顿） -->
             <Image x:Name="CameraFeedImage"
                    Stretch="Uniform"
                    HorizontalAlignment="Stretch"
                    VerticalAlignment="Stretch"
                    Visibility="Collapsed"
-                   RenderOptions.BitmapScalingMode="HighQuality"
+                   RenderOptions.BitmapScalingMode="Linear"
                    RenderTransformOrigin="0.5,0.5">
                 <Image.LayoutTransform>
                     <RotateTransform x:Name="CameraRotateTransform" Angle="0"/>
