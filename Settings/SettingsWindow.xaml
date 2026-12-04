@@ -892,12 +892,12 @@
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
                                     <DockPanel>
                                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                                            <Button Content="立即关闭" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11.5" Margin="0,0,10,0" Click="BtnClosePincoNow_Click"/>
+                                            <Button Content="立即接管" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11.5" Margin="0,0,10,0" Click="BtnClosePincoNow_Click"/>
                                             <CheckBox x:Name="ChkAutoClosePinco" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
                                         </StackPanel>
                                         <StackPanel>
-                                            <TextBlock Text="每次启动自动关闭希沃品课打开的批注" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="启动软件时自动检测并隐藏/关闭希沃品课自带的批注窗口，避免两套批注层互相遮挡" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                            <TextBlock Text="每次启动将希沃品课批注接管为本工具" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="开启后每次启动自动后台监听：在希沃品课点开批注时，自动隐藏品课自带批注并切换为本工具批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

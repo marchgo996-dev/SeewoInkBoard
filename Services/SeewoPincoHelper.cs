@@ -1,14 +1,16 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Threading;
 
 namespace SeewoInkBoard.Services;
 
 /// <summary>
-/// 希沃品课批注联动助手：
-/// 可选在每次启动 SeewoInkBoard 时自动查找并关闭/隐藏希沃品课自带的桌面批注窗口，避免两套批注层冲突
+/// 希沃品课批注接管服务：
+/// 开启后每次启动自动在后台监听，一旦检测到希沃品课打开了自带批注窗口，
+/// 立即自动隐藏/关闭品课自带批注，并触发事件将本工具切换为屏幕批注模式。
 /// </summary>
-public static class SeewoPincoHelper
+public sealed class SeewoPincoHelper : IDisposable
 {
     private delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
 
@@ -36,13 +38,56 @@ public static class SeewoPincoHelper
     [DllImport("user32.dll")]
     private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
+    private readonly DispatcherTimer _timer;
+    private DateTime _lastTakeoverUtc = DateTime.MinValue;
+    private int _isChecking;
+
+    public bool IsEnabled { get; set; }
+    public event EventHandler<int>? PincoAnnotationIntercepted;
+
+    public SeewoPincoHelper()
+    {
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        _timer.Tick += async (_, _) => await PollOnceAsync();
+    }
+
+    public void Start()
+    {
+        if (!_timer.IsEnabled)
+            _timer.Start();
+        _ = PollOnceAsync();
+    }
+
+    public void Stop() => _timer.Stop();
+
+    private async Task PollOnceAsync()
+    {
+        if (!IsEnabled) return;
+        if (Interlocked.Exchange(ref _isChecking, 1) == 1) return;
+
+        try
+        {
+            int count = await Task.Run(HideOrClosePincoAnnotations);
+            if (count > 0 && (DateTime.UtcNow - _lastTakeoverUtc).TotalMilliseconds > 1200)
+            {
+                _lastTakeoverUtc = DateTime.UtcNow;
+                PincoAnnotationIntercepted?.Invoke(this, count);
+            }
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isChecking, 0);
+        }
+    }
+
     /// <summary>
-    /// 查找并隐藏/关闭希沃品课已打开的批注浮窗，返回处理到的窗口数
+    /// 查找并隐藏/关闭希沃品课已打开的批注浮窗，返回处理到的窗口数（绝不关闭品课主课件窗口）
     /// </summary>
     public static int HideOrClosePincoAnnotations()
     {
         int handled = 0;
         var pincoPids = new HashSet<uint>();
+        uint selfPid = (uint)Environment.ProcessId;
 
         try
         {
@@ -50,6 +95,7 @@ public static class SeewoPincoHelper
             {
                 try
                 {
+                    if ((uint)proc.Id == selfPid) continue;
                     string name = proc.ProcessName;
                     if (name.Contains("Pinco", StringComparison.OrdinalIgnoreCase) ||
                         name.Contains("SeewoPinco", StringComparison.OrdinalIgnoreCase) ||
@@ -64,6 +110,9 @@ public static class SeewoPincoHelper
         }
         catch { }
 
+        if (pincoPids.Count == 0)
+            return 0;
+
         var titleSb = new StringBuilder(256);
         var classSb = new StringBuilder(128);
 
@@ -73,6 +122,9 @@ public static class SeewoPincoHelper
                 return true;
 
             GetWindowThreadProcessId(hWnd, out uint pid);
+            if (pid == selfPid || !pincoPids.Contains(pid))
+                return true;
+
             titleSb.Clear();
             classSb.Clear();
             GetWindowText(hWnd, titleSb, titleSb.Capacity);
@@ -81,23 +133,18 @@ public static class SeewoPincoHelper
             string title = titleSb.ToString();
             string cls = classSb.ToString();
 
-            bool isPincoProc = pincoPids.Contains(pid);
             bool isAnnotationWindow =
                 title.Contains("批注", StringComparison.OrdinalIgnoreCase) ||
                 title.Contains("Annotation", StringComparison.OrdinalIgnoreCase) ||
+                title.Contains("画板", StringComparison.OrdinalIgnoreCase) ||
                 title.Contains("黑板", StringComparison.OrdinalIgnoreCase) ||
                 title.Contains("白板", StringComparison.OrdinalIgnoreCase) ||
                 cls.Contains("Annotation", StringComparison.OrdinalIgnoreCase) ||
-                cls.Contains("InkCanvas", StringComparison.OrdinalIgnoreCase);
+                cls.Contains("InkCanvas", StringComparison.OrdinalIgnoreCase) ||
+                cls.Contains("Board", StringComparison.OrdinalIgnoreCase);
 
-            bool isExplicitPincoTitle =
-                (title.Contains("希沃品课", StringComparison.OrdinalIgnoreCase) ||
-                 title.Contains("Pinco", StringComparison.OrdinalIgnoreCase)) &&
-                isAnnotationWindow;
-
-            if ((isPincoProc && isAnnotationWindow) || isExplicitPincoTitle)
+            if (isAnnotationWindow)
             {
-                // 先发送关闭消息，若窗口阻止关闭则直接隐藏，绝不影响希沃品课主教学窗口
                 PostMessage(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
                 ShowWindow(hWnd, SW_HIDE);
                 handled++;
@@ -108,4 +155,6 @@ public static class SeewoPincoHelper
 
         return handled;
     }
+
+    public void Dispose() => Stop();
 }

@@ -25,6 +25,7 @@ public partial class MainWindow : Window
     private readonly List<WhiteboardPage> _boardPages = new() { new WhiteboardPage() };
     private readonly Dictionary<int, WhiteboardPage> _pptSlidePages = new();
     private readonly PptSyncService _pptSync = new();
+    private readonly SeewoPincoHelper _pincoWatcher = new();
     private readonly CameraService _cameraService = new();
     private readonly PhoneCastServer _phoneCastServer = new();
     private PdfDocumentService? _pdfService;
@@ -133,6 +134,22 @@ public partial class MainWindow : Window
         };
 
         _pptSync.StateChanged += OnPptStateChanged;
+        _pincoWatcher.PincoAnnotationIntercepted += (_, _) =>
+        {
+            // 检测到希沃品课打开了自带批注：自动展开本工具并切换到屏幕批注画笔！
+            if (DockContainer.Visibility != Visibility.Visible)
+            {
+                FloatingBall.Visibility = Visibility.Collapsed;
+                DockContainer.Visibility = Visibility.Visible;
+                PlayDockEntranceAnimation();
+            }
+            if (_isWhiteboardMode)
+                SetWhiteboardMode(false);
+            ApplyToolMode(ToolMode.Pen);
+            Topmost = false;
+            Topmost = true;
+            ShowToast("已接管希沃品课批注，可直接书写");
+        };
         _cameraService.FrameArrived += (_, frame) =>
         {
             _lastRawLiveFrame = frame;
@@ -311,15 +328,9 @@ public partial class MainWindow : Window
         PlayDockEntranceAnimation();
         _pptSync.Start();
 
-        if (_settings.AutoCloseSeewoPincoAnnotation)
-        {
-            _ = Task.Run(async () =>
-            {
-                SeewoPincoHelper.HideOrClosePincoAnnotations();
-                await Task.Delay(1800);
-                SeewoPincoHelper.HideOrClosePincoAnnotations();
-            });
-        }
+        _pincoWatcher.IsEnabled = _settings.AutoCloseSeewoPincoAnnotation;
+        if (_pincoWatcher.IsEnabled)
+            _pincoWatcher.Start();
     }
 
     private void PlayDockEntranceAnimation()
@@ -421,6 +432,7 @@ public partial class MainWindow : Window
         _countdownWindow?.Close();
         _randomPickerWindow?.Close();
         _pptSync.Dispose();
+        _pincoWatcher.Dispose();
         base.OnClosed(e);
     }
 
@@ -575,6 +587,9 @@ public partial class MainWindow : Window
         _settingsWindow.SettingsUpdated += (_, _) =>
         {
             _pptSync.IsEnabled = _settings.EnablePptSync;
+            _pincoWatcher.IsEnabled = _settings.AutoCloseSeewoPincoAnnotation;
+            if (_pincoWatcher.IsEnabled) _pincoWatcher.Start();
+            else _pincoWatcher.Stop();
             if (InkCanvas.PenStyle == PenStyle.Laser)
             {
                 InkCanvas.PenColor = _settings.Laser.Color;
