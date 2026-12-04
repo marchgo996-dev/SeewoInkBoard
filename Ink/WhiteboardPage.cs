@@ -1,14 +1,17 @@
 using System.Windows;
+using System.Windows.Media.Imaging;
 
 namespace SeewoInkBoard.Ink;
 
 /// <summary>
-/// 单个白板页（或屏幕批注层）的数据、漫游偏移与撤销/重做历史
+/// 单个白板页（或屏幕批注层）的数据、模板背景、漫游偏移与撤销/重做历史
 /// </summary>
 public sealed class WhiteboardPage
 {
     public List<InkStrokeData> Strokes { get; private set; } = new();
     public Vector PanOffset { get; set; } = new(0, 0);
+    public PaperTemplate Template { get; set; } = PaperTemplate.FreeCanvas;
+    public BitmapSource? BackgroundPageImage { get; set; }
     private readonly Stack<List<InkStrokeData>> _undoStack = new();
     private readonly Stack<List<InkStrokeData>> _redoStack = new();
 

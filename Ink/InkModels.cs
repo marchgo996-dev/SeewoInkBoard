@@ -97,6 +97,17 @@ public enum MediaFitMode
     UniformToFill
 }
 
+public enum PaperTemplate
+{
+    FreeCanvas,
+    A4Portrait,
+    A4Landscape,
+    A4RuledPortrait,
+    A4GridPortrait,
+    A4RuledLandscape,
+    A4GridLandscape
+}
+
 /// <summary>
 /// 参考 seewo-ink-test.html 扩展的笔迹与去抖参数配置
 /// </summary>

@@ -1312,24 +1312,70 @@ function toggleQuality() {
 }
 
 function sendHighResStillBeforeFreeze(doneCb) {
-  if (!streaming || video.readyState < 2 || video.videoWidth <= 0) { doneCb(); return; }
+  if (!streaming) { doneCb(); return; }
+
+  // 优先调用 W3C ImageCapture.takePhoto() 抓取摄像头硬件最高像素原生静态照片（如 12MP/4K）
+  var track = (activeStream && activeStream.getVideoTracks && activeStream.getVideoTracks().length > 0)
+    ? activeStream.getVideoTracks()[0] : null;
+  var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
+
+  if (currentMode === 'camera' && track && typeof window.ImageCapture === 'function') {
+    try {
+      var ic = new ImageCapture(track);
+      ic.takePhoto().then(function(photoBlob) {
+        if (!photoBlob) { captureVideoMaxFrame(doneCb); return; }
+        // 若未数码放大且文件 <= 10MB，直接发硬件最高像素原图；若放大过则按放大区域高清裁剪
+        if (digitalZoom <= 1.02 && photoBlob.size <= 10 * 1024 * 1024) {
+          postJpegBlob('/frame?mode=' + currentMode, photoBlob, doneCb, function() { captureVideoMaxFrame(doneCb); });
+          return;
+        }
+        var u = URL.createObjectURL(photoBlob);
+        var im = new Image();
+        im.onload = function() {
+          var iw = im.width, ih = im.height;
+          var sw = digitalZoom > 1.02 ? (iw / digitalZoom) : iw;
+          var sh = digitalZoom > 1.02 ? (ih / digitalZoom) : ih;
+          var sx = Math.max(0, Math.min(iw - sw, (iw - sw) * 0.5 + panX * iw));
+          var sy = Math.max(0, Math.min(ih - sh, (ih - sh) * 0.5 + panY * ih));
+          var maxOut = 3200;
+          var sc = Math.max(sw, sh) > maxOut ? (maxOut / Math.max(sw, sh)) : 1;
+          canvas.width = Math.round(sw * sc);
+          canvas.height = Math.round(sh * sc);
+          ctx.drawImage(im, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+          URL.revokeObjectURL(u);
+          canvasToJpegBlob(0.92, function(blob) {
+            if (!blob) { doneCb(); return; }
+            postJpegBlob('/frame?mode=' + currentMode, blob, doneCb, doneCb);
+          });
+        };
+        im.onerror = function() { URL.revokeObjectURL(u); captureVideoMaxFrame(doneCb); };
+        im.src = u;
+      }).catch(function() {
+        captureVideoMaxFrame(doneCb);
+      });
+      return;
+    } catch (e) {}
+  }
+
+  captureVideoMaxFrame(doneCb);
+}
+
+function captureVideoMaxFrame(doneCb) {
+  if (video.readyState < 2 || video.videoWidth <= 0) { doneCb(); return; }
   var vw = video.videoWidth;
   var vh = video.videoHeight;
-  var maxW = 1600;
-  var scale = vw > maxW ? (maxW / vw) : 1;
-  canvas.width = Math.round(vw * scale);
-  canvas.height = Math.round(vh * scale);
   var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
-  if (digitalZoom > 1.02) {
-    var sw = vw / digitalZoom;
-    var sh = vh / digitalZoom;
-    var sx = Math.max(0, Math.min(vw - sw, (vw - sw) * 0.5 + panX * vw));
-    var sy = Math.max(0, Math.min(vh - sh, (vh - sh) * 0.5 + panY * vh));
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-  } else {
-    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-  }
-  canvasToJpegBlob(0.88, function(blob) {
+  var sw = digitalZoom > 1.02 ? (vw / digitalZoom) : vw;
+  var sh = digitalZoom > 1.02 ? (vh / digitalZoom) : vh;
+  var sx = Math.max(0, Math.min(vw - sw, (vw - sw) * 0.5 + panX * vw));
+  var sy = Math.max(0, Math.min(vh - sh, (vh - sh) * 0.5 + panY * vh));
+  // 按原始最高像素不降采样输出（上限 3840px）
+  var maxOut = 3840;
+  var sc = Math.max(sw, sh) > maxOut ? (maxOut / Math.max(sw, sh)) : 1;
+  canvas.width = Math.round(sw * sc);
+  canvas.height = Math.round(sh * sc);
+  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  canvasToJpegBlob(0.94, function(blob) {
     if (!blob) { doneCb(); return; }
     postJpegBlob('/frame?mode=' + currentMode, blob, doneCb, doneCb);
   });

@@ -703,9 +703,14 @@ public partial class MainWindow : Window
         if (enabled)
         {
             if (_hasPdfLoaded)
+            {
                 InkCanvas.SetPage(_isPdfScrollMode ? _pdfScrollInkPage : GetOrCreatePdfSinglePage(_pdfCurrentPageIndex));
+            }
             else
+            {
                 InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+                RefreshCurrentBoardPageVisual();
+            }
             ApplyToolMode(InkCanvas.ToolMode == ToolMode.Cursor ? ToolMode.Pen : InkCanvas.ToolMode);
         }
         else
@@ -787,6 +792,7 @@ public partial class MainWindow : Window
         HidePopoverAnimated(ShapePopover);
         HidePopoverAnimated(BgPopover);
         HidePopoverAnimated(ToolsPopover);
+        HidePopoverAnimated(AddPageTemplatePopover);
         BtnBackgroundPanel.IsChecked = false;
         BtnTools.IsChecked = false;
     }
@@ -2061,6 +2067,14 @@ public partial class MainWindow : Window
         ApplyPdfViewMode();
     }
 
+    private void BtnPdfAddPage_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = AddPageTemplatePopover.Visibility != Visibility.Visible;
+        CloseAllPopovers();
+        if (show)
+            ShowPopoverAnimated(AddPageTemplatePopover);
+    }
+
     private void BtnClosePdf_Click(object sender, RoutedEventArgs e)
     {
         ClosePdfDocument();
@@ -2216,7 +2230,61 @@ public partial class MainWindow : Window
 
     #endregion
 
-    #region Multi-Page Whiteboard
+    #region Multi-Page Whiteboard, A4 Paper Split & Export PDF
+
+    private void RefreshCurrentBoardPageVisual()
+    {
+        if (_hasPdfLoaded || _hasCameraActive || _hasPhoneCastActive || _hasVideoBackground)
+            return;
+
+        var page = _boardPages[_currentBoardPageIndex];
+        bool isA4 = page.Template != PaperTemplate.FreeCanvas;
+        BtnA4SplitMode.IsChecked = isA4;
+
+        if (isA4)
+        {
+            Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
+            page.BackgroundPageImage ??= PdfExportService.RenderTemplatePaperBitmap(page.Template, bg);
+            PdfSinglePageImage.Source = page.BackgroundPageImage;
+            PdfSingleScaleTransform.ScaleX = 1.0;
+            PdfSingleScaleTransform.ScaleY = 1.0;
+            PdfSinglePageImage.Visibility = Visibility.Visible;
+            MediaBackdropBorder.Visibility = Visibility.Visible;
+            // 在白色 A4 纸上自动确保画笔不是白色
+            if (InkCanvas.PenColor == Colors.White)
+            {
+                InkCanvas.PenColor = Color.FromRgb(17, 24, 39);
+                PenColorDot.Fill = new SolidColorBrush(InkCanvas.PenColor);
+            }
+        }
+        else
+        {
+            PdfSinglePageImage.Source = null;
+            PdfSinglePageImage.Visibility = Visibility.Collapsed;
+            MediaBackdropBorder.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BtnA4SplitMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (_hasPdfLoaded) return;
+        var page = _boardPages[_currentBoardPageIndex];
+        bool enableA4 = BtnA4SplitMode.IsChecked == true;
+        if (enableA4)
+        {
+            page.Template = PaperTemplate.A4Portrait;
+            Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
+            page.BackgroundPageImage = PdfExportService.RenderTemplatePaperBitmap(PaperTemplate.A4Portrait, bg);
+            ShowToast("已将当前白板切换为 A4 纸张（点击「＋页」可选横竖/横线/方格模板）");
+        }
+        else
+        {
+            page.Template = PaperTemplate.FreeCanvas;
+            page.BackgroundPageImage = null;
+            ShowToast("已恢复自由白板");
+        }
+        RefreshCurrentBoardPageVisual();
+    }
 
     private void BtnPrevPage_Click(object sender, RoutedEventArgs e)
     {
@@ -2224,6 +2292,7 @@ public partial class MainWindow : Window
         {
             _currentBoardPageIndex--;
             InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+            RefreshCurrentBoardPageVisual();
             UpdateToolbarState();
         }
     }
@@ -2234,16 +2303,166 @@ public partial class MainWindow : Window
         {
             _currentBoardPageIndex++;
             InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+            RefreshCurrentBoardPageVisual();
             UpdateToolbarState();
         }
     }
 
     private void BtnAddPage_Click(object sender, RoutedEventArgs e)
     {
-        _boardPages.Add(new WhiteboardPage());
-        _currentBoardPageIndex = _boardPages.Count - 1;
-        InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+        bool show = AddPageTemplatePopover.Visibility != Visibility.Visible;
+        CloseAllPopovers();
+        if (show)
+            ShowPopoverAnimated(AddPageTemplatePopover);
+    }
+
+    private void AddPageTemplate_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (sender is not Button btn || btn.Tag is not string tag || !Enum.TryParse<PaperTemplate>(tag, out var template))
+            return;
+
+        Color boardBg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
+
+        if (_hasPdfLoaded)
+        {
+            var newBmp = PdfExportService.RenderTemplatePaperBitmap(template, boardBg);
+            int insertIdx = Math.Clamp(_pdfCurrentPageIndex + 1, 0, _pdfPageBitmaps.Count);
+            _pdfPageBitmaps.Insert(insertIdx, newBmp);
+
+            // 同步后移单页模式下后续页的独立笔迹字典索引
+            var shifted = new Dictionary<int, WhiteboardPage>();
+            foreach (var kv in _pdfSingleInkPages)
+                shifted[kv.Key >= insertIdx ? kv.Key + 1 : kv.Key] = kv.Value;
+            _pdfSingleInkPages.Clear();
+            foreach (var kv in shifted)
+                _pdfSingleInkPages[kv.Key] = kv.Value;
+
+            _pdfCurrentPageIndex = insertIdx;
+            ApplyPdfViewMode();
+            if (_isPdfScrollMode)
+                JumpPdfScrollToPage(insertIdx);
+            ShowToast($"已在 PDF 第 {insertIdx + 1} 页插入新模板页");
+            return;
+        }
+
+        var page = new WhiteboardPage
+        {
+            Template = template,
+            BackgroundPageImage = template != PaperTemplate.FreeCanvas
+                ? PdfExportService.RenderTemplatePaperBitmap(template, boardBg)
+                : null
+        };
+        _boardPages.Insert(_currentBoardPageIndex + 1, page);
+        _currentBoardPageIndex++;
+        InkCanvas.SetPage(page);
+        RefreshCurrentBoardPageVisual();
         UpdateToolbarState();
+        ShowToast($"已新建第 {_currentBoardPageIndex + 1} 页");
+    }
+
+    private void BtnExportPdf_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new SaveFileDialog
+        {
+            Title = "导出为 PDF 文档",
+            Filter = "PDF 文档 (*.pdf)|*.pdf",
+            FileName = _hasPdfLoaded && _pdfService != null && !string.IsNullOrEmpty(_pdfService.FileName)
+                ? $"{System.IO.Path.GetFileNameWithoutExtension(_pdfService.FileName)}_批注.pdf"
+                : $"SeewoInkBoard_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
+        };
+
+        if (dlg.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            double cw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double ch = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            Color boardBg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
+            var specs = new List<PdfExportService.ExportPageSpec>();
+
+            if (_hasPdfLoaded && _pdfPageBitmaps.Count > 0)
+            {
+                double accumY = 20.0;
+                for (int i = 0; i < _pdfPageBitmaps.Count; i++)
+                {
+                    var bmp = _pdfPageBitmaps[i];
+                    bool landscape = bmp.PixelWidth > bmp.PixelHeight;
+                    double ptW = landscape ? 841.89 : 595.28;
+                    double ptH = landscape ? 595.28 : 841.89;
+
+                    IReadOnlyList<InkStrokeData> strokes;
+                    Rect mapRect;
+
+                    if (_isPdfScrollMode)
+                    {
+                        double cardW = Math.Clamp(cw * 0.78, 560, 1280) * _pdfZoom;
+                        double cardH = cardW * (bmp.PixelHeight / (double)Math.Max(1, bmp.PixelWidth));
+                        double cardX = (cw - cardW) * 0.5;
+                        mapRect = new Rect(cardX, accumY, cardW, cardH);
+                        accumY += cardH + 18.0;
+                        strokes = _pdfScrollInkPage.Strokes;
+                    }
+                    else
+                    {
+                        // 单页模式：PdfSinglePageImage 居中 Uniform 显示在 Margin(0,12,0,92) 区域内
+                        double availW = cw;
+                        double availH = Math.Max(100, ch - 104);
+                        double fitScale = Math.Min(availW / bmp.PixelWidth, availH / bmp.PixelHeight) * _pdfZoom;
+                        double dispW = bmp.PixelWidth * fitScale;
+                        double dispH = bmp.PixelHeight * fitScale;
+                        mapRect = new Rect((availW - dispW) * 0.5, 12 + (availH - dispH) * 0.5, dispW, dispH);
+                        strokes = _pdfSingleInkPages.TryGetValue(i, out var sp) ? sp.Strokes : Array.Empty<InkStrokeData>();
+                    }
+
+                    var composited = PdfExportService.CompositePageWithInk(bmp, boardBg, strokes, cw, ch, mapRect);
+                    specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
+                }
+            }
+            else
+            {
+                foreach (var page in _boardPages)
+                {
+                    bool isA4 = page.Template != PaperTemplate.FreeCanvas;
+                    BitmapSource? bgBmp = isA4
+                        ? (page.BackgroundPageImage ?? PdfExportService.RenderTemplatePaperBitmap(page.Template, boardBg))
+                        : null;
+
+                    Rect mapRect;
+                    double ptW, ptH;
+                    if (bgBmp != null)
+                    {
+                        bool landscape = bgBmp.PixelWidth > bgBmp.PixelHeight;
+                        ptW = landscape ? 841.89 : 595.28;
+                        ptH = landscape ? 595.28 : 841.89;
+                        double availW = cw;
+                        double availH = Math.Max(100, ch - 104);
+                        double fitScale = Math.Min(availW / bgBmp.PixelWidth, availH / bgBmp.PixelHeight);
+                        double dispW = bgBmp.PixelWidth * fitScale;
+                        double dispH = bgBmp.PixelHeight * fitScale;
+                        mapRect = new Rect((availW - dispW) * 0.5, 12 + (availH - dispH) * 0.5, dispW, dispH);
+                    }
+                    else
+                    {
+                        ptW = 841.89;
+                        ptH = 841.89 * (ch / Math.Max(1.0, cw));
+                        mapRect = new Rect(0, 0, cw, ch);
+                    }
+
+                    var composited = PdfExportService.CompositePageWithInk(bgBmp, boardBg, page.Strokes, cw, ch, mapRect);
+                    specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
+                }
+            }
+
+            PdfExportService.ExportToPdfFile(dlg.FileName, specs);
+            ShowToast($"已导出 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, $"导出 PDF 失败：{ex.Message}", "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     #endregion
@@ -2423,7 +2642,8 @@ public partial class MainWindow : Window
             else if (PenPopover.Visibility == Visibility.Visible ||
                 ShapePopover.Visibility == Visibility.Visible ||
                 BgPopover.Visibility == Visibility.Visible ||
-                ToolsPopover.Visibility == Visibility.Visible)
+                ToolsPopover.Visibility == Visibility.Visible ||
+                AddPageTemplatePopover.Visibility == Visibility.Visible)
             {
                 CloseAllPopovers();
             }
