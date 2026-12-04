@@ -1518,6 +1518,111 @@ public static class SeewoStrokeAlgorithm
     /// <summary>
     /// 平移单条笔迹或图形（供套索拖动使用）
     /// </summary>
+    /// <summary>
+    /// 检测手绘笔迹是否为「涂抹清除（Scribble to Erase）」手势：
+    /// 至少 3 次大幅往返折返（>=110°）且局部路径密度足够高，并命中的已有笔迹列表
+    /// </summary>
+    public static List<InkStrokeData> DetectScribbleEraseTargets(
+        InkStrokeData scribble,
+        IReadOnlyList<InkStrokeData> existingStrokes)
+    {
+        var hits = new List<InkStrokeData>();
+        if (scribble.IsShape || scribble.PenStyle == PenStyle.Laser || existingStrokes.Count == 0)
+            return hits;
+
+        var raw = scribble.RawPoints;
+        if (raw.Count < 10)
+            return hits;
+
+        // 1. 按 10px 步长抽稀轨迹并计算总路程与往返折返次数
+        var simplified = new List<Point> { raw[0].Position };
+        double totalLen = 0;
+        for (int i = 1; i < raw.Count; i++)
+        {
+            double d = Distance(simplified[^1], raw[i].Position);
+            if (d >= 10.0)
+            {
+                totalLen += d;
+                simplified.Add(raw[i].Position);
+            }
+        }
+        if (simplified.Count < 5 || totalLen < 120.0)
+            return hits;
+
+        Rect bounds = new Rect(simplified[0], simplified[0]);
+        for (int i = 1; i < simplified.Count; i++)
+            bounds.Union(simplified[i]);
+
+        double maxDim = Math.Max(bounds.Width, bounds.Height);
+        if (maxDim < 22.0)
+            return hits;
+
+        // 密集往返涂抹特征：总路程 / 包围盒最大边 >= 2.6
+        if (totalLen / maxDim < 2.6)
+            return hits;
+
+        int reversals = 0;
+        Vector prevDir = new(0, 0);
+        for (int i = 1; i < simplified.Count; i++)
+        {
+            Vector seg = simplified[i] - simplified[i - 1];
+            if (seg.Length < 10.0) continue;
+            seg.Normalize();
+            if (prevDir.Length > 0.5)
+            {
+                double dot = prevDir.X * seg.X + prevDir.Y * seg.Y;
+                if (dot < -0.35) // 折返角度 > ~110°
+                {
+                    reversals++;
+                    prevDir = seg;
+                }
+                else if (dot > 0.65)
+                {
+                    prevDir = seg;
+                }
+            }
+            else
+            {
+                prevDir = seg;
+            }
+        }
+
+        if (reversals < 3)
+            return hits;
+
+        // 2. 检查涂抹区域是否与已有笔迹实际相交
+        Rect hitBounds = bounds;
+        hitBounds.Inflate(10, 10);
+        foreach (var target in existingStrokes)
+        {
+            if (target.Bounds.IsEmpty || !target.Bounds.IntersectsWith(hitBounds))
+                continue;
+
+            bool overlapped = false;
+            var pts = target.SmoothedPoints.Count > 0 ? target.SmoothedPoints : target.RawPoints;
+            if (pts.Count > 0)
+            {
+                for (int i = 0; i < pts.Count; i++)
+                {
+                    if (hitBounds.Contains(pts[i].Position))
+                    {
+                        overlapped = true;
+                        break;
+                    }
+                }
+            }
+            else
+            {
+                overlapped = true;
+            }
+
+            if (overlapped)
+                hits.Add(target);
+        }
+
+        return hits;
+    }
+
     public static void TranslateStroke(InkStrokeData stroke, Vector delta)
     {
         if (Math.Abs(delta.X) < 1e-6 && Math.Abs(delta.Y) < 1e-6)

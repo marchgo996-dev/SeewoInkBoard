@@ -39,6 +39,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private Point _lastTwoFingerMid;
 
     public bool IsWhiteboardMode { get; set; }
+    public bool IsScrollDocumentActive { get; set; }
     public event EventHandler<Vector>? PanOffsetChanged;
 
     private sealed class LaserTrail
@@ -457,11 +458,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (!IsWhiteboardMode || Settings.WhiteboardPanMode == WhiteboardPanMode.Disabled)
+        if (!IsWhiteboardMode)
+            return;
+        if (!IsScrollDocumentActive && Settings.WhiteboardPanMode == WhiteboardPanMode.Disabled)
             return;
 
         double step = e.Delta * Math.Clamp(Settings.WhiteboardScrollStep, 0.25, 1.60);
-        Vector delta = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan
+        Vector delta = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan && !IsScrollDocumentActive
             ? new Vector(step, 0)
             : new Vector(0, step);
 
@@ -471,7 +474,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void ApplyPanDelta(Vector delta)
     {
-        if (Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly)
+        if (IsScrollDocumentActive || Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly)
         {
             double newY = Math.Min(0, CurrentPage.PanOffset.Y + delta.Y);
             CurrentPage.PanOffset = new Vector(0, newY);
@@ -959,6 +962,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         SeewoStrokeAlgorithm.FinalizeStroke(finished);
+
+        // 涂抹清除（Scribble to Erase）：在已有笔迹上来回涂抹自动擦除
+        if (Settings.EnableScribbleErase &&
+            !finished.IsShape &&
+            finished.PenStyle != PenStyle.Laser &&
+            CurrentPage.Strokes.Count > 0)
+        {
+            var targets = SeewoStrokeAlgorithm.DetectScribbleEraseTargets(finished, CurrentPage.Strokes);
+            if (targets.Count > 0)
+            {
+                CurrentPage.SaveUndoSnapshot();
+                foreach (var t in targets)
+                    CurrentPage.Strokes.Remove(t);
+                RenderCommittedLayer();
+                StateChanged?.Invoke(this, EventArgs.Empty);
+                StatusToastRequested?.Invoke(this, $"已涂抹清除 {targets.Count} 条笔迹");
+                return;
+            }
+        }
 
         if (finished.PenStyle == PenStyle.Laser)
         {

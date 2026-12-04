@@ -70,13 +70,18 @@
                 </Image.RenderTransform>
             </Image>
 
-            <Grid x:Name="PdfScrollContainer" Visibility="Collapsed" ClipToBounds="True" IsHitTestVisible="False">
-                <StackPanel x:Name="PdfScrollPagesPanel" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,140">
+            <!-- 使用 Canvas 作为宿主以提供无限垂直测量高度，彻底修复多页 PDF / 连续 A4 纸只能显示第一页一部分的裁切 Bug -->
+            <Canvas x:Name="PdfScrollContainer" Visibility="Collapsed" ClipToBounds="True" IsHitTestVisible="False">
+                <StackPanel x:Name="PdfScrollPagesPanel"
+                            Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Canvas}}"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Top"
+                            Margin="0,20,0,140">
                     <StackPanel.RenderTransform>
                         <TranslateTransform x:Name="PdfScrollTransform" X="0" Y="0"/>
                     </StackPanel.RenderTransform>
                 </StackPanel>
-            </Grid>
+            </Canvas>
 
             <MediaElement x:Name="BgVideo"
                           LoadedBehavior="Manual"
@@ -190,7 +195,7 @@
                     </TransformGroup>
                 </StackPanel.RenderTransform>
 
-                <!-- 弹出面板 1：画笔快捷面板 -->
+                <!-- 弹出面板 1：画笔快捷面板（实时曲线预览 + 笔型方块 + 笔尖/压力灵敏度/稳定性三滑块 + 规则形状/涂抹清除） -->
                 <Border x:Name="PenPopover"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
@@ -198,27 +203,75 @@
                         Background="{DynamicResource PanelBgBrush}"
                         BorderBrush="{DynamicResource DockBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="18"
-                        Padding="16,14"
+                        CornerRadius="20"
+                        Padding="18,15"
                         RenderTransformOrigin="0.5,1">
                     <Border.RenderTransform>
                         <TranslateTransform Y="0"/>
                     </Border.RenderTransform>
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="26" ShadowDepth="6" Opacity="0.52"/>
+                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="6" Opacity="0.48"/>
                     </Border.Effect>
-                    <StackPanel Width="360">
-                        <!-- 笔型选择 -->
+                    <StackPanel Width="356">
+                        <!-- 顶部当前笔型标题 + 实时笔迹曲线预览 -->
+                        <TextBlock x:Name="PenPopoverTitleText" Text="钢笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" Margin="2,0,0,6"/>
+                        <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Height="74" Margin="0,0,0,12" ClipToBounds="True">
+                            <Canvas Width="320" Height="72" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Path x:Name="PenPopoverPreviewPath" Fill="{DynamicResource TextPrimaryBrush}"/>
+                            </Canvas>
+                        </Border>
+
+                        <!-- 4 种笔型方块卡片（带图标） -->
                         <UniformGrid Columns="4" Margin="0,0,0,12">
-                            <ToggleButton x:Name="BtnStyleCalligraphy" Content="希沃笔锋" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoCalligraphy"/>
-                            <ToggleButton x:Name="BtnStyleBallpoint" Content="圆珠笔" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Ballpoint"/>
-                            <ToggleButton x:Name="BtnStyleHighlighter" Content="荧光笔" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Highlighter"/>
-                            <ToggleButton x:Name="BtnStyleLaser" Content="激光笔" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Laser"/>
+                            <ToggleButton x:Name="BtnStyleCalligraphy" IsChecked="True" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoCalligraphy">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="钢笔" FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="BtnStyleBallpoint" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Ballpoint">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Pen" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="圆珠笔" FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="BtnStyleHighlighter" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Highlighter">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Highlight" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="荧光笔" FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="BtnStyleLaser" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Laser">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Target" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="激光笔" FontSize="11.5" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </ToggleButton>
                         </UniformGrid>
 
-                        <!-- 快捷色盘（长按任意色块可自定义颜色） -->
-                        <TextBlock Text="颜色（短按选用 · 长按自定义）" Foreground="{DynamicResource TextMutedBrush}" FontSize="10" Margin="4,0,0,4"/>
-                        <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,12">
+                        <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
+
+                        <!-- 3 项核心滑块：笔尖 / 压力灵敏度 / 画笔稳定性 -->
+                        <DockPanel Margin="2,0,2,2">
+                            <TextBlock Text="笔尖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                            <TextBlock x:Name="PopTipValueText" Text="86%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                        </DockPanel>
+                        <Slider x:Name="PopTipSlider" Minimum="0" Maximum="0.97" Value="0.86" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
+
+                        <DockPanel Margin="2,0,2,2">
+                            <TextBlock Text="压力灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                            <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                        </DockPanel>
+                        <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
+
+                        <DockPanel Margin="2,0,2,2">
+                            <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                            <TextBlock x:Name="PopStabilityValueText" Text="33%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                        </DockPanel>
+                        <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="6" IsSnapToTickEnabled="True" TickFrequency="1" Value="2" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
+
+                        <!-- 快捷色盘（短按选用 / 长按自定义） -->
+                        <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,8">
                             <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
                             <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFEF4444" Tag="#FFEF4444" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
                             <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFF97316" Tag="#FFF97316" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
@@ -233,9 +286,9 @@
                             </Button>
                         </WrapPanel>
 
-                        <!-- 粗细：三档圆点 + 精细滑块 -->
+                        <!-- 粗细：三档圆点 + 滑块 -->
                         <DockPanel Margin="2,0,2,10">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,10,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
                                 <ToggleButton x:Name="GnThickThin" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="3.5" ToolTip="细 (3.5px)">
                                     <Ellipse Width="6" Height="6" Fill="{DynamicResource TextPrimaryBrush}"/>
                                 </ToggleButton>
@@ -246,15 +299,28 @@
                                     <Ellipse Width="14" Height="14" Fill="{DynamicResource TextPrimaryBrush}"/>
                                 </ToggleButton>
                             </StackPanel>
-                            <TextBlock x:Name="ThicknessValueText" Text="6.5px" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" VerticalAlignment="Center" DockPanel.Dock="Right" Width="40" TextAlignment="Right"/>
+                            <TextBlock x:Name="ThicknessValueText" Text="6.5px" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" VerticalAlignment="Center" DockPanel.Dock="Right" Width="38" TextAlignment="Right"/>
                             <Slider x:Name="ThicknessSlider" Minimum="2" Maximum="26" Value="6.5" ValueChanged="ThicknessSlider_ValueChanged"/>
                         </DockPanel>
 
-                        <Button Content="打开详细笔锋曲线、去抖与图形识别设置 →"
-                                Style="{StaticResource PillButtonStyle}"
-                                Background="#263B82F6"
-                                Foreground="#FF93C5FD"
-                                Click="BtnOpenSettings_Click"/>
+                        <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
+
+                        <!-- 设置区：长按绘制规则形状 + 涂抹清除 + 更多笔设置 -->
+                        <TextBlock Text="设置" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="2,0,0,8"/>
+                        <DockPanel Margin="2,0,2,10">
+                            <CheckBox x:Name="PopChkHoldShape" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
+                            <TextBlock Text="长按绘制规则形状" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DockPanel Margin="2,0,2,10">
+                            <CheckBox x:Name="PopChkScribbleErase" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
+                            <TextBlock Text="涂抹清除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Button Style="{StaticResource PillButtonStyle}" HorizontalContentAlignment="Stretch" Padding="8,7" Click="BtnOpenSettings_Click">
+                            <DockPanel>
+                                <ic:SymbolIcon Symbol="ChevronRight" FontSize="14" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                <TextBlock Text="更多笔手势与曲线设置" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 
@@ -671,33 +737,70 @@
                                 </StackPanel>
                             </ToggleButton>
 
-                            <!-- 多页白板翻页控制 -->
+                            <!-- 多页白板翻页控制（全部统一正方形图标按钮） -->
                             <StackPanel x:Name="PageControlsPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center">
                                 <Rectangle Width="1" Height="26" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0"/>
-                                <Button MinWidth="30" Style="{StaticResource IcaDockButtonStyle}" Click="BtnPrevPage_Click" ToolTip="上一页">
-                                    <ic:SymbolIcon Symbol="ChevronLeft" FontSize="16"/>
+                                <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPrevPage_Click" ToolTip="上一页">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="ChevronLeft" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="上页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
                                 </Button>
-                                <TextBlock x:Name="PageIndicatorText" Text="1 / 1" Foreground="{DynamicResource IcaTextBrush}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" Margin="3,0"/>
-                                <Button MinWidth="30" Style="{StaticResource IcaDockButtonStyle}" Click="BtnNextPage_Click" ToolTip="下一页">
-                                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="16"/>
+                                <TextBlock x:Name="PageIndicatorText" Text="1 / 1" Foreground="{DynamicResource IcaTextBrush}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" Margin="4,0"/>
+                                <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnNextPage_Click" ToolTip="下一页">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="ChevronRight" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="下页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
                                 </Button>
-                                <Button Content="＋页" Style="{StaticResource IcaDockButtonStyle}" Click="BtnAddPage_Click" ToolTip="选择模板新建白板页（A4竖版/横版/横线/方格/自由）"/>
-                                <ToggleButton x:Name="BtnA4SplitMode" Content="A4纸" Style="{StaticResource IcaDockToggleStyle}" Click="BtnA4SplitMode_Click" ToolTip="将当前白板分割为 A4 纸张模式"/>
-                                <Button Content="导出PDF" Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="将全部白板页导出为 PDF"/>
-                                <Button x:Name="BtnResetPan" Content="回顶" Visibility="Collapsed" Style="{StaticResource IcaDockButtonStyle}" Click="BtnResetPan_Click" ToolTip="回到画布原点"/>
+                                <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnAddPage_Click" ToolTip="选择模板新建白板页">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="DocumentAdd" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                                <ToggleButton x:Name="BtnA4SplitMode" Style="{StaticResource IcaDockToggleStyle}" Click="BtnA4SplitMode_Click" ToolTip="GoodNotes 风格连续 A4 纸分页">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="DocumentMultiple" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="A4分页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="将白板页导出为 PDF">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="BtnResetPan" Visibility="Collapsed" Style="{StaticResource IcaDockButtonStyle}" Click="BtnResetPan_Click" ToolTip="回到画布顶部">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="ArrowUp" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="回顶" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
 
                             <!-- PPT 放映联动指示与控制 -->
                             <StackPanel x:Name="PptControlsPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center">
                                 <Rectangle Width="1" Height="26" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0"/>
-                                <Button MinWidth="30" Style="{StaticResource IcaDockButtonStyle}" Click="BtnPptPrev_Click" ToolTip="PPT 上一页">
-                                    <ic:SymbolIcon Symbol="ChevronLeft" FontSize="16"/>
+                                <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPptPrev_Click" ToolTip="PPT 上一页">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="ChevronLeft" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="上页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
                                 </Button>
                                 <TextBlock x:Name="PptPageIndicatorText" Text="PPT 1/1" Foreground="{DynamicResource IcaAccentBrush}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="3,0"/>
-                                <Button MinWidth="30" Style="{StaticResource IcaDockButtonStyle}" Click="BtnPptNext_Click" ToolTip="PPT 下一页">
-                                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="16"/>
+                                <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPptNext_Click" ToolTip="PPT 下一页">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="ChevronRight" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="下页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
                                 </Button>
-                                <Button Content="结束" Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnPptExit_Click" ToolTip="退出 PPT 放映"/>
+                                <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnPptExit_Click" ToolTip="退出 PPT 放映">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="DismissCircle" FontSize="18" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="结束" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
                             </StackPanel>
 
                             <Rectangle Width="1" Height="26" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0"/>

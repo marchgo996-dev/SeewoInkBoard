@@ -301,14 +301,14 @@
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
 
-        <!-- Floating Dock Button & Toggle Styles -->
+        <!-- Floating Dock Button & Toggle Styles (Uniform Square Tiles) -->
         <Style x:Key="IcaDockButtonStyle" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource IcaTextBrush}"/>
-            <Setter Property="MinWidth" Value="44"/>
+            <Setter Property="Width" Value="48"/>
             <Setter Property="Height" Value="48"/>
-            <Setter Property="Padding" Value="7,4"/>
-            <Setter Property="Margin" Value="1.5,0"/>
+            <Setter Property="Padding" Value="2"/>
+            <Setter Property="Margin" Value="2,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="Template">
@@ -336,10 +336,10 @@
         <Style x:Key="IcaDockToggleStyle" TargetType="ToggleButton">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource IcaTextBrush}"/>
-            <Setter Property="MinWidth" Value="44"/>
+            <Setter Property="Width" Value="48"/>
             <Setter Property="Height" Value="48"/>
-            <Setter Property="Padding" Value="7,4"/>
-            <Setter Property="Margin" Value="1.5,0"/>
+            <Setter Property="Padding" Value="2"/>
+            <Setter Property="Margin" Value="2,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="Template">

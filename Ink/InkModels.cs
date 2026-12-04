@@ -271,6 +271,7 @@ public sealed class AppSettings
     public double EraserRadius { get; set; } = 22.0;
     /// <summary>启用笔迹柔和光晕（默认关闭，仅激光笔保留光晕）</summary>
     public bool EnableInkGlow { get; set; } = false;
+    public bool EnableScribbleErase { get; set; } = true;
     public bool EnablePalmEraser { get; set; } = true;
     public double PalmThresholdPx { get; set; } = 40.0;
     public bool EnablePptSync { get; set; } = true;

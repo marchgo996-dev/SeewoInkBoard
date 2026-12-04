@@ -27,6 +27,7 @@ public static class SettingsPersistence
         public EraserMode EraserMode { get; set; } = EraserMode.VectorSplit;
         public double EraserRadius { get; set; } = 22.0;
         public bool EnableInkGlow { get; set; } = false;
+        public bool EnableScribbleErase { get; set; } = true;
         public bool EnablePalmEraser { get; set; } = true;
         public double PalmThresholdPx { get; set; } = 40.0;
         public bool EnablePptSync { get; set; } = true;
@@ -77,6 +78,7 @@ public static class SettingsPersistence
             settings.EraserMode = dto.EraserMode;
             settings.EraserRadius = dto.EraserRadius;
             settings.EnableInkGlow = dto.EnableInkGlow;
+            settings.EnableScribbleErase = dto.EnableScribbleErase;
             settings.EnablePalmEraser = dto.EnablePalmEraser;
             settings.PalmThresholdPx = dto.PalmThresholdPx;
             settings.EnablePptSync = dto.EnablePptSync;
@@ -129,6 +131,7 @@ public static class SettingsPersistence
                 EraserMode = settings.EraserMode,
                 EraserRadius = settings.EraserRadius,
                 EnableInkGlow = settings.EnableInkGlow,
+                EnableScribbleErase = settings.EnableScribbleErase,
                 EnablePalmEraser = settings.EnablePalmEraser,
                 PalmThresholdPx = settings.PalmThresholdPx,
                 EnablePptSync = settings.EnablePptSync,
