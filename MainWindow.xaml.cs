@@ -76,7 +76,9 @@ public partial class MainWindow : Window
     private Color _pendingPaperBgColor = Colors.White;
     private bool _isPromptingFirstA4Page;
 
-    // 顶部垂落板中板状态
+    // 顶部垂落全屏板中板状态（与主画布共用工具栏）
+    private readonly WhiteboardPage _miniBoardPage = new();
+    private WhiteboardPage? _pageBeforeMiniBoard;
     private bool _isMiniBoardOpen;
     private bool _isDraggingMiniBoardHandle;
     private double _miniBoardDragStartY;
@@ -137,6 +139,32 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")]
     private static extern int SetWindowLong(IntPtr hwnd, int index, int newStyle);
 
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDC(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr CreateCompatibleBitmap(IntPtr hdc, int nWidth, int nHeight);
+
+    [DllImport("gdi32.dll")]
+    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr hgdiobj);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool BitBlt(IntPtr hdcDest, int nXDest, int nYDest, int nWidth, int nHeight, IntPtr hdcSrc, int nXSrc, int nYSrc, int dwRop);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(IntPtr hObject);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteDC(IntPtr hdc);
+
+    private const int SRCCOPY = 0x00CC0020;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -144,12 +172,6 @@ public partial class MainWindow : Window
 
         InkCanvas.Settings = _settings;
         InkCanvas.SetPage(_screenPage);
-        MiniInkCanvas.Settings = _settings;
-        MiniInkCanvas.IsWhiteboardMode = true;
-        MiniInkCanvas.PenStyle = PenStyle.SeewoCalligraphy;
-        MiniInkCanvas.PenColor = Colors.White;
-        MiniInkCanvas.PenThickness = 5.5;
-        MiniInkCanvas.SetPage(new WhiteboardPage());
         InkCanvas.StateChanged += (_, _) => UpdateToolbarState();
         InkCanvas.PalmEraserStateChanged += (_, active) =>
         {
@@ -980,7 +1002,7 @@ public partial class MainWindow : Window
         CloseAllPopovers();
         if (show)
         {
-            BtnToolsOptimizeMemory.Content = $"内存优化 ({MemoryOptimizerService.GetCurrentMemoryMb():0} MB)";
+            ToolsMemLabel.Text = $"内存 {MemoryOptimizerService.GetCurrentMemoryMb():0}M";
             ShowPopoverAnimated(ToolsPopover);
         }
         BtnTools.IsChecked = show;
@@ -998,8 +1020,24 @@ public partial class MainWindow : Window
     private void PullDownMiniBoard()
     {
         _isMiniBoardOpen = true;
+        _pageBeforeMiniBoard = InkCanvas.CurrentPage;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double h = Math.Max(360, screenH - 104);
+        MiniBoardCurtain.Height = h;
         MiniBoardCurtain.Visibility = Visibility.Visible;
-        double h = MiniBoardCurtain.Height > 0 ? MiniBoardCurtain.Height : 460;
+        InkCanvas.SetPage(_miniBoardPage);
+        if (InkCanvas.ToolMode == ToolMode.Cursor)
+            ApplyToolMode(ToolMode.Pen);
+
+        Color bg = _miniBoardColors[_miniBoardBgIndex];
+        double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
+        if (luma < 90 && InkCanvas.PenColor == Color.FromRgb(17, 24, 39))
+        {
+            InkCanvas.PenColor = Colors.White;
+            PenColorDot.Fill = Brushes.White;
+            RefreshPenPopoverPreview();
+        }
+
         MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
         MiniBoardSlideTransform.Y = -h - 20;
         var anim = new DoubleAnimation(-h - 20, 0, TimeSpan.FromMilliseconds(260))
@@ -1007,12 +1045,17 @@ public partial class MainWindow : Window
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, anim);
+        UpdateToolbarState();
     }
 
     private void RetractMiniBoard()
     {
         _isMiniBoardOpen = false;
-        double h = MiniBoardCurtain.Height > 0 ? MiniBoardCurtain.Height : 460;
+        double h = MiniBoardCurtain.Height > 0 ? MiniBoardCurtain.Height : 720;
+        var restorePage = _pageBeforeMiniBoard ?? (_isWhiteboardMode ? _boardPages[_currentBoardPageIndex] : _screenPage);
+        InkCanvas.SetPage(restorePage);
+        _pageBeforeMiniBoard = null;
+
         var anim = new DoubleAnimation(MiniBoardSlideTransform.Y, -h - 24, TimeSpan.FromMilliseconds(210))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
@@ -1023,49 +1066,31 @@ public partial class MainWindow : Window
                 MiniBoardCurtain.Visibility = Visibility.Collapsed;
         };
         MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, anim);
+        UpdateToolbarState();
     }
 
     private void BtnMiniBoardRetract_Click(object sender, RoutedEventArgs e) => RetractMiniBoard();
-
-    private void BtnMiniBoardPen_Click(object sender, RoutedEventArgs e)
-    {
-        MiniInkCanvas.ToolMode = ToolMode.Pen;
-        BtnMiniPen.IsChecked = true;
-        BtnMiniEraser.IsChecked = false;
-    }
-
-    private void BtnMiniBoardEraser_Click(object sender, RoutedEventArgs e)
-    {
-        MiniInkCanvas.ToolMode = ToolMode.Eraser;
-        BtnMiniPen.IsChecked = false;
-        BtnMiniEraser.IsChecked = true;
-    }
-
-    private void BtnMiniBoardColor_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button btn && btn.Tag is string hex)
-        {
-            MiniInkCanvas.PenColor = (Color)ColorConverter.ConvertFromString(hex);
-            BtnMiniBoardPen_Click(sender, e);
-        }
-    }
 
     private void BtnMiniBoardBg_Click(object sender, RoutedEventArgs e)
     {
         _miniBoardBgIndex = (_miniBoardBgIndex + 1) % _miniBoardColors.Length;
         Color bg = _miniBoardColors[_miniBoardBgIndex];
-        MiniBoardSurface.Background = new SolidColorBrush(bg);
+        MiniBoardCurtain.Background = new SolidColorBrush(bg);
 
         double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
-        if (luma > 165 && MiniInkCanvas.PenColor == Colors.White)
-            MiniInkCanvas.PenColor = Color.FromRgb(17, 24, 39);
-        else if (luma < 90 && MiniInkCanvas.PenColor == Color.FromRgb(17, 24, 39))
-            MiniInkCanvas.PenColor = Colors.White;
+        if (luma > 165 && InkCanvas.PenColor == Colors.White)
+        {
+            InkCanvas.PenColor = Color.FromRgb(17, 24, 39);
+            PenColorDot.Fill = new SolidColorBrush(InkCanvas.PenColor);
+            RefreshPenPopoverPreview();
+        }
+        else if (luma < 90 && InkCanvas.PenColor == Color.FromRgb(17, 24, 39))
+        {
+            InkCanvas.PenColor = Colors.White;
+            PenColorDot.Fill = Brushes.White;
+            RefreshPenPopoverPreview();
+        }
     }
-
-    private void BtnMiniBoardUndo_Click(object sender, RoutedEventArgs e) => MiniInkCanvas.Undo();
-    private void BtnMiniBoardRedo_Click(object sender, RoutedEventArgs e) => MiniInkCanvas.Redo();
-    private void BtnMiniBoardClear_Click(object sender, RoutedEventArgs e) => MiniInkCanvas.ClearCurrentPage();
 
     private void MiniBoardHandle_MouseDown(object sender, MouseButtonEventArgs e)
     {
@@ -1081,8 +1106,8 @@ public partial class MainWindow : Window
     {
         if (!_isDraggingMiniBoardHandle) return;
         double curY = e.GetPosition(RootGrid).Y;
-        double maxH = Math.Max(320, (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) - 120);
-        MiniBoardCurtain.Height = Math.Clamp(_miniBoardStartHeight + (curY - _miniBoardDragStartY), 220, maxH);
+        double maxH = Math.Max(360, (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) - 96);
+        MiniBoardCurtain.Height = Math.Clamp(_miniBoardStartHeight + (curY - _miniBoardDragStartY), 240, maxH);
         e.Handled = true;
     }
 
@@ -1158,6 +1183,43 @@ public partial class MainWindow : Window
     private void BtnLassoDelete_Click(object sender, RoutedEventArgs e) => InkCanvas.DeleteSelectedStrokes();
     private void BtnLassoClear_Click(object sender, RoutedEventArgs e) => InkCanvas.ClearSelection();
 
+    private BitmapSource? CaptureLiveScreenRegion(Rect dipRect)
+    {
+        try
+        {
+            Point tl = PointToScreen(new Point(dipRect.Left, dipRect.Top));
+            Point br = PointToScreen(new Point(dipRect.Right, dipRect.Bottom));
+            int sx = (int)Math.Floor(tl.X);
+            int sy = (int)Math.Floor(tl.Y);
+            int sw = Math.Max(1, (int)Math.Ceiling(br.X - tl.X));
+            int sh = Math.Max(1, (int)Math.Ceiling(br.Y - tl.Y));
+
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            IntPtr memDc = CreateCompatibleDC(screenDc);
+            IntPtr hBmp = CreateCompatibleBitmap(screenDc, sw, sh);
+            IntPtr oldObj = SelectObject(memDc, hBmp);
+            try
+            {
+                BitBlt(memDc, 0, 0, sw, sh, screenDc, sx, sy, SRCCOPY);
+                var bmp = Imaging.CreateBitmapSourceFromHBitmap(
+                    hBmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                bmp.Freeze();
+                return bmp;
+            }
+            finally
+            {
+                SelectObject(memDc, oldObj);
+                DeleteObject(hBmp);
+                DeleteDC(memDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     private BitmapSource? CaptureRegionBitmap(Rect screenRect)
     {
         double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
@@ -1181,6 +1243,13 @@ public partial class MainWindow : Window
             PptRightFlipBtn.Visibility = Visibility.Collapsed;
             RootGrid.UpdateLayout();
 
+            // 非白板模式（屏幕透明批注）：通过 GDI BitBlt 直接截取真实桌面画面 + 当前笔迹与贴纸
+            if (!_isWhiteboardMode && !_isMiniBoardOpen)
+            {
+                Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                return CaptureLiveScreenRegion(clamped);
+            }
+
             int fullW = Math.Max(1, (int)Math.Round(w));
             int fullH = Math.Max(1, (int)Math.Round(h));
             var rtb = new RenderTargetBitmap(fullW, fullH, 96, 96, PixelFormats.Pbgra32);
@@ -1203,6 +1272,42 @@ public partial class MainWindow : Window
             PptLeftFlipBtn.Visibility = pptL;
             PptRightFlipBtn.Visibility = pptR;
         }
+    }
+
+    private void BtnLassoCopyImage_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null) return;
+
+        try
+        {
+            Clipboard.SetImage(bmp);
+            ShowToast("已复制选区截图到剪贴板");
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"复制失败：{ex.Message}");
+        }
+    }
+
+    private void BtnLassoSendToBoard_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null) return;
+
+        if (!_isWhiteboardMode)
+            SetWhiteboardMode(true);
+
+        PlaceBitmapOnCanvas(bmp, maxSide: 520.0);
+        ShowToast("已衍至白板（套索/鼠标模式下可拖动，右键移除）");
     }
 
     private void BtnLassoScreenshot_Click(object sender, RoutedEventArgs e)
@@ -1358,9 +1463,13 @@ public partial class MainWindow : Window
     {
         var bmp = StickerLibraryService.LoadBitmap(filePath);
         if (bmp == null) return;
+        PlaceBitmapOnCanvas(bmp, maxSide: 260.0);
+        ShowToast("已放置贴纸（套索/鼠标模式下可拖动，右键删除）");
+    }
 
-        double maxSide = 260.0;
-        double scale = Math.Min(1.0, maxSide / Math.Max(bmp.PixelWidth, bmp.PixelHeight));
+    private void PlaceBitmapOnCanvas(BitmapSource bmp, double maxSide = 260.0)
+    {
+        double scale = Math.Min(1.0, maxSide / Math.Max(1, Math.Max(bmp.PixelWidth, bmp.PixelHeight)));
         double w = Math.Max(48, bmp.PixelWidth * scale);
         double h = Math.Max(48, bmp.PixelHeight * scale);
 
@@ -1370,7 +1479,7 @@ public partial class MainWindow : Window
             Height = h,
             Background = Brushes.Transparent,
             Cursor = Cursors.SizeAll,
-            ToolTip = "拖动移动贴纸 / 右键删除",
+            ToolTip = "拖动移动 / 右键删除",
             Child = new Image
             {
                 Source = bmp,
@@ -1419,7 +1528,6 @@ public partial class MainWindow : Window
         Canvas.SetLeft(stickerBorder, left);
         Canvas.SetTop(stickerBorder, top);
         StickerOverlayCanvas.Children.Add(stickerBorder);
-        ShowToast("已放置贴纸（套索/鼠标模式下可拖动，右键删除）");
     }
 
     private void BtnClearCanvasStickers_Click(object sender, RoutedEventArgs e)
@@ -2630,16 +2738,41 @@ public partial class MainWindow : Window
             AppendPdfScrollPageCard(_pdfPageBitmaps[i], i + 1);
     }
 
-    private void AppendPdfScrollPageCard(BitmapSource bmp, int pageNumber, double zoomOverride = -1, Color? pageBgColor = null)
+    private Size GetScrollPageCardSize(BitmapSource bmp, double zoom, bool fitByHeight)
     {
         double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double aspect = bmp.PixelWidth / (double)Math.Max(1, bmp.PixelHeight);
+
+        if (fitByHeight)
+        {
+            // A4 连续分页按屏幕高度缩放：100% 时高约 86% 屏高，缩小至 75% 即达屏幕高的 2/3，最低可缩至 40%
+            double targetH = Math.Max(260, screenH * 0.86 * zoom);
+            double targetW = targetH * aspect;
+            double maxW = screenW * 0.88 * Math.Max(zoom, 0.75);
+            if (targetW > maxW)
+            {
+                targetW = maxW;
+                targetH = targetW / Math.Max(0.1, aspect);
+            }
+            return new Size(targetW, targetH);
+        }
+
+        double pdfW = Math.Clamp(screenW * 0.78, 560, 1280) * zoom;
+        double pdfH = pdfW / Math.Max(0.1, aspect);
+        return new Size(pdfW, pdfH);
+    }
+
+    private void AppendPdfScrollPageCard(BitmapSource bmp, int pageNumber, double zoomOverride = -1, Color? pageBgColor = null, bool fitByHeight = false)
+    {
         double effectiveZoom = zoomOverride > 0 ? zoomOverride : _pdfZoom;
-        double targetW = Math.Clamp(screenW * 0.78, 560, 1280) * effectiveZoom;
+        Size cardSize = GetScrollPageCardSize(bmp, effectiveZoom, fitByHeight);
 
         var img = new Image
         {
             Source = bmp,
-            Width = targetW,
+            Width = cardSize.Width,
+            Height = cardSize.Height,
             Stretch = Stretch.Uniform
         };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
@@ -2957,7 +3090,7 @@ public partial class MainWindow : Window
             PdfSinglePageImage.Visibility = Visibility.Collapsed;
             PdfScrollPagesPanel.Children.Clear();
             for (int i = 0; i < _a4SheetBitmaps.Count; i++)
-                AppendPdfScrollPageCard(_a4SheetBitmaps[i], i + 1, _a4Zoom, _a4SheetColors[i]);
+                AppendPdfScrollPageCard(_a4SheetBitmaps[i], i + 1, _a4Zoom, _a4SheetColors[i], fitByHeight: true);
 
             PdfScrollContainer.Visibility = Visibility.Visible;
             MediaBackdropBorder.Visibility = Visibility.Visible;
@@ -2989,14 +3122,12 @@ public partial class MainWindow : Window
 
         double scrolled = Math.Max(0, -offsetY);
         double accum = 0;
-        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-        double cardW = Math.Clamp(screenW * 0.78, 560, 1280) * _a4Zoom;
         int idx = 0;
 
         for (int i = 0; i < _a4SheetBitmaps.Count; i++)
         {
-            var bmp = _a4SheetBitmaps[i];
-            double cardH = cardW * (bmp.PixelHeight / (double)Math.Max(1, bmp.PixelWidth)) + 18.0;
+            Size sz = GetScrollPageCardSize(_a4SheetBitmaps[i], _a4Zoom, fitByHeight: true);
+            double cardH = sz.Height + 18.0;
             if (scrolled < accum + cardH * 0.65)
             {
                 idx = i;
@@ -3020,13 +3151,11 @@ public partial class MainWindow : Window
             return;
 
         targetIndex = Math.Clamp(targetIndex, 0, _a4SheetBitmaps.Count - 1);
-        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-        double cardW = Math.Clamp(screenW * 0.78, 560, 1280) * _a4Zoom;
         double y = 0;
         for (int i = 0; i < targetIndex; i++)
         {
-            var bmp = _a4SheetBitmaps[i];
-            y += cardW * (bmp.PixelHeight / (double)Math.Max(1, bmp.PixelWidth)) + 18.0;
+            Size sz = GetScrollPageCardSize(_a4SheetBitmaps[i], _a4Zoom, fitByHeight: true);
+            y += sz.Height + 18.0;
         }
         _a4CurrentPageIndex = targetIndex;
         _a4ScrollInkPage.PanOffset = new Vector(0, -y);
@@ -3085,7 +3214,7 @@ public partial class MainWindow : Window
 
     private void BtnA4ZoomOut_Click(object sender, RoutedEventArgs e)
     {
-        _a4Zoom = Math.Max(0.55, Math.Round(_a4Zoom - 0.15, 2));
+        _a4Zoom = Math.Max(0.40, Math.Round(_a4Zoom - 0.12, 2));
         RefreshCurrentBoardPageVisual();
     }
 
@@ -3317,11 +3446,10 @@ public partial class MainWindow : Window
                     bool landscape = bmp.PixelWidth > bmp.PixelHeight;
                     double ptW = landscape ? 841.89 : 595.28;
                     double ptH = landscape ? 595.28 : 841.89;
-                    double cardW = Math.Clamp(cw * 0.78, 560, 1280) * _a4Zoom;
-                    double cardH = cardW * (bmp.PixelHeight / (double)Math.Max(1, bmp.PixelWidth));
-                    double cardX = (cw - cardW) * 0.5;
-                    var mapRect = new Rect(cardX, accumY, cardW, cardH);
-                    accumY += cardH + 18.0;
+                    Size sz = GetScrollPageCardSize(bmp, _a4Zoom, fitByHeight: true);
+                    double cardX = (cw - sz.Width) * 0.5;
+                    var mapRect = new Rect(cardX, accumY, sz.Width, sz.Height);
+                    accumY += sz.Height + 18.0;
                     var composited = PdfExportService.CompositePageWithInk(bmp, boardBg, _a4ScrollInkPage.Strokes, cw, ch, mapRect);
                     specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
                 }
