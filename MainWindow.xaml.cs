@@ -2793,11 +2793,15 @@ public partial class MainWindow : Window
 
         var card = new Border
         {
+            Width = cardSize.Width,
+            Height = cardSize.Height,
+            HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 0, 0, 18),
             CornerRadius = new CornerRadius(10),
             Background = new SolidColorBrush(paperColor),
             BorderBrush = new SolidColorBrush(borderColor),
             BorderThickness = new Thickness(isSimilarToBg ? 1.2 : 1.0),
+            ClipToBounds = true,
             Child = img,
             Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
