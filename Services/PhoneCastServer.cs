@@ -552,84 +552,123 @@ public sealed class PhoneCastServer : IDisposable
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
 <meta name="x5-orientation" content="portrait" />
 <meta name="x5-fullscreen" content="false" />
-<title>SeewoInkBoard 无线展台与投屏</title>
+<title>无线展台</title>
 <style>
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans", "MiSans", "Microsoft YaHei", sans-serif;
-         background: #0f172a; color: #f8fafc; min-height: 100vh; display: flex; flex-direction: column; }
-  header { padding: 12px 16px; background: rgba(30,41,59,0.92); border-bottom: 1px solid rgba(255,255,255,0.1);
-           display: flex; align-items: center; justify-content: space-between; }
-  .title { font-weight: 700; font-size: 15px; }
-  .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(56,189,248,0.18); color: #7dd3fc; max-width: 52%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .stage { flex: 1; position: relative; background: #020617; display: flex; align-items: center; justify-content: center; overflow: hidden; min-height: 40vh; touch-action: none; }
-  video, #photoPreview { max-width: 100%; max-height: 52vh; object-fit: contain; display: none; transform-origin: center center; transition: transform 0.06s linear; touch-action: none; }
-  .placeholder { text-align: center; color: #94a3b8; padding: 24px; font-size: 14px; line-height: 1.7; }
-  .zoom-bar { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #0f172a; border-radius: 12px; border: 1px solid rgba(56,189,248,0.28); }
-  .zoom-bar input[type=range] { flex: 1; accent-color: #38bdf8; min-width: 70px; }
-  .zoom-pill { border: none; border-radius: 8px; padding: 6px 9px; font-size: 12px; font-weight: 700; color: #cbd5e1; background: #1e293b; }
-  .zoom-pill.active { background: #2563eb; color: #fff; }
-  .controls { padding: 12px 14px 18px; background: #1e293b; border-top: 1px solid rgba(255,255,255,0.1); display: grid; gap: 9px; }
-  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
-  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
-  button, label.btn { border: none; border-radius: 12px; padding: 12px 8px; font-size: 14px; font-weight: 600;
-                      color: #fff; background: #334155; cursor: pointer; text-align: center; display: block; }
-  button.primary { background: linear-gradient(135deg, #3b82f6, #2563eb); }
-  button.green { background: linear-gradient(135deg, #22c55e, #16a34a); }
-  button.danger { background: #dc2626; }
-  button:active, label.btn:active { opacity: 0.85; transform: scale(0.98); }
-  .tip { font-size: 12px; color: #94a3b8; text-align: center; line-height: 1.55; word-break: break-word; }
+  html, body { margin: 0; height: 100%; background: #000; color: #f4f4f5;
+               font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans", "MiSans", "Microsoft YaHei", sans-serif;
+               overflow: hidden; }
+  body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
+
+  /* 顶部极简状态条 */
+  .topbar { height: 46px; padding: 0 14px; background: #0c0d0f; border-bottom: 1px solid #1e2024;
+            display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
+  .brand { font-size: 14px; font-weight: 600; letter-spacing: 0.2px; color: #e4e4e7; }
+  .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #a1a1aa;
+            max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #52525b; flex-shrink: 0; }
+  .dot.live { background: #22c55e; }
+  .dot.frozen { background: #f59e0b; }
+
+  /* 全黑原生相机取景框 */
+  .stage { flex: 1; position: relative; background: #000; display: flex; align-items: center; justify-content: center;
+           overflow: hidden; touch-action: none; }
+  video, #photoPreview { width: 100%; height: 100%; object-fit: contain; display: none;
+                         transform-origin: center center; transition: transform 0.06s linear; touch-action: none; }
+  .placeholder { text-align: center; color: #71717a; padding: 24px; font-size: 13px; line-height: 1.8; }
+  .placeholder strong { color: #d4d4d8; font-weight: 500; }
+
+  /* 取景框底部悬浮变焦胶囊（原生相机风格） */
+  .zoom-float { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column;
+                align-items: center; gap: 7px; pointer-events: none; }
+  .zoom-pills { pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+                background: rgba(16, 17, 20, 0.78); border: 1px solid rgba(255,255,255,0.12); border-radius: 999px;
+                -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+  .zoom-pill { border: none; border-radius: 999px; min-width: 38px; height: 28px; padding: 0 9px;
+               font-size: 12px; font-weight: 600; color: #d4d4d8; background: transparent; cursor: pointer; }
+  .zoom-pill.active { background: #f4f4f5; color: #09090b; }
+  .zoom-slider-row { pointer-events: auto; width: 100%; max-width: 300px; display: flex; align-items: center; gap: 8px;
+                     padding: 4px 12px; background: rgba(16, 17, 20, 0.68); border-radius: 999px;
+                     border: 1px solid rgba(255,255,255,0.08); }
+  .zoom-slider-row span { font-size: 11px; color: #d4d4d8; font-variant-numeric: tabular-nums; min-width: 32px; }
+  .zoom-slider-row input[type=range] { flex: 1; height: 3px; accent-color: #f4f4f5; margin: 0; }
+
+  /* 底部磨砂控制面板 */
+  .controls { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: #111214;
+              border-top: 1px solid #1e2024; display: grid; gap: 8px; flex-shrink: 0; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  button, label.btn { appearance: none; border: 1px solid #27272a; border-radius: 10px; padding: 10px 6px;
+                      font-size: 13px; font-weight: 500; color: #f4f4f5; background: #18191c; cursor: pointer;
+                      display: flex; align-items: center; justify-content: center; gap: 5px; user-select: none; }
+  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
+  button.on { background: #27272a; border-color: #f4f4f5; color: #fff; }
+  button.stop { background: #1c1917; border-color: #3f1d1d; color: #f87171; }
+  button:active, label.btn:active { opacity: 0.75; }
+  button svg, label.btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8;
+                              stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
+  .mini { font-size: 12px; padding: 9px 4px; }
+  .tip { font-size: 11px; color: #71717a; text-align: center; line-height: 1.45; min-height: 16px;
+         padding: 0 4px; word-break: break-word; }
   input[type=file] { display: none; }
 </style>
 </head>
 <body>
-<header>
-  <div class="title">📹 SeewoInkBoard 无线展台</div>
-  <div id="statusBadge" class="badge">就绪</div>
-</header>
+<div class="topbar">
+  <div class="brand">SeewoInkBoard 展台</div>
+  <div class="status"><span id="statusDot" class="dot"></span><span id="statusBadge">就绪</span></div>
+</div>
 
 <div class="stage" id="stageBox">
   <video id="preview" autoplay="autoplay" playsinline="true" webkit-playsinline="true" x5-playsinline="true" x5-video-player-type="h5-page" muted="muted"></video>
   <img id="photoPreview" alt="preview" />
   <div id="placeholder" class="placeholder">
-    点击下方 <b>「实时传摄像头」</b> 或 <b>「网页实时录屏」</b><br/>
-    也可一次上传多张照片，电脑白板自动同屏并排展示<br/>
-    <span id="browserTag" style="font-size:12px;color:#64748b">兼容华为/小米/OPPO/vivo/三星/QQ浏览器与 Safari</span>
+    <strong>点击下方「相机」开始实时画面传输</strong><br/>
+    也可直接拍照或从相册一次选择多张图片<br/>
+    <span id="browserTag" style="color:#52525b"></span>
+  </div>
+
+  <div id="zoomBar" class="zoom-float">
+    <div class="zoom-pills">
+      <button class="zoom-pill" id="zp05" onclick="switchUltraWide()">0.5x</button>
+      <button class="zoom-pill active" id="zp1" onclick="setZoom(1)">1x</button>
+      <button class="zoom-pill" id="zp2" onclick="setZoom(2)">2x</button>
+      <button class="zoom-pill" id="zp3" onclick="setZoom(3)">3x</button>
+    </div>
+    <div class="zoom-slider-row">
+      <span id="zoomValText">1.0x</span>
+      <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
+    </div>
   </div>
 </div>
 
 <div class="controls">
-  <div id="zoomBar" class="zoom-bar">
-    <button class="zoom-pill" onclick="setZoom(currentZoom - 0.2)">－</button>
-    <span style="font-size:12px;color:#94a3b8;white-space:nowrap">🔍 <b id="zoomValText" style="color:#7dd3fc">1.0x</b></span>
-    <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
-    <button class="zoom-pill" onclick="setZoom(currentZoom + 0.2)">＋</button>
-    <button class="zoom-pill" id="zp05" onclick="switchUltraWide()">0.5x广角</button>
-    <button class="zoom-pill active" id="zp1" onclick="setZoom(1)">1x</button>
-    <button class="zoom-pill" id="zp2" onclick="setZoom(2)">2x</button>
-    <button class="zoom-pill" id="zp3" onclick="setZoom(3)">3x</button>
+  <div class="row2">
+    <button class="primary" onclick="startCamera()">
+      <svg viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
+      相机传输
+    </button>
+    <button onclick="startScreen()">
+      <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
+      共享屏幕
+    </button>
   </div>
-  <div class="row">
-    <button class="primary" onclick="startCamera()">📹 实时传摄像头</button>
-    <button class="green" onclick="startScreen()">🖥 网页实时录屏</button>
+  <div class="row4">
+    <button class="mini" onclick="switchFacing()">前/后</button>
+    <label class="btn mini" for="cameraSnapInput">拍照</label>
+    <label class="btn mini" for="multiPhotoInput">多图</label>
+    <label class="btn mini" for="screenVideoInput">录屏文件</label>
   </div>
-  <div class="row3">
-    <button onclick="switchFacing()">🔄 切换前后</button>
-    <label class="btn" for="cameraSnapInput">📷 拍照连传</label>
-    <label class="btn" for="multiPhotoInput">🖼 选多张图</label>
-  </div>
-  <div class="row3">
-    <button id="btnFreeze" onclick="toggleFreeze()">❄ 定格高清</button>
-    <button id="btnQuality" onclick="toggleQuality()">⚡ 流畅模式</button>
-    <button id="btnScan" onclick="toggleScanEnhance()">✨ 扫描增强</button>
-  </div>
-  <div class="row">
-    <label class="btn" for="screenVideoInput">🎬 传录屏视频</label>
-    <button class="danger" onclick="stopStream()">⏹ 停止传输</button>
+  <div class="row4">
+    <button class="mini" id="btnFreeze" onclick="toggleFreeze()">定格</button>
+    <button class="mini" id="btnQuality" onclick="toggleQuality()">流畅</button>
+    <button class="mini" id="btnScan" onclick="toggleScanEnhance()">扫描</button>
+    <button class="mini stop" onclick="stopStream()">停止</button>
   </div>
   <input id="cameraSnapInput" type="file" accept="image/*" capture="environment" onchange="uploadPhotos(this)" />
   <input id="multiPhotoInput" type="file" accept="image/*" multiple="multiple" onchange="uploadPhotos(this)" />
   <input id="screenVideoInput" type="file" accept="video/*" onchange="streamLocalVideo(this)" />
-  <div id="tipText" class="tip">支持摄像头 1x~5x 变焦、多张照片同屏展示与网页实时录屏（兼容主流国产浏览器与 QQ 浏览器）。</div>
+  <div id="tipText" class="tip">双指可捏合缩放与拖动，定格自动抓取高清帧</div>
 </div>
 
 <canvas id="captureCanvas" style="display:none"></canvas>
@@ -674,13 +713,19 @@ var placeholder = document.getElementById('placeholder');
 var canvas = document.getElementById('captureCanvas');
 var ctx = canvas.getContext('2d');
 var badge = document.getElementById('statusBadge');
+var statusDot = document.getElementById('statusDot');
 var tipText = document.getElementById('tipText');
 var zoomBar = document.getElementById('zoomBar');
 var zoomSlider = document.getElementById('zoomSlider');
 var zoomValText = document.getElementById('zoomValText');
 var stageBox = document.getElementById('stageBox');
 
-function setStatus(msg) { badge.textContent = msg; }
+function setStatus(msg, state) {
+  badge.textContent = msg;
+  if (statusDot) {
+    statusDot.className = state === 'live' ? 'dot live' : (state === 'frozen' ? 'dot frozen' : 'dot');
+  }
+}
 
 function detectBrowserName() {
   var ua = navigator.userAgent || '';
@@ -699,7 +744,7 @@ function detectBrowserName() {
   return '手机浏览器';
 }
 
-document.getElementById('browserTag').textContent = '已适配：' + detectBrowserName() + '（支持变焦与多图同屏）';
+document.getElementById('browserTag').textContent = detectBrowserName();
 
 // 双指捏合缩放 + 双指拖动平移画面（阻止浏览器缩放整个网页）
 stageBox.addEventListener('touchstart', function(e) {
@@ -1261,11 +1306,9 @@ function sendControl(action) {
 
 function toggleQuality() {
   isHdMode = !isHdMode;
-  btnQuality.textContent = isHdMode ? '💎 高清模式' : '⚡ 流畅模式';
-  btnQuality.style.background = isHdMode ? '#0284c7' : '#334155';
-  tipText.textContent = isHdMode
-    ? '已切至高清模式（1120px 高清传输，细节更锐利）'
-    : '已切至流畅高帧率模式（25~30 FPS 丝滑不卡顿，点击定格时自动补发超清图）';
+  btnQuality.textContent = isHdMode ? '高清' : '流畅';
+  btnQuality.className = isHdMode ? 'mini on' : 'mini';
+  tipText.textContent = isHdMode ? '高清传输 (1024px)' : '流畅传输 (高帧率)';
 }
 
 function sendHighResStillBeforeFreeze(doneCb) {
@@ -1294,24 +1337,24 @@ function sendHighResStillBeforeFreeze(doneCb) {
 
 function toggleFreeze() {
   if (!streaming && photoPreview.style.display !== 'block') {
-    tipText.textContent = '请先开启「实时传摄像头」或「网页实时录屏」后再定格画面。';
+    tipText.textContent = '请先开启相机或屏幕传输';
     return;
   }
   isFrozen = !isFrozen;
-  btnFreeze.textContent = isFrozen ? '▶ 恢复画面' : '❄ 定格高清';
-  btnFreeze.style.background = isFrozen ? '#0284c7' : '#334155';
+  btnFreeze.textContent = isFrozen ? '恢复' : '定格';
+  btnFreeze.className = isFrozen ? 'mini on' : 'mini';
   if (streaming) {
     if (isFrozen) {
-      setStatus('正在抓拍高清定格帧...');
+      setStatus('正在定格...', 'frozen');
       sendHighResStillBeforeFreeze(function() {
         try { video.pause(); } catch (e) {}
-        setStatus('已高清定格 ❄');
+        setStatus('已定格', 'frozen');
         sendControl('freeze');
       });
       return;
     } else {
       try { video.play(); } catch (e) {}
-      setStatus('已恢复实时传输');
+      setStatus('已恢复', 'live');
       sendControl('unfreeze');
       setTimeout(pumpNextFrame, 0);
       return;
@@ -1322,12 +1365,10 @@ function toggleFreeze() {
 
 function toggleScanEnhance() {
   isScanEnhanced = !isScanEnhanced;
-  btnScan.textContent = isScanEnhanced ? '✨ 扫描增强：开' : '✨ 文档扫描增强';
-  btnScan.style.background = isScanEnhanced ? '#7c3aed' : '#334155';
+  btnScan.textContent = isScanEnhanced ? '扫描：开' : '扫描';
+  btnScan.className = isScanEnhanced ? 'mini on' : 'mini';
   sendControl(isScanEnhanced ? 'scan_on' : 'scan_off');
-  tipText.textContent = isScanEnhanced
-    ? '已开启文档扫描增强：拍照/传图/定格时自动漂白纸底、加深清晰字迹！'
-    : '已关闭文档扫描增强，恢复原图显示。';
+  tipText.textContent = isScanEnhanced ? '已开启文档扫描增强' : '已恢复原图';
 }
 
 function pumpNextFrame() {
@@ -1365,7 +1406,7 @@ function pumpNextFrame() {
         var now = Date.now();
         if (now - lastFpsTime >= 1000) {
           var fps = Math.round(sentFrames * 1000 / (now - lastFpsTime));
-          setStatus((wsReady ? '⚡' : '') + (currentMode === 'screen' ? '录屏 ' : '直播 ') + fps + 'FPS ' + w + 'x' + h);
+          setStatus((currentMode === 'screen' ? '录屏 ' : '') + fps + ' fps · ' + w + 'x' + h, 'live');
           sentFrames = 0;
           lastFpsTime = now;
         }
@@ -1442,10 +1483,9 @@ function stopStream() {
   isFrozen = false;
   inFlightRequests = 0;
   if (btnFreeze) {
-    btnFreeze.textContent = '❄ 定格画面';
-    btnFreeze.style.background = '#334155';
+    btnFreeze.textContent = '定格';
+    btnFreeze.className = 'mini';
   }
-  zoomBar.className = 'zoom-bar';
   video.style.transform = 'none';
   if (activeStream) {
     var tracks = activeStream.getTracks();
