@@ -115,6 +115,75 @@
             </Canvas.RenderTransform>
         </Canvas>
 
+        <!-- Layer 2.4: 顶部垂落式板中板（从屏幕上方平滑拉下，拖动底部拉手可自由调节高度） -->
+        <Border x:Name="MiniBoardCurtain"
+                Visibility="Collapsed"
+                VerticalAlignment="Top"
+                HorizontalAlignment="Stretch"
+                Margin="140,0,140,0"
+                Height="460"
+                Background="{DynamicResource PanelBgBrush}"
+                BorderBrush="{DynamicResource DockBorderBrush}"
+                BorderThickness="1,0,1,1.5"
+                CornerRadius="0,0,22,22"
+                RenderTransformOrigin="0.5,0">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="MiniBoardSlideTransform" Y="-480"/>
+            </Border.RenderTransform>
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Opacity="0.36"/>
+            </Border.Effect>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="42"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="24"/>
+                </Grid.RowDefinitions>
+
+                <!-- 顶部板中板工具条 -->
+                <Border Grid.Row="0" Background="{DynamicResource DockBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,0,1" Padding="14,0">
+                    <DockPanel VerticalAlignment="Center">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="底色" Style="{StaticResource PillButtonStyle}" Padding="9,3" FontSize="11.5" Margin="0,0,4,0" Click="BtnMiniBoardBg_Click" ToolTip="切换板中板底色"/>
+                            <Button Content="撤销" Style="{StaticResource PillButtonStyle}" Padding="9,3" FontSize="11.5" Margin="0,0,4,0" Click="BtnMiniBoardUndo_Click"/>
+                            <Button Content="重做" Style="{StaticResource PillButtonStyle}" Padding="9,3" FontSize="11.5" Margin="0,0,4,0" Click="BtnMiniBoardRedo_Click"/>
+                            <Button Content="清屏" Style="{StaticResource PillButtonStyle}" Padding="9,3" FontSize="11.5" Foreground="#FFEF4444" Margin="0,0,6,0" Click="BtnMiniBoardClear_Click"/>
+                            <Button Content="收起" Style="{StaticResource PillButtonStyle}" Padding="10,3" FontSize="11.5" Click="BtnMiniBoardRetract_Click"/>
+                        </StackPanel>
+
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="板中板" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                            <ToggleButton x:Name="BtnMiniPen" Content="画笔" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11.5" Margin="0,0,4,0" Click="BtnMiniBoardPen_Click"/>
+                            <ToggleButton x:Name="BtnMiniEraser" Content="橡皮" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11.5" Margin="0,0,10,0" Click="BtnMiniBoardEraser_Click"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="19" Height="19" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="BtnMiniBoardColor_Click"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="19" Height="19" Background="#FFEF4444" Tag="#FFEF4444" Click="BtnMiniBoardColor_Click"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="19" Height="19" Background="#FFFACC15" Tag="#FFFACC15" Click="BtnMiniBoardColor_Click"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="19" Height="19" Background="#FF38BDF8" Tag="#FF38BDF8" Click="BtnMiniBoardColor_Click"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="19" Height="19" Background="#FF22C55E" Tag="#FF22C55E" Click="BtnMiniBoardColor_Click"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="19" Height="19" Background="#FF111827" Tag="#FF111827" Click="BtnMiniBoardColor_Click"/>
+                        </StackPanel>
+                    </DockPanel>
+                </Border>
+
+                <!-- 板中板独立书写区 -->
+                <Border x:Name="MiniBoardSurface" Grid.Row="1" Background="#FF1D3C34" ClipToBounds="True">
+                    <ink:SeewoInkCanvas x:Name="MiniInkCanvas" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
+                </Border>
+
+                <!-- 底部垂落拉手（按住上下拖动调节板中板垂落高度） -->
+                <Border Grid.Row="2"
+                        Background="{DynamicResource DockBgBrush}"
+                        CornerRadius="0,0,21,21"
+                        Cursor="SizeNS"
+                        ToolTip="按住上下拖动调节板中板高度"
+                        MouseLeftButtonDown="MiniBoardHandle_MouseDown"
+                        MouseMove="MiniBoardHandle_MouseMove"
+                        MouseLeftButtonUp="MiniBoardHandle_MouseUp">
+                    <Border Width="46" Height="4" CornerRadius="2" Background="{DynamicResource TextMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                </Border>
+            </Grid>
+        </Border>
+
         <!-- Layer 2.5: 课堂聚光灯遮罩（拖动移动光圈，滚轮调节大小） -->
         <Grid x:Name="SpotlightLayer"
               Visibility="Collapsed"
