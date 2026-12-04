@@ -1727,6 +1727,57 @@ public static class SeewoStrokeAlgorithm
     }
 
     /// <summary>
+    /// 对单条笔迹或图形施加仿射矩阵变换（用于套索 9 点缩放与旋转）
+    /// </summary>
+    public static void TransformStroke(InkStrokeData stroke, Matrix matrix)
+    {
+        if (matrix.IsIdentity)
+            return;
+
+        double det = Math.Abs(matrix.M11 * matrix.M22 - matrix.M12 * matrix.M21);
+        double avgScale = Math.Sqrt(Math.Max(0.01, det));
+        stroke.BaseThickness = Math.Clamp(stroke.BaseThickness * avgScale, 1.5, 96.0);
+
+        for (int i = 0; i < stroke.RawPoints.Count; i++)
+            stroke.RawPoints[i] = stroke.RawPoints[i] with
+            {
+                Position = matrix.Transform(stroke.RawPoints[i].Position),
+                Radius = stroke.RawPoints[i].Radius * avgScale
+            };
+
+        for (int i = 0; i < stroke.SmoothedPoints.Count; i++)
+            stroke.SmoothedPoints[i] = stroke.SmoothedPoints[i] with
+            {
+                Position = matrix.Transform(stroke.SmoothedPoints[i].Position),
+                Radius = stroke.SmoothedPoints[i].Radius * avgScale
+            };
+
+        stroke.ShapeStart = matrix.Transform(stroke.ShapeStart);
+        stroke.ShapeEnd = matrix.Transform(stroke.ShapeEnd);
+        stroke.RecognizedCenter = matrix.Transform(stroke.RecognizedCenter);
+
+        if (stroke.CustomPathPoints != null)
+        {
+            for (int i = 0; i < stroke.CustomPathPoints.Count; i++)
+                stroke.CustomPathPoints[i] = matrix.Transform(stroke.CustomPathPoints[i]);
+        }
+
+        if (stroke.CachedGeometry != null)
+        {
+            var cloned = stroke.CachedGeometry.Clone();
+            Matrix existing = cloned.Transform?.Value ?? Matrix.Identity;
+            existing.Append(matrix);
+            cloned.Transform = new MatrixTransform(existing);
+            cloned.Freeze();
+            stroke.CachedGeometry = cloned;
+            var b = cloned.Bounds;
+            if (stroke.IsShape)
+                b.Inflate(stroke.BaseThickness * 0.5 + 4, stroke.BaseThickness * 0.5 + 4);
+            stroke.Bounds = b;
+        }
+    }
+
+    /// <summary>
     /// 深拷贝一条笔迹（供套索复制使用）
     /// </summary>
     public static InkStrokeData CloneStroke(InkStrokeData src)

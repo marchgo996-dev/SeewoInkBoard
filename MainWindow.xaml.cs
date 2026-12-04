@@ -164,6 +164,7 @@ public partial class MainWindow : Window
     private static extern bool DeleteDC(IntPtr hdc);
 
     private const int SRCCOPY = 0x00CC0020;
+    private const int CAPTUREBLT = 0x40000000;
 
     public MainWindow()
     {
@@ -898,6 +899,7 @@ public partial class MainWindow : Window
         HidePopoverAnimated(StickerPopover);
         HidePopoverAnimated(AddPageTemplatePopover);
         BtnBackgroundPanel.IsChecked = false;
+        BtnStickersDock.IsChecked = false;
         BtnTools.IsChecked = false;
     }
 
@@ -1146,6 +1148,7 @@ public partial class MainWindow : Window
         BtnWhiteboardMode.Visibility = hidden.Contains("Whiteboard") ? Visibility.Collapsed : Visibility.Visible;
         BtnVisualizerDock.Visibility = hidden.Contains("Visualizer") ? Visibility.Collapsed : Visibility.Visible;
         BtnPhoneCastDock.Visibility = hidden.Contains("PhoneCast") ? Visibility.Collapsed : Visibility.Visible;
+        BtnStickersDock.Visibility = hidden.Contains("Stickers") ? Visibility.Collapsed : Visibility.Visible;
         BtnBackgroundPanel.Visibility = hidden.Contains("Background") ? Visibility.Collapsed : Visibility.Visible;
         BtnTools.Visibility = hidden.Contains("Tools") ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -1200,11 +1203,13 @@ public partial class MainWindow : Window
             IntPtr oldObj = SelectObject(memDc, hBmp);
             try
             {
-                BitBlt(memDc, 0, 0, sw, sh, screenDc, sx, sy, SRCCOPY);
-                var bmp = Imaging.CreateBitmapSourceFromHBitmap(
+                BitBlt(memDc, 0, 0, sw, sh, screenDc, sx, sy, SRCCOPY | CAPTUREBLT);
+                var rawBmp = Imaging.CreateBitmapSourceFromHBitmap(
                     hBmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                bmp.Freeze();
-                return bmp;
+                // GDI BitBlt 抓取的 32 位桌面位图 Alpha 通道为 0，必须转换为不透明 Bgr32 否则在 WPF Image 中不可见
+                var opaque = new FormatConvertedBitmap(rawBmp, PixelFormats.Bgr32, null, 0);
+                opaque.Freeze();
+                return opaque;
             }
             finally
             {
@@ -1299,14 +1304,22 @@ public partial class MainWindow : Window
         Rect rect = InkCanvas.ActiveLassoScreenBounds;
         if (rect.IsEmpty) return;
 
+        bool wasWhiteboard = _isWhiteboardMode;
         InkCanvas.ClearSelection();
         var bmp = CaptureRegionBitmap(rect);
-        if (bmp == null) return;
+        if (bmp == null)
+        {
+            ShowToast("选区截取失败，请重试");
+            return;
+        }
+
+        if (_isMiniBoardOpen)
+            RetractMiniBoard();
 
         if (!_isWhiteboardMode)
             SetWhiteboardMode(true);
 
-        PlaceBitmapOnCanvas(bmp, maxSide: 520.0);
+        PlaceBitmapOnCanvas(bmp, useOriginalSize: true, withFrame: true, offsetDelta: wasWhiteboard ? 24.0 : 0.0);
         ShowToast("已衍至白板（套索/鼠标模式下可拖动，右键移除）");
     }
 
@@ -1372,6 +1385,7 @@ public partial class MainWindow : Window
             RefreshStickerPopover();
             ShowPopoverAnimated(StickerPopover);
         }
+        BtnStickersDock.IsChecked = show;
     }
 
     private void RefreshStickerPopover()
@@ -1463,23 +1477,44 @@ public partial class MainWindow : Window
     {
         var bmp = StickerLibraryService.LoadBitmap(filePath);
         if (bmp == null) return;
-        PlaceBitmapOnCanvas(bmp, maxSide: 260.0);
-        ShowToast("已放置贴纸（套索/鼠标模式下可拖动，右键删除）");
+        PlaceBitmapOnCanvas(bmp, useOriginalSize: true, withFrame: false);
+        ShowToast("已按原大小放置贴纸（套索/鼠标模式下可拖动，右键删除）");
     }
 
-    private void PlaceBitmapOnCanvas(BitmapSource bmp, double maxSide = 260.0)
+    private void PlaceBitmapOnCanvas(BitmapSource bmp, bool useOriginalSize = true, bool withFrame = false, double offsetDelta = 0.0)
     {
-        double scale = Math.Min(1.0, maxSide / Math.Max(1, Math.Max(bmp.PixelWidth, bmp.PixelHeight)));
-        double w = Math.Max(48, bmp.PixelWidth * scale);
-        double h = Math.Max(48, bmp.PixelHeight * scale);
+        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+
+        double w = bmp.Width > 0 ? bmp.Width : bmp.PixelWidth;
+        double h = bmp.Height > 0 ? bmp.Height : bmp.PixelHeight;
+        if (!useOriginalSize)
+        {
+            double s = Math.Min(1.0, 260.0 / Math.Max(1.0, Math.Max(w, h)));
+            w *= s;
+            h *= s;
+        }
+        else
+        {
+            // 按原大小放置，仅在超出屏幕 92% 时等比收进可视区域
+            double fit = Math.Min(1.0, Math.Min((screenW * 0.92) / Math.Max(1.0, w), (screenH * 0.88) / Math.Max(1.0, h)));
+            w = Math.Max(32, w * fit);
+            h = Math.Max(32, h * fit);
+        }
 
         var stickerBorder = new Border
         {
             Width = w,
             Height = h,
             Background = Brushes.Transparent,
+            BorderBrush = withFrame ? new SolidColorBrush(Color.FromArgb(140, 56, 189, 248)) : null,
+            BorderThickness = withFrame ? new Thickness(1.2) : new Thickness(0),
+            CornerRadius = withFrame ? new CornerRadius(6) : new CornerRadius(0),
             Cursor = Cursors.SizeAll,
             ToolTip = "拖动移动 / 右键删除",
+            Effect = withFrame
+                ? new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 4, Opacity = 0.30 }
+                : null,
             Child = new Image
             {
                 Source = bmp,
@@ -1521,10 +1556,8 @@ public partial class MainWindow : Window
             args.Handled = true;
         };
 
-        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
-        double left = (screenW - w) * 0.5 - StickerPanTransform.X;
-        double top = (screenH - h) * 0.45 - StickerPanTransform.Y;
+        double left = (screenW - w) * 0.5 - StickerPanTransform.X + offsetDelta;
+        double top = (screenH - h) * 0.45 - StickerPanTransform.Y + offsetDelta;
         Canvas.SetLeft(stickerBorder, left);
         Canvas.SetTop(stickerBorder, top);
         StickerOverlayCanvas.Children.Add(stickerBorder);

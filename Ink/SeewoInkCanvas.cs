@@ -67,7 +67,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private double _activeEraserRadius = 22.0;
     private int? _palmTouchId;
 
-    // 套索选择状态（支持自由套索 & 方形套索）
+    private enum LassoHandle
+    {
+        None,
+        TopLeft, TopCenter, TopRight,
+        MidLeft, MidRight,
+        BottomLeft, BottomCenter, BottomRight,
+        Rotate
+    }
+
+    // 套索选择状态（支持自由套索、方形套索与 9 点缩放旋转手柄）
     private readonly List<Point> _lassoLoop = new();
     private readonly List<InkStrokeData> _selectedStrokes = new();
     private Rect _selectionBounds = Rect.Empty;
@@ -78,6 +87,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private bool _isDraggingSelection;
     private bool _selectionMovedOnce;
     private Point _lastSelectionDragPos;
+    private LassoHandle _activeLassoHandle = LassoHandle.None;
+    private Point _lassoTransformAnchor;
+    private Point _lassoTransformLastPos;
+    private bool _lassoTransformSavedUndo;
 
     public bool IsRectLasso { get; set; }
     public bool HasSelection => _selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty;
@@ -643,7 +656,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        if (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection)
+        if (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection && _activeLassoHandle == LassoHandle.None)
             return;
 
         if (Settings.EnablePalmEraser && _isDrawing && TryGetStylusPalmRadius(pts, out double detectedPalm))
@@ -669,7 +682,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        if (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection)
+        if (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection && _activeLassoHandle == LassoHandle.None)
             return;
 
         EndInput();
@@ -780,7 +793,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderEraserCursor(pos, _isErasing, isPalm: false);
         }
 
-        if (_isDrawing || _isErasing || _isLaserDotActive || _isLassoSelecting || _isDraggingSelection)
+        if (_isDrawing || _isErasing || _isLaserDotActive || _isLassoSelecting || _isDraggingSelection || _activeLassoHandle != LassoHandle.None)
         {
             ContinueInput(pos, 0.5);
             e.Handled = true;
@@ -790,7 +803,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        if (e.StylusDevice != null || (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection) || _isRightButtonErasing)
+        if (e.StylusDevice != null || (!_isDrawing && !_isErasing && !_isLaserDotActive && !_isLassoSelecting && !_isDraggingSelection && _activeLassoHandle == LassoHandle.None) || _isRightButtonErasing)
             return;
 
         EndInput();
@@ -823,12 +836,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         if (ToolMode == ToolMode.Lasso)
         {
-            if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
+            if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
             {
-                _isDraggingSelection = true;
-                _selectionMovedOnce = false;
-                _lastSelectionDragPos = pos;
-                return;
+                var hitHandle = HitTestLassoHandle(_selectionBounds, pos);
+                if (hitHandle != LassoHandle.None)
+                {
+                    _activeLassoHandle = hitHandle;
+                    _lassoTransformLastPos = pos;
+                    _lassoTransformSavedUndo = false;
+                    _lassoTransformAnchor = GetHandleAnchor(_selectionBounds, hitHandle);
+                    return;
+                }
+
+                if (_selectionBounds.Contains(pos))
+                {
+                    _isDraggingSelection = true;
+                    _selectionMovedOnce = false;
+                    _lastSelectionDragPos = pos;
+                    return;
+                }
             }
 
             ClearSelection();
@@ -909,6 +935,67 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void ContinueInput(Point pos, double pressure)
     {
+        if (_activeLassoHandle != LassoHandle.None && _selectedStrokes.Count > 0)
+        {
+            if (!_lassoTransformSavedUndo)
+            {
+                CurrentPage.SaveUndoSnapshot();
+                _lassoTransformSavedUndo = true;
+            }
+
+            Matrix m = Matrix.Identity;
+            if (_activeLassoHandle == LassoHandle.Rotate)
+            {
+                Point c = _lassoTransformAnchor;
+                double a0 = Math.Atan2(_lassoTransformLastPos.Y - c.Y, _lassoTransformLastPos.X - c.X);
+                double a1 = Math.Atan2(pos.Y - c.Y, pos.X - c.X);
+                double deg = (a1 - a0) * 180.0 / Math.PI;
+                if (Math.Abs(deg) > 0.05)
+                {
+                    m.RotateAt(deg, c.X, c.Y);
+                    _lassoTransformLastPos = pos;
+                }
+            }
+            else
+            {
+                Point anchor = _lassoTransformAnchor;
+                double oldDx = _lassoTransformLastPos.X - anchor.X;
+                double oldDy = _lassoTransformLastPos.Y - anchor.Y;
+                double newDx = pos.X - anchor.X;
+                double newDy = pos.Y - anchor.Y;
+
+                bool scaleX = _activeLassoHandle is LassoHandle.TopLeft or LassoHandle.TopRight
+                    or LassoHandle.MidLeft or LassoHandle.MidRight
+                    or LassoHandle.BottomLeft or LassoHandle.BottomRight;
+                bool scaleY = _activeLassoHandle is LassoHandle.TopLeft or LassoHandle.TopCenter or LassoHandle.TopRight
+                    or LassoHandle.BottomLeft or LassoHandle.BottomCenter or LassoHandle.BottomRight;
+
+                double sx = 1.0;
+                double sy = 1.0;
+                if (scaleX && Math.Abs(oldDx) > 12.0 && Math.Sign(newDx) == Math.Sign(oldDx) && Math.Abs(newDx) > 12.0)
+                    sx = Math.Clamp(newDx / oldDx, 0.5, 2.0);
+                if (scaleY && Math.Abs(oldDy) > 12.0 && Math.Sign(newDy) == Math.Sign(oldDy) && Math.Abs(newDy) > 12.0)
+                    sy = Math.Clamp(newDy / oldDy, 0.5, 2.0);
+
+                if (Math.Abs(sx - 1.0) > 0.002 || Math.Abs(sy - 1.0) > 0.002)
+                {
+                    m.ScaleAt(sx, sy, anchor.X, anchor.Y);
+                    _lassoTransformLastPos = pos;
+                }
+            }
+
+            if (!m.IsIdentity)
+            {
+                foreach (var s in _selectedStrokes)
+                    SeewoStrokeAlgorithm.TransformStroke(s, m);
+                RecomputeSelectionBounds();
+                _lastLassoRect = _selectionBounds;
+                RenderCommittedLayer();
+                RenderLassoOverlay();
+            }
+            return;
+        }
+
         if (_isDraggingSelection)
         {
             Vector delta = pos - _lastSelectionDragPos;
@@ -991,6 +1078,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void EndInput()
     {
         _holdShapeTimer.Stop();
+
+        if (_activeLassoHandle != LassoHandle.None)
+        {
+            _activeLassoHandle = LassoHandle.None;
+            if (_lassoTransformSavedUndo)
+                StateChanged?.Invoke(this, EventArgs.Empty);
+            return;
+        }
 
         if (_isDraggingSelection)
         {
@@ -1476,6 +1571,53 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _selectionBounds = union;
     }
 
+    private static (LassoHandle Handle, Point Pos)[] GetLassoHandles(Rect b)
+    {
+        double mx = b.Left + b.Width * 0.5;
+        double my = b.Top + b.Height * 0.5;
+        return
+        [
+            (LassoHandle.TopLeft, new Point(b.Left, b.Top)),
+            (LassoHandle.TopCenter, new Point(mx, b.Top)),
+            (LassoHandle.TopRight, new Point(b.Right, b.Top)),
+            (LassoHandle.MidLeft, new Point(b.Left, my)),
+            (LassoHandle.MidRight, new Point(b.Right, my)),
+            (LassoHandle.BottomLeft, new Point(b.Left, b.Bottom)),
+            (LassoHandle.BottomCenter, new Point(mx, b.Bottom)),
+            (LassoHandle.BottomRight, new Point(b.Right, b.Bottom)),
+            (LassoHandle.Rotate, new Point(mx, b.Top - 28.0))
+        ];
+    }
+
+    private static LassoHandle HitTestLassoHandle(Rect box, Point pos)
+    {
+        const double hitR = 14.0;
+        foreach (var (handle, pt) in GetLassoHandles(box))
+        {
+            if (Distance(pt, pos) <= hitR)
+                return handle;
+        }
+        return LassoHandle.None;
+    }
+
+    private static Point GetHandleAnchor(Rect b, LassoHandle handle)
+    {
+        double mx = b.Left + b.Width * 0.5;
+        double my = b.Top + b.Height * 0.5;
+        return handle switch
+        {
+            LassoHandle.TopLeft => new Point(b.Right, b.Bottom),
+            LassoHandle.TopCenter => new Point(mx, b.Bottom),
+            LassoHandle.TopRight => new Point(b.Left, b.Bottom),
+            LassoHandle.MidLeft => new Point(b.Right, my),
+            LassoHandle.MidRight => new Point(b.Left, my),
+            LassoHandle.BottomLeft => new Point(b.Right, b.Top),
+            LassoHandle.BottomCenter => new Point(mx, b.Top),
+            LassoHandle.BottomRight => new Point(b.Left, b.Top),
+            _ => new Point(mx, my)
+        };
+    }
+
     private void RenderLassoOverlay()
     {
         using var dc = _overlayLayer.RenderOpen();
@@ -1503,12 +1645,39 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
         }
 
-        Rect box = !_lastLassoRect.IsEmpty ? _lastLassoRect : _selectionBounds;
+        Rect box = !_selectionBounds.IsEmpty ? _selectionBounds : _lastLassoRect;
         if (!box.IsEmpty && (_selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty))
         {
+            var accentBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            accentBrush.Freeze();
             var fill = new SolidColorBrush(Color.FromArgb(20, 56, 189, 248));
-            var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 1.8) { DashStyle = DashStyles.Dash };
+            fill.Freeze();
+            var pen = new Pen(accentBrush, 1.8) { DashStyle = DashStyles.Dash };
+            pen.Freeze();
             dc.DrawRoundedRectangle(fill, pen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
+
+            // 选中笔迹时绘制经典 9 点控制手柄（8 个缩放点 + 顶部 1 个旋转点）
+            if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
+            {
+                var solidPen = new Pen(accentBrush, 1.8);
+                solidPen.Freeze();
+                Point topCenter = new(box.Left + box.Width * 0.5, box.Top);
+                Point rotPt = new(topCenter.X, box.Top - 28.0);
+                dc.DrawLine(solidPen, topCenter, rotPt);
+
+                foreach (var (handle, pt) in GetLassoHandles(box))
+                {
+                    if (handle == LassoHandle.Rotate)
+                    {
+                        dc.DrawEllipse(Brushes.White, solidPen, pt, 6.5, 6.5);
+                        dc.DrawEllipse(accentBrush, null, pt, 2.2, 2.2);
+                    }
+                    else
+                    {
+                        dc.DrawRoundedRectangle(Brushes.White, solidPen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
+                    }
+                }
+            }
         }
     }
 

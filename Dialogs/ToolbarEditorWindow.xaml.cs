@@ -16,6 +16,7 @@ public partial class ToolbarEditorWindow : Window
         ("Whiteboard", "白板 / 屏幕批注切换"),
         ("Visualizer", "电脑实物展台"),
         ("PhoneCast", "手机扫码无线传屏"),
+        ("Stickers", "贴纸库"),
         ("Background", "背景与媒体设置"),
         ("Tools", "课堂工具箱（贴纸/闪卡/板中板等）")
     ];

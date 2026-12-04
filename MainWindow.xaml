@@ -952,6 +952,14 @@
                                 </StackPanel>
                             </ToggleButton>
 
+                            <!-- 贴纸库（底栏一键直达） -->
+                            <ToggleButton x:Name="BtnStickersDock" Style="{StaticResource IcaDockToggleStyle}" Click="BtnOpenStickers_Click" ToolTip="打开贴纸库与贴纸夹">
+                                <StackPanel>
+                                    <ic:SymbolIcon Symbol="Sticker" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="贴纸" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </ToggleButton>
+
                             <!-- 背景 / 本地视频设置 -->
                             <ToggleButton x:Name="BtnBackgroundPanel" Style="{StaticResource IcaDockToggleStyle}" Click="BtnBackgroundPanel_Click" ToolTip="白板底色、网格与本地视频背景">
                                 <StackPanel>
