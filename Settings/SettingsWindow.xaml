@@ -795,7 +795,7 @@
                                         </Border>
                                         <StackPanel>
                                             <TextBlock Text="工具栏外观主题与尺寸（实时生效）" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
-                                            <TextBlock Text="4 套悬浮底栏风格，并可自由调节底栏缩放比例与不透明度" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                            <TextBlock Text="8 套悬浮底栏与全局主题，切换时同步更新手机扫码网页配色" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
                                         </StackPanel>
                                     </StackPanel>
                                     <UniformGrid Columns="4" Margin="0,0,0,12">
@@ -803,6 +803,10 @@
                                         <ToggleButton x:Name="ThemeObsidianBtn" Content="深空暗黑" Style="{StaticResource ToolToggleStyle}" Tag="ObsidianGlass" Click="ToolbarTheme_Click"/>
                                         <ToggleButton x:Name="ThemeMacBtn" Content="极简胶囊" Style="{StaticResource ToolToggleStyle}" Tag="MacFrosted" Click="ToolbarTheme_Click"/>
                                         <ToggleButton x:Name="ThemeEmeraldBtn" Content="黑板翠绿" Style="{StaticResource ToolToggleStyle}" Tag="ChalkboardEmerald" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeWarmPaperBtn" Content="暖纸米白" Style="{StaticResource ToolToggleStyle}" Tag="WarmPaper" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeNordicBlueBtn" Content="北欧冰蓝" Style="{StaticResource ToolToggleStyle}" Tag="NordicBlue" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeSakuraBtn" Content="樱花粉雾" Style="{StaticResource ToolToggleStyle}" Tag="SakuraBlush" Click="ToolbarTheme_Click"/>
+                                        <ToggleButton x:Name="ThemeVioletBtn" Content="星夜深紫" Style="{StaticResource ToolToggleStyle}" Tag="MidnightViolet" Click="ToolbarTheme_Click"/>
                                     </UniformGrid>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>

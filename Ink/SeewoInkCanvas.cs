@@ -108,7 +108,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Focusable = false;
         IsManipulationEnabled = false;
 
-        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(22) };
+        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(28) };
         _laserTimer.Tick += OnLaserTick;
 
         _holdShapeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
@@ -996,6 +996,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 CreatedAtMs = now,
                 FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
             });
+            // 上限 24 条并发激光，避免多条激光同时模糊导致卡顿
+            if (_laserTrails.Count > 24)
+                _laserTrails.RemoveRange(0, _laserTrails.Count - 24);
             if (!_laserTimer.IsEnabled)
                 _laserTimer.Start();
             RenderLaserLayer();
@@ -1122,7 +1125,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
-        _laserBlurEffect.Radius = Math.Clamp(6.0 + spread * 8.0, 4.0, 42.0);
+        // 上限 18px 高性能 GPU 模糊，多条激光同时显示依然流畅不掉帧
+        _laserBlurEffect.Radius = Math.Clamp(5.0 + spread * 4.5, 4.0, 18.0);
 
         // Layer A: GPU 高斯模糊柔光外光晕层（完全贴合真实笔锋粗细，绝不糊成粗圆条！）
         using (var gdc = _laserGlowLayer.RenderOpen())
@@ -1179,6 +1183,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Color c = stroke.Color;
         byte a = (byte)Math.Clamp(255 * opacityScale, 0, 255);
         var glowBrush = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B));
+        glowBrush.Freeze();
         double penWidth = stroke.IsShape
             ? Math.Max(3.0, stroke.BaseThickness * (1.2 + spread * 0.65))
             : Math.Max(2.0, stroke.BaseThickness * (0.45 + spread * 0.35));
@@ -1186,6 +1191,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
+        glowPen.Freeze();
         dc.DrawGeometry(stroke.IsShape ? null : glowBrush, glowPen, stroke.CachedGeometry);
     }
 
@@ -1194,57 +1200,65 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (stroke.CachedGeometry == null) return;
         Color c = stroke.Color;
         byte a = (byte)Math.Clamp(255 * opacityScale, 0, 255);
+        var mainBrush = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B));
+        mainBrush.Freeze();
 
         if (stroke.IsShape)
         {
-            // 识别后的激光几何图形：纯色主体轮廓 + 中间细高亮光丝
-            var mainPen = new Pen(new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B)), stroke.BaseThickness)
+            var mainPen = new Pen(mainBrush, stroke.BaseThickness)
             {
                 LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
             };
+            mainPen.Freeze();
             dc.DrawGeometry(null, mainPen, stroke.CachedGeometry);
 
             byte shr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
             byte shg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
             byte shb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
-            var shapeCorePen = new Pen(
-                new SolidColorBrush(Color.FromArgb((byte)(a * 0.92), shr, shg, shb)),
-                Math.Clamp(stroke.BaseThickness * 0.24, 1.2, 3.0))
+            var shapeCoreBrush = new SolidColorBrush(Color.FromArgb((byte)(a * 0.92), shr, shg, shb));
+            shapeCoreBrush.Freeze();
+            var shapeCorePen = new Pen(shapeCoreBrush, Math.Clamp(stroke.BaseThickness * 0.24, 1.2, 3.0))
             {
                 LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
             };
+            shapeCorePen.Freeze();
             dc.DrawGeometry(null, shapeCorePen, stroke.CachedGeometry);
             return;
         }
 
         // 1. 纯正本色带笔锋主体
-        dc.DrawGeometry(new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B)), null, stroke.CachedGeometry);
+        dc.DrawGeometry(mainBrush, null, stroke.CachedGeometry);
 
-        // 2. 中间细高亮光丝（按真实粗细的 24% 绘制，不压粗笔迹，保留清晰笔锋！）
+        // 2. 复用缓存的中心高亮光丝几何体（避免每帧重新构造 StreamGeometry 导致卡顿）
         var pts = stroke.SmoothedPoints;
         if (pts.Count >= 3)
         {
-            var centerGeo = new StreamGeometry();
-            using (var ctx = centerGeo.Open())
+            if (stroke.CachedLaserCoreGeometry == null || stroke.CachedLaserCorePointCount != pts.Count)
             {
-                // 略微避开最末端 2 个收尖点，让笔尾尖锋保持纯色锐利
-                int endIdx = Math.Max(2, pts.Count - 2);
-                ctx.BeginFigure(pts[0].Position, false, false);
-                for (int i = 1; i < endIdx; i++)
-                    ctx.LineTo(pts[i].Position, true, true);
+                var centerGeo = new StreamGeometry();
+                using (var ctx = centerGeo.Open())
+                {
+                    int endIdx = Math.Max(2, pts.Count - 2);
+                    ctx.BeginFigure(pts[0].Position, false, false);
+                    for (int i = 1; i < endIdx; i++)
+                        ctx.LineTo(pts[i].Position, true, true);
+                }
+                centerGeo.Freeze();
+                stroke.CachedLaserCoreGeometry = centerGeo;
+                stroke.CachedLaserCorePointCount = pts.Count;
             }
-            centerGeo.Freeze();
 
             byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
             byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
             byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
-            var corePen = new Pen(
-                new SolidColorBrush(Color.FromArgb((byte)(a * 0.92), hr, hg, hb)),
-                Math.Clamp(stroke.BaseThickness * 0.24, 1.2, 3.2))
+            var coreBrush = new SolidColorBrush(Color.FromArgb((byte)(a * 0.92), hr, hg, hb));
+            coreBrush.Freeze();
+            var corePen = new Pen(coreBrush, Math.Clamp(stroke.BaseThickness * 0.24, 1.2, 3.2))
             {
                 LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
             };
-            dc.DrawGeometry(null, corePen, centerGeo);
+            corePen.Freeze();
+            dc.DrawGeometry(null, corePen, stroke.CachedLaserCoreGeometry);
         }
     }
 

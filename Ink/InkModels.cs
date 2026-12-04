@@ -65,7 +65,11 @@ public enum ToolbarTheme
     ArtistryLight,
     ObsidianGlass,
     MacFrosted,
-    ChalkboardEmerald
+    ChalkboardEmerald,
+    WarmPaper,
+    NordicBlue,
+    SakuraBlush,
+    MidnightViolet
 }
 
 public enum WhiteboardPanMode
@@ -341,6 +345,8 @@ public sealed class InkStrokeData
     public Rect RecognizedBaseRect { get; set; } = Rect.Empty;
 
     public Geometry? CachedGeometry { get; set; }
+    public Geometry? CachedLaserCoreGeometry { get; set; }
+    public int CachedLaserCorePointCount { get; set; }
     public Rect Bounds { get; set; } = Rect.Empty;
     public bool IsFinalized { get; set; }
 

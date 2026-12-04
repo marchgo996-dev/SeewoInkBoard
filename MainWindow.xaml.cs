@@ -63,6 +63,8 @@ public partial class MainWindow : Window
     private readonly WhiteboardPage _a4ScrollInkPage = new();
     private bool _isDockMirrored;
     private bool _allowExit;
+    private ToolMode _toolBeforeCollapse = ToolMode.Pen;
+    private bool _wasWhiteboardBeforeCollapse;
 
     // 课堂聚光灯状态
     private bool _isSpotlightDragging;
@@ -401,6 +403,7 @@ public partial class MainWindow : Window
     private void ApplyToolbarTheme(ToolbarTheme theme)
     {
         ThemeManager.Apply(theme);
+        _phoneCastServer.ActiveTheme = theme;
 
         if (theme == ToolbarTheme.MacFrosted)
         {
@@ -2601,6 +2604,22 @@ public partial class MainWindow : Window
     private void BtnCollapse_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
+        _toolBeforeCollapse = InkCanvas.ToolMode;
+        _wasWhiteboardBeforeCollapse = _isWhiteboardMode;
+
+        // 收起时全收起：隐藏所有辅助层、切回桌面穿透（仅留右下角悬浮球，彻底不遮挡桌面）
+        if (_isWhiteboardMode)
+            SetWhiteboardMode(false);
+        ApplyToolMode(ToolMode.Cursor);
+
+        StatusBadge.Visibility = Visibility.Collapsed;
+        ToastBadge.Visibility = Visibility.Collapsed;
+        SpotlightLayer.Visibility = Visibility.Collapsed;
+        PptLeftFlipBtn.Visibility = Visibility.Collapsed;
+        PptRightFlipBtn.Visibility = Visibility.Collapsed;
+        LassoActionBar.Visibility = Visibility.Collapsed;
+        _phoneCastWindow?.Hide();
+
         double curScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
         var shrink = new DoubleAnimation(curScale, curScale * 0.85, TimeSpan.FromMilliseconds(160))
         {
@@ -2627,6 +2646,16 @@ public partial class MainWindow : Window
     {
         FloatingBall.Visibility = Visibility.Collapsed;
         DockContainer.Visibility = Visibility.Visible;
+        StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
+        if (_isPptActive)
+        {
+            PptLeftFlipBtn.Visibility = Visibility.Visible;
+            PptRightFlipBtn.Visibility = Visibility.Visible;
+        }
+        if (_wasWhiteboardBeforeCollapse)
+            SetWhiteboardMode(true);
+        ApplyToolMode(_toolBeforeCollapse);
+
         double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
         var grow = new DoubleAnimation(targetScale * 0.88, targetScale, TimeSpan.FromMilliseconds(220))
         {

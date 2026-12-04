@@ -532,6 +532,10 @@ public partial class SettingsWindow : Window
         ThemeObsidianBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ObsidianGlass;
         ThemeMacBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.MacFrosted;
         ThemeEmeraldBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ChalkboardEmerald;
+        ThemeWarmPaperBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.WarmPaper;
+        ThemeNordicBlueBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.NordicBlue;
+        ThemeSakuraBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.SakuraBlush;
+        ThemeVioletBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.MidnightViolet;
     }
 
     private void ToolbarTheme_Click(object sender, RoutedEventArgs e)

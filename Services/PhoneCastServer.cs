@@ -35,6 +35,7 @@ public sealed class PhoneCastServer : IDisposable
 
     public bool IsRunning { get; private set; }
     public bool IsFrozen { get; set; }
+    public SeewoInkBoard.Ink.ToolbarTheme ActiveTheme { get; set; } = SeewoInkBoard.Ink.ToolbarTheme.ArtistryLight;
     public string ActiveSourceLabel { get; private set; } = "手机无线展台";
 
     public event EventHandler<BitmapSource>? FrameArrived;
@@ -200,8 +201,14 @@ public sealed class PhoneCastServer : IDisposable
                     }
                     else if (req.Method == "GET" && (req.Path == "/" || req.Path.StartsWith("/?")))
                     {
-                        byte[] htmlBytes = Encoding.UTF8.GetBytes(MobileWebPageHtml);
+                        string html = MobileWebPageHtml.Replace("__INITIAL_THEME_JSON__", ThemeManager.GetMobileThemeJson(ActiveTheme));
+                        byte[] htmlBytes = Encoding.UTF8.GetBytes(html);
                         await WriteHttpResponseAsync(stream, "200 OK", "text/html; charset=utf-8", htmlBytes, keepAlive: true, ct);
+                    }
+                    else if (req.Method == "GET" && req.Path.StartsWith("/theme"))
+                    {
+                        byte[] themeBytes = Encoding.UTF8.GetBytes(ThemeManager.GetMobileThemeJson(ActiveTheme));
+                        await WriteHttpResponseAsync(stream, "200 OK", "application/json; charset=utf-8", themeBytes, keepAlive: true, ct);
                     }
                     else if (req.Method == "POST" && req.Path.StartsWith("/frame"))
                     {
@@ -554,19 +561,20 @@ public sealed class PhoneCastServer : IDisposable
 <meta name="x5-fullscreen" content="false" />
 <title>无线展台</title>
 <style>
+  :root { --bar: #0c0d0f; --surface: #111214; --btn: #18191c; --border: #27272a; --text: #f4f4f5; --muted: #a1a1aa; --accent: #2563eb; --accentText: #ffffff; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-  html, body { margin: 0; height: 100%; background: #000; color: #f4f4f5;
+  html, body { margin: 0; height: 100%; background: var(--surface); color: var(--text);
                font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans", "MiSans", "Microsoft YaHei", sans-serif;
                overflow: hidden; }
   body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
 
-  /* 顶部极简状态条 */
-  .topbar { height: 46px; padding: 0 14px; background: #0c0d0f; border-bottom: 1px solid #1e2024;
-            display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; }
-  .brand { font-size: 14px; font-weight: 600; letter-spacing: 0.2px; color: #e4e4e7; }
-  .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #a1a1aa;
+  /* 顶部极简状态条（同步电脑端主题） */
+  .topbar { height: 46px; padding: 0 14px; background: var(--bar); border-bottom: 1px solid var(--border);
+            display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; transition: background 0.25s, color 0.25s; }
+  .brand { font-size: 14px; font-weight: 600; letter-spacing: 0.2px; color: var(--text); }
+  .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
             max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #52525b; flex-shrink: 0; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
   .dot.live { background: #22c55e; }
   .dot.frozen { background: #f59e0b; }
 
@@ -578,37 +586,37 @@ public sealed class PhoneCastServer : IDisposable
   .placeholder { text-align: center; color: #71717a; padding: 24px; font-size: 13px; line-height: 1.8; }
   .placeholder strong { color: #d4d4d8; font-weight: 500; }
 
-  /* 取景框底部悬浮变焦胶囊（原生相机风格） */
+  /* 取景框底部悬浮变焦胶囊 */
   .zoom-float { position: absolute; left: 12px; right: 12px; bottom: 12px; display: flex; flex-direction: column;
                 align-items: center; gap: 7px; pointer-events: none; }
   .zoom-pills { pointer-events: auto; display: inline-flex; align-items: center; gap: 4px; padding: 4px;
-                background: rgba(16, 17, 20, 0.78); border: 1px solid rgba(255,255,255,0.12); border-radius: 999px;
+                background: rgba(16, 17, 20, 0.78); border: 1px solid rgba(255,255,255,0.14); border-radius: 999px;
                 -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
   .zoom-pill { border: none; border-radius: 999px; min-width: 38px; height: 28px; padding: 0 9px;
                font-size: 12px; font-weight: 600; color: #d4d4d8; background: transparent; cursor: pointer; }
-  .zoom-pill.active { background: #f4f4f5; color: #09090b; }
+  .zoom-pill.active { background: var(--accent); color: var(--accentText); }
   .zoom-slider-row { pointer-events: auto; width: 100%; max-width: 300px; display: flex; align-items: center; gap: 8px;
                      padding: 4px 12px; background: rgba(16, 17, 20, 0.68); border-radius: 999px;
                      border: 1px solid rgba(255,255,255,0.08); }
   .zoom-slider-row span { font-size: 11px; color: #d4d4d8; font-variant-numeric: tabular-nums; min-width: 32px; }
-  .zoom-slider-row input[type=range] { flex: 1; height: 3px; accent-color: #f4f4f5; margin: 0; }
+  .zoom-slider-row input[type=range] { flex: 1; height: 3px; accent-color: var(--accent); margin: 0; }
 
-  /* 底部磨砂控制面板 */
-  .controls { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: #111214;
-              border-top: 1px solid #1e2024; display: grid; gap: 8px; flex-shrink: 0; }
+  /* 底部控制面板（同步电脑端主题） */
+  .controls { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--surface);
+              border-top: 1px solid var(--border); display: grid; gap: 8px; flex-shrink: 0; transition: background 0.25s, color 0.25s; }
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
-  button, label.btn { appearance: none; border: 1px solid #27272a; border-radius: 10px; padding: 10px 6px;
-                      font-size: 13px; font-weight: 500; color: #f4f4f5; background: #18191c; cursor: pointer;
+  button, label.btn { appearance: none; border: 1px solid var(--border); border-radius: 10px; padding: 10px 6px;
+                      font-size: 13px; font-weight: 500; color: var(--text); background: var(--btn); cursor: pointer;
                       display: flex; align-items: center; justify-content: center; gap: 5px; user-select: none; }
-  button.primary { background: #2563eb; border-color: #2563eb; color: #fff; font-weight: 600; }
-  button.on { background: #27272a; border-color: #f4f4f5; color: #fff; }
-  button.stop { background: #1c1917; border-color: #3f1d1d; color: #f87171; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accentText); font-weight: 600; }
+  button.on { background: var(--accent); border-color: var(--accent); color: var(--accentText); }
+  button.stop { background: transparent; border-color: rgba(239, 68, 68, 0.45); color: #ef4444; }
   button:active, label.btn:active { opacity: 0.75; }
   button svg, label.btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8;
                               stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   .mini { font-size: 12px; padding: 9px 4px; }
-  .tip { font-size: 11px; color: #71717a; text-align: center; line-height: 1.45; min-height: 16px;
+  .tip { font-size: 11px; color: var(--muted); text-align: center; line-height: 1.45; min-height: 16px;
          padding: 0 4px; word-break: break-word; }
   input[type=file] { display: none; }
 </style>
@@ -1548,6 +1556,26 @@ function stopStream() {
   if (photoPreview.style.display !== 'block') placeholder.style.display = 'block';
   setStatus('已停止');
 }
+
+function applyThemePalette(t) {
+  if (!t || !document.documentElement) return;
+  var r = document.documentElement.style;
+  if (t.bar) r.setProperty('--bar', t.bar);
+  if (t.surface) r.setProperty('--surface', t.surface);
+  if (t.btn) r.setProperty('--btn', t.btn);
+  if (t.border) r.setProperty('--border', t.border);
+  if (t.text) r.setProperty('--text', t.text);
+  if (t.muted) r.setProperty('--muted', t.muted);
+  if (t.accent) r.setProperty('--accent', t.accent);
+  if (t.accentText) r.setProperty('--accentText', t.accentText);
+}
+
+try { applyThemePalette(__INITIAL_THEME_JSON__); } catch (e) {}
+
+setInterval(function() {
+  if (typeof fetch !== 'function') return;
+  fetch('/theme').then(function(r) { return r.json(); }).then(applyThemePalette).catch(function() {});
+}, 3000);
 
 ensureHttpsHint();
 </script>

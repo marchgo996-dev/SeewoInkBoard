@@ -79,6 +79,90 @@ public static class ThemeManager
                     pillBg: Color.FromArgb(38, 255, 255, 255));
                 break;
 
+            case ToolbarTheme.WarmPaper:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(250, 253, 248, 238),
+                    dockBottom: Color.FromArgb(244, 245, 236, 220),
+                    panelTop: Color.FromArgb(252, 253, 248, 238),
+                    panelBottom: Color.FromArgb(248, 244, 234, 216),
+                    border: Color.FromArgb(215, 214, 198, 174),
+                    text: Color.FromRgb(54, 42, 30),
+                    muted: Color.FromRgb(125, 106, 86),
+                    accent: Color.FromRgb(194, 102, 34),
+                    accentEnd: Color.FromRgb(164, 78, 20),
+                    hoverBg: Color.FromArgb(18, 54, 42, 30),
+                    activeBg: Color.FromArgb(28, 194, 102, 34),
+                    divider: Color.FromArgb(34, 54, 42, 30),
+                    cardBg: Color.FromArgb(236, 255, 252, 246),
+                    cardBorder: Color.FromArgb(185, 224, 210, 188),
+                    sidebarBg: Color.FromArgb(160, 240, 230, 212),
+                    inputBg: Color.FromArgb(255, 255, 252, 246),
+                    pillBg: Color.FromArgb(20, 54, 42, 30));
+                break;
+
+            case ToolbarTheme.NordicBlue:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(246, 22, 35, 54),
+                    dockBottom: Color.FromArgb(240, 15, 25, 42),
+                    panelTop: Color.FromArgb(248, 24, 38, 58),
+                    panelBottom: Color.FromArgb(245, 16, 27, 44),
+                    border: Color.FromArgb(72, 125, 211, 252),
+                    text: Color.FromRgb(240, 249, 255),
+                    muted: Color.FromRgb(148, 184, 212),
+                    accent: Color.FromRgb(56, 189, 248),
+                    accentEnd: Color.FromRgb(14, 165, 233),
+                    hoverBg: Color.FromArgb(26, 255, 255, 255),
+                    activeBg: Color.FromArgb(42, 56, 189, 248),
+                    divider: Color.FromArgb(44, 148, 184, 212),
+                    cardBg: Color.FromArgb(24, 255, 255, 255),
+                    cardBorder: Color.FromArgb(46, 125, 211, 252),
+                    sidebarBg: Color.FromArgb(28, 0, 0, 0),
+                    inputBg: Color.FromArgb(30, 255, 255, 255),
+                    pillBg: Color.FromArgb(34, 255, 255, 255));
+                break;
+
+            case ToolbarTheme.SakuraBlush:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(250, 255, 245, 248),
+                    dockBottom: Color.FromArgb(244, 252, 234, 240),
+                    panelTop: Color.FromArgb(252, 255, 245, 248),
+                    panelBottom: Color.FromArgb(248, 251, 233, 240),
+                    border: Color.FromArgb(215, 244, 198, 214),
+                    text: Color.FromRgb(59, 28, 42),
+                    muted: Color.FromRgb(144, 98, 118),
+                    accent: Color.FromRgb(225, 76, 128),
+                    accentEnd: Color.FromRgb(190, 48, 102),
+                    hoverBg: Color.FromArgb(18, 190, 48, 102),
+                    activeBg: Color.FromArgb(28, 225, 76, 128),
+                    divider: Color.FromArgb(34, 144, 98, 118),
+                    cardBg: Color.FromArgb(240, 255, 250, 252),
+                    cardBorder: Color.FromArgb(190, 246, 208, 222),
+                    sidebarBg: Color.FromArgb(160, 250, 228, 237),
+                    inputBg: Color.FromArgb(255, 255, 252, 253),
+                    pillBg: Color.FromArgb(20, 144, 98, 118));
+                break;
+
+            case ToolbarTheme.MidnightViolet:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(246, 30, 24, 52),
+                    dockBottom: Color.FromArgb(240, 20, 16, 38),
+                    panelTop: Color.FromArgb(248, 32, 26, 56),
+                    panelBottom: Color.FromArgb(245, 21, 17, 40),
+                    border: Color.FromArgb(72, 192, 132, 252),
+                    text: Color.FromRgb(245, 243, 255),
+                    muted: Color.FromRgb(178, 164, 214),
+                    accent: Color.FromRgb(168, 85, 247),
+                    accentEnd: Color.FromRgb(126, 34, 206),
+                    hoverBg: Color.FromArgb(26, 255, 255, 255),
+                    activeBg: Color.FromArgb(46, 168, 85, 247),
+                    divider: Color.FromArgb(44, 178, 164, 214),
+                    cardBg: Color.FromArgb(24, 255, 255, 255),
+                    cardBorder: Color.FromArgb(46, 192, 132, 252),
+                    sidebarBg: Color.FromArgb(28, 0, 0, 0),
+                    inputBg: Color.FromArgb(30, 255, 255, 255),
+                    pillBg: Color.FromArgb(34, 255, 255, 255));
+                break;
+
             default: // ArtistryLight
                 ApplyPalette(res,
                     dockTop: Color.FromArgb(250, 255, 255, 255),
@@ -139,4 +223,27 @@ public static class ThemeManager
         res["IcaActiveBgBrush"] = new SolidColorBrush(activeBg);
         res["IcaDividerBrush"] = new SolidColorBrush(divider);
     }
+
+    /// <summary>
+    /// 将当前桌面端主题转换为手机扫码网页可直接使用的 JSON CSS 变量配色
+    /// </summary>
+    public static string GetMobileThemeJson(ToolbarTheme theme) => theme switch
+    {
+        ToolbarTheme.ArtistryLight =>
+            """{"name":"ArtistryLight","bar":"#f8fafc","surface":"#ffffff","btn":"#f1f5f9","border":"#cbd5e1","text":"#0f172a","muted":"#64748b","accent":"#2563eb","accentText":"#ffffff"}""",
+        ToolbarTheme.MacFrosted =>
+            """{"name":"MacFrosted","bar":"#f4f6fa","surface":"#ffffff","btn":"#eef2f7","border":"#d1d9e6","text":"#0f172a","muted":"#64748b","accent":"#007aff","accentText":"#ffffff"}""",
+        ToolbarTheme.ChalkboardEmerald =>
+            """{"name":"ChalkboardEmerald","bar":"#0d261f","surface":"#123229","btn":"#184237","border":"#2a5c4c","text":"#ecfdf5","muted":"#a7f3d0","accent":"#10b981","accentText":"#052e16"}""",
+        ToolbarTheme.WarmPaper =>
+            """{"name":"WarmPaper","bar":"#f5ecdc","surface":"#fdf8ee","btn":"#efe4cf","border":"#d6c6ae","text":"#362a1e","muted":"#7d6a56","accent":"#c26622","accentText":"#ffffff"}""",
+        ToolbarTheme.NordicBlue =>
+            """{"name":"NordicBlue","bar":"#0f192a","surface":"#162336","btn":"#1e304a","border":"#2b466b","text":"#f0f9ff","muted":"#94b8d4","accent":"#0ea5e9","accentText":"#ffffff"}""",
+        ToolbarTheme.SakuraBlush =>
+            """{"name":"SakuraBlush","bar":"#fceaf0","surface":"#fff5f8","btn":"#f8dce6","border":"#f0bfd0","text":"#3b1c2a","muted":"#906276","accent":"#e14c80","accentText":"#ffffff"}""",
+        ToolbarTheme.MidnightViolet =>
+            """{"name":"MidnightViolet","bar":"#141026","surface":"#1e1834","btn":"#2a2248","border":"#42346e","text":"#f5f3ff","muted":"#b2a4d6","accent":"#a855f7","accentText":"#ffffff"}""",
+        _ => // ObsidianGlass
+            """{"name":"ObsidianGlass","bar":"#0c0d0f","surface":"#111214","btn":"#18191c","border":"#27272a","text":"#f4f4f5","muted":"#a1a1aa","accent":"#2563eb","accentText":"#ffffff"}"""
+    };
 }
