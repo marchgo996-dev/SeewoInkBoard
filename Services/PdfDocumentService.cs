@@ -27,7 +27,7 @@ public sealed class PdfDocumentService
         return PageCount > 0;
     }
 
-    public async Task<BitmapSource?> RenderPageAsync(int pageIndex, double targetWidthPx = 1600)
+    public async Task<BitmapSource?> RenderPageAsync(int pageIndex, double targetWidthPx = 2200)
     {
         if (_doc == null || pageIndex < 0 || pageIndex >= PageCount)
             return null;
@@ -35,7 +35,7 @@ public sealed class PdfDocumentService
         using var page = _doc.GetPage((uint)pageIndex);
         double srcW = Math.Max(1.0, page.Size.Width);
         double srcH = Math.Max(1.0, page.Size.Height);
-        double scale = Math.Clamp(targetWidthPx / srcW, 1.0, 2.5);
+        double scale = Math.Clamp(targetWidthPx / srcW, 1.2, 3.5);
 
         var options = new PdfPageRenderOptions
         {

@@ -277,6 +277,13 @@ public sealed class AppSettings
     /// <summary>启用笔迹柔和光晕（默认关闭，仅激光笔保留光晕）</summary>
     public bool EnableInkGlow { get; set; } = false;
     public bool EnableScribbleErase { get; set; } = true;
+    /// <summary>涂抹清除所需来回折返次数（默认 6 个来回，可调 2~10）</summary>
+    public int ScribbleEraseReversals { get; set; } = 6;
+    /// <summary>自动内存优化：当工作集内存超过阈值时自动清理缓存并回收内存</summary>
+    public bool AutoMemoryOptimize { get; set; } = true;
+    public int AutoMemoryThresholdMb { get; set; } = 480;
+    /// <summary>工具栏自定义隐藏的按钮键名列表</summary>
+    public List<string> HiddenDockTools { get; set; } = new();
     public bool EnablePalmEraser { get; set; } = true;
     public double PalmThresholdPx { get; set; } = 40.0;
     public bool EnablePptSync { get; set; } = true;

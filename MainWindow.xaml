@@ -27,8 +27,8 @@
             <!-- 图片背景 -->
             <Image x:Name="BgImage" Stretch="Uniform" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
 
-            <!-- 展台/传屏/照片深色护眼衬底（可调） -->
-            <Border x:Name="MediaBackdropBorder" Background="#FF0B0F17" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <!-- 展台/传屏/照片/PDF/A4 主题色周边衬底（消除生硬黑边） -->
+            <Border x:Name="MediaBackdropBorder" Background="{DynamicResource MediaBackdropBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
 
             <!-- 实物展台 / 手机照片 / 实时传屏画面（支持双指拖动/滚轮平移 + 缩放 + 旋转） -->
             <Image x:Name="CameraFeedImage"
@@ -62,7 +62,7 @@
                 </UniformGrid.RenderTransform>
             </UniformGrid>
 
-            <!-- PDF 讲义展示层（支持默认连续滚动模式 + 单页翻页模式，笔迹与页面严格同步） -->
+            <!-- PDF / A4 分页展示层（支持缩放与平移，笔迹与页面严格同步） -->
             <Image x:Name="PdfSinglePageImage"
                    Stretch="Uniform"
                    HorizontalAlignment="Stretch"
@@ -72,7 +72,10 @@
                    RenderOptions.BitmapScalingMode="HighQuality"
                    RenderTransformOrigin="0.5,0.5">
                 <Image.RenderTransform>
-                    <ScaleTransform x:Name="PdfSingleScaleTransform" ScaleX="1" ScaleY="1"/>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="PdfSingleScaleTransform" ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform x:Name="PdfSinglePanTransform" X="0" Y="0"/>
+                    </TransformGroup>
                 </Image.RenderTransform>
             </Image>
 
@@ -330,9 +333,14 @@
                             <CheckBox x:Name="PopChkHoldShape" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
                             <TextBlock Text="长按绘制规则形状" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
                         </DockPanel>
-                        <DockPanel Margin="2,0,2,10">
+                        <DockPanel Margin="2,0,2,6">
                             <CheckBox x:Name="PopChkScribbleErase" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
                             <TextBlock Text="涂抹清除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DockPanel Margin="2,0,2,10">
+                            <TextBlock Text="涂抹来回次数" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="PopScribbleValueText" Text="6 次" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="32" TextAlignment="Right"/>
+                            <Slider x:Name="PopScribbleSlider" Minimum="2" Maximum="10" IsSnapToTickEnabled="True" TickFrequency="1" Value="6" VerticalAlignment="Center" ValueChanged="PopScribbleSlider_ValueChanged"/>
                         </DockPanel>
                         <Button Style="{StaticResource PillButtonStyle}" HorizontalContentAlignment="Stretch" Padding="8,7" Click="BtnOpenSettings_Click">
                             <DockPanel>
@@ -449,6 +457,7 @@
                     <StackPanel Width="340">
                         <TextBlock Text="课堂工具" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,8"/>
                         <UniformGrid Columns="2">
+                            <Button Content="板中板" Style="{StaticResource PillButtonStyle}" Click="BtnOpenMiniBoard_Click"/>
                             <Button Content="贴纸库" Style="{StaticResource PillButtonStyle}" Click="BtnOpenStickers_Click"/>
                             <Button Content="闪卡复习" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFlashcards_Click"/>
                             <Button Content="手机扫码投屏" Style="{StaticResource PillButtonStyle}" Click="BtnOpenPhoneCast_Click"/>
@@ -458,6 +467,8 @@
                             <Button Content="聚光灯" Style="{StaticResource PillButtonStyle}" Click="BtnToggleSpotlight_Click"/>
                             <Button Content="打开 PDF" Style="{StaticResource PillButtonStyle}" Click="BtnLoadPdf_Click"/>
                             <Button Content="函数绘图" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click"/>
+                            <Button Content="编辑工具栏" Style="{StaticResource PillButtonStyle}" Click="BtnOpenToolbarEditor_Click"/>
+                            <Button x:Name="BtnToolsOptimizeMemory" Content="内存优化" Style="{StaticResource PillButtonStyle}" Click="BtnOptimizeMemory_Click"/>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -527,8 +538,17 @@
                     <Border.Effect>
                         <DropShadowEffect Color="Black" BlurRadius="24" ShadowDepth="5" Opacity="0.45"/>
                     </Border.Effect>
-                    <StackPanel Width="320">
-                        <TextBlock Text="选择新页面模板" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,8"/>
+                    <StackPanel Width="340">
+                        <TextBlock x:Name="AddPagePromptTitle" Text="选择新页面纸张底色与模板" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="4,0,0,8"/>
+                        <StackPanel Orientation="Horizontal" Margin="2,0,2,10" VerticalAlignment="Center">
+                            <TextBlock Text="纸张底色：" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="PaperBgColor_Click" ToolTip="纯净白"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFDF6E3" Tag="#FFFDF6E3" Click="PaperBgColor_Click" ToolTip="护眼米黄"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFE2E8F0" Tag="#FFE2E8F0" Click="PaperBgColor_Click" ToolTip="淡雅灰"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF1D3C34" Tag="#FF1D3C34" Click="PaperBgColor_Click" ToolTip="黑板绿"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF181B22" Tag="#FF181B22" Click="PaperBgColor_Click" ToolTip="深空黑"/>
+                            <Button Content="自定义" Style="{StaticResource PillButtonStyle}" Padding="7,3" FontSize="11" Margin="4,0,0,0" Click="BtnCustomPaperBgColor_Click"/>
+                        </StackPanel>
                         <UniformGrid Columns="2">
                             <Button Content="A4 竖版空白" Style="{StaticResource PillButtonStyle}" Tag="A4Portrait" Click="AddPageTemplate_Click"/>
                             <Button Content="A4 横版空白" Style="{StaticResource PillButtonStyle}" Tag="A4Landscape" Click="AddPageTemplate_Click"/>
@@ -559,6 +579,33 @@
                         <Button x:Name="BtnLassoDuplicate" Content="复制" Style="{StaticResource PillButtonStyle}" Padding="9,4" Click="BtnLassoDuplicate_Click"/>
                         <Button x:Name="BtnLassoDelete" Content="删除" Style="{StaticResource PillButtonStyle}" Background="#38EF4444" Foreground="#FFFCA5A5" Padding="9,4" Click="BtnLassoDelete_Click"/>
                         <Button Content="取消" Style="{StaticResource PillButtonStyle}" Padding="9,4" Click="BtnLassoClear_Click"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- A4 分页模式专属悬浮控制条（支持翻页、加页、缩放与高清导出PDF） -->
+                <Border x:Name="A4ControlBar"
+                        Visibility="Collapsed"
+                        HorizontalAlignment="Center"
+                        Margin="0,0,0,8"
+                        Background="{DynamicResource DockBgBrush}"
+                        BorderBrush="{DynamicResource DockBorderBrush}"
+                        BorderThickness="1"
+                        CornerRadius="14"
+                        Padding="10,6">
+                    <Border.Effect>
+                        <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.28"/>
+                    </Border.Effect>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="A4 分页" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" Margin="4,0,8,0"/>
+                        <Button Content="◀" Style="{StaticResource ToolButtonStyle}" Padding="7,3" Click="BtnA4Prev_Click" ToolTip="上一页"/>
+                        <TextBlock x:Name="A4PageIndicatorText" Text="1 / 1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"/>
+                        <Button Content="▶" Style="{StaticResource ToolButtonStyle}" Padding="7,3" Click="BtnA4Next_Click" ToolTip="下一页"/>
+                        <Button Content="＋加页" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Margin="6,0,0,0" Click="BtnAddPage_Click" ToolTip="选择背景与模板新增一页 A4"/>
+                        <Button Content="导出PDF" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Margin="3,0,0,0" Click="BtnExportPdf_Click" ToolTip="高清导出所有 A4 页面为 PDF"/>
+                        <Button Content="－" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Margin="4,0,0,0" Click="BtnA4ZoomOut_Click" ToolTip="缩小页面"/>
+                        <Button x:Name="BtnA4ZoomReset" Content="100%" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="11" Click="BtnA4ZoomReset_Click" ToolTip="重置缩放"/>
+                        <Button Content="＋" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnA4ZoomIn_Click" ToolTip="放大页面"/>
+                        <Button Content="✕" Style="{StaticResource ToolButtonStyle}" Foreground="#FFEF4444" Click="BtnExitA4Mode_Click" ToolTip="退出 A4 分页模式"/>
                     </StackPanel>
                 </Border>
 
@@ -619,6 +666,7 @@
                         <ToggleButton x:Name="BtnCameraMirror" Content="镜像" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnCameraMirror_Click"/>
                         <ToggleButton x:Name="BtnCameraFreeze" Content="定格" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnCameraFreeze_Click"/>
                         <ToggleButton x:Name="BtnScanEnhance" Content="扫描增强" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Click="BtnScanEnhance_Click" ToolTip="文档扫描增强"/>
+                        <Button Content="导出PDF" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Margin="3,0,0,0" Click="BtnExportPhoneCastPdf_Click" ToolTip="将手机传屏照片/当前展台画面高清导出为 PDF"/>
                         <Button Content="－" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnCameraZoomOut_Click" ToolTip="缩小画面"/>
                         <Button x:Name="BtnCameraZoomReset" Content="1.0x" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="11" Click="BtnCameraZoomReset_Click" ToolTip="点击重置为自适应 1.0x"/>
                         <Button Content="＋" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnCameraZoomIn_Click" ToolTip="放大画面"/>
@@ -731,7 +779,7 @@
                             </ToggleButton>
 
                             <!-- 清屏 -->
-                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnClear_Click" ToolTip="清空当前页笔迹">
+                            <Button x:Name="BtnClear" Style="{StaticResource IcaDockButtonStyle}" Click="BtnClear_Click" ToolTip="清空当前页笔迹">
                                 <StackPanel>
                                     <ic:SymbolIcon Symbol="Delete" FontSize="18" HorizontalAlignment="Center"/>
                                     <TextBlock Text="清屏" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>

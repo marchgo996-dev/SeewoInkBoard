@@ -1589,14 +1589,16 @@ public static class SeewoStrokeAlgorithm
     /// </summary>
     public static List<InkStrokeData> DetectScribbleEraseTargets(
         InkStrokeData scribble,
-        IReadOnlyList<InkStrokeData> existingStrokes)
+        IReadOnlyList<InkStrokeData> existingStrokes,
+        int requiredReversals = 6)
     {
         var hits = new List<InkStrokeData>();
-        if (scribble.IsShape || scribble.PenStyle == PenStyle.Laser || existingStrokes.Count == 0)
+        if (scribble.IsShape || scribble.PenStyle == PenStyle.Laser || scribble.PenStyle == PenStyle.Tape || existingStrokes.Count == 0)
             return hits;
 
+        int minRev = Math.Clamp(requiredReversals, 2, 12);
         var raw = scribble.RawPoints;
-        if (raw.Count < 10)
+        if (raw.Count < Math.Max(10, minRev * 3))
             return hits;
 
         // 1. 按 10px 步长抽稀轨迹并计算总路程与往返折返次数
@@ -1611,7 +1613,7 @@ public static class SeewoStrokeAlgorithm
                 simplified.Add(raw[i].Position);
             }
         }
-        if (simplified.Count < 5 || totalLen < 120.0)
+        if (simplified.Count < minRev + 2 || totalLen < 120.0)
             return hits;
 
         Rect bounds = new Rect(simplified[0], simplified[0]);
@@ -1622,8 +1624,9 @@ public static class SeewoStrokeAlgorithm
         if (maxDim < 22.0)
             return hits;
 
-        // 密集往返涂抹特征：总路程 / 包围盒最大边 >= 2.6
-        if (totalLen / maxDim < 2.6)
+        // 密集往返涂抹特征：总路程 / 包围盒最大边 >= 阈值
+        double minRatio = Math.Clamp(minRev * 0.62, 2.2, 5.0);
+        if (totalLen / maxDim < minRatio)
             return hits;
 
         int reversals = 0;
@@ -1652,7 +1655,7 @@ public static class SeewoStrokeAlgorithm
             }
         }
 
-        if (reversals < 3)
+        if (reversals < minRev)
             return hits;
 
         // 2. 检查涂抹区域是否与已有笔迹实际相交

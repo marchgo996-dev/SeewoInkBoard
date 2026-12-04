@@ -11,6 +11,7 @@ public partial class FunctionPlotWindow : Window
 {
     private readonly Color _curveColor;
     private readonly double _curveThickness;
+    private Color _axesColor = Color.FromArgb(220, 226, 232, 240);
     private bool _isReady;
 
     public string Expression => ExprInput.Text.Trim();
@@ -54,6 +55,29 @@ public partial class FunctionPlotWindow : Window
     private void ChkAxes_Changed(object sender, RoutedEventArgs e)
     {
         if (_isReady) UpdatePreview();
+    }
+
+    private void AxesColorSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            try
+            {
+                _axesColor = (Color)ColorConverter.ConvertFromString(hex);
+                PreviewAxesPath.Stroke = new SolidColorBrush(_axesColor);
+            }
+            catch { }
+        }
+    }
+
+    private void BtnCustomAxesColor_Click(object sender, RoutedEventArgs e)
+    {
+        var picker = new ColorPickerWindow(_axesColor) { Owner = this };
+        if (picker.ShowDialog() == true)
+        {
+            _axesColor = picker.SelectedColor;
+            PreviewAxesPath.Stroke = new SolidColorBrush(_axesColor);
+        }
     }
 
     private void UpdatePreview()
@@ -139,7 +163,7 @@ public partial class FunctionPlotWindow : Window
             var axesGeo = BuildCleanAxesForRange(canvasPlotRect, XMin, XMax, YMin, YMax, 12);
             result.Add(new InkStrokeData
             {
-                Color = Color.FromArgb(200, 226, 232, 240),
+                Color = _axesColor,
                 BaseThickness = Math.Max(2.2, _curveThickness * 0.42),
                 PenStyle = PenStyle.Ballpoint,
                 ShapeMode = ToolMode.ShapeAxes,

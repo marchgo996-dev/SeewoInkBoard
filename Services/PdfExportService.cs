@@ -22,20 +22,20 @@ public static class PdfExportService
     }
 
     /// <summary>
-    /// 生成一张白板或 A4 模板页面的位图（用于 PDF 中插页、A4 分割显示及导出）
+    /// 生成一张白板或 A4 模板页面的高分辨率位图（2100x2970 ~254 DPI，用于 PDF 中插页、A4 分页显示及高清导出）
     /// </summary>
-    public static BitmapSource RenderTemplatePaperBitmap(PaperTemplate template, Color freeBgColor, int baseWidth = 1240)
+    public static BitmapSource RenderTemplatePaperBitmap(PaperTemplate template, Color freeBgColor, int baseWidth = 2100, Color? paperBgOverride = null)
     {
         bool isLandscape = template is PaperTemplate.A4Landscape or PaperTemplate.A4RuledLandscape or PaperTemplate.A4GridLandscape;
         bool isA4 = template != PaperTemplate.FreeCanvas;
 
-        int w = isA4 ? (isLandscape ? 1754 : 1240) : Math.Max(1280, baseWidth);
-        int h = isA4 ? (isLandscape ? 1240 : 1754) : Math.Max(720, (int)Math.Round(w * 9.0 / 16.0));
+        int w = isA4 ? (isLandscape ? 2970 : 2100) : Math.Max(2100, baseWidth);
+        int h = isA4 ? (isLandscape ? 2100 : 2970) : Math.Max(1182, (int)Math.Round(w * 9.0 / 16.0));
 
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
-            Color bg = isA4 ? Color.FromRgb(255, 255, 255) : freeBgColor;
+            Color bg = paperBgOverride ?? (isA4 ? Color.FromRgb(255, 255, 255) : freeBgColor);
             dc.DrawRectangle(new SolidColorBrush(bg), null, new Rect(0, 0, w, h));
 
             bool drawRuled = template is PaperTemplate.A4RuledPortrait or PaperTemplate.A4RuledLandscape;
@@ -43,11 +43,15 @@ public static class PdfExportService
 
             if (drawRuled || drawGrid)
             {
-                var linePen = new Pen(new SolidColorBrush(Color.FromArgb(60, 100, 116, 139)), 1.2);
+                double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
+                Color lineColor = luma > 140
+                    ? Color.FromArgb(68, 100, 116, 139)
+                    : Color.FromArgb(68, 226, 232, 240);
+                var linePen = new Pen(new SolidColorBrush(lineColor), 1.8);
                 linePen.Freeze();
-                int marginX = 64;
-                int marginY = 76;
-                int step = drawGrid ? 48 : 56;
+                int marginX = 108;
+                int marginY = 128;
+                int step = drawGrid ? 80 : 94;
 
                 for (int y = marginY; y <= h - marginY; y += step)
                     dc.DrawLine(linePen, new Point(marginX, y), new Point(w - marginX, y));
@@ -59,10 +63,9 @@ public static class PdfExportService
                 }
                 else
                 {
-                    // 横线纸顶部淡红装订参考线
-                    var headPen = new Pen(new SolidColorBrush(Color.FromArgb(85, 239, 68, 68)), 1.6);
+                    var headPen = new Pen(new SolidColorBrush(Color.FromArgb(95, 239, 68, 68)), 2.4);
                     headPen.Freeze();
-                    dc.DrawLine(headPen, new Point(marginX, marginY - 12), new Point(w - marginX, marginY - 12));
+                    dc.DrawLine(headPen, new Point(marginX, marginY - 20), new Point(w - marginX, marginY - 20));
                 }
             }
         }
@@ -74,7 +77,7 @@ public static class PdfExportService
     }
 
     /// <summary>
-    /// 将单页背景（PDF原页 / A4纸 / 白板底色）与该页上的所有笔迹合成为导出位图
+    /// 将单页背景（PDF原页 / A4纸 / 白板底色 / 手机投屏照片）与该页上的所有笔迹合成为高分辨率导出位图
     /// </summary>
     public static BitmapSource CompositePageWithInk(
         BitmapSource? bgBitmap,
@@ -84,12 +87,15 @@ public static class PdfExportService
         double canvasHeight,
         Rect contentRectOnCanvas)
     {
-        int outW = bgBitmap != null ? Math.Clamp(bgBitmap.PixelWidth, 960, 2200) : (int)Math.Clamp(canvasWidth, 1280, 1920);
+        int outW = bgBitmap != null
+            ? Math.Clamp(Math.Max(bgBitmap.PixelWidth, 2100), 2100, 3200)
+            : (int)Math.Clamp(canvasWidth * 2.0, 2200, 3200);
         int outH = bgBitmap != null
             ? (int)Math.Round(outW * (bgBitmap.PixelHeight / (double)Math.Max(1, bgBitmap.PixelWidth)))
-            : (int)Math.Clamp(canvasHeight, 720, 1440);
+            : (int)Math.Clamp(canvasHeight * 2.0, 1240, 2400);
 
         var dv = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(dv, BitmapScalingMode.HighQuality);
         using (var dc = dv.RenderOpen())
         {
             if (bgBitmap != null)
@@ -198,7 +204,7 @@ public static class PdfExportService
         for (int i = 0; i < pageCount; i++)
         {
             var spec = pages[i];
-            byte[] jpeg = EncodeJpeg(spec.PageBitmap, 90);
+            byte[] jpeg = EncodeJpeg(spec.PageBitmap, 95);
             int imgW = spec.PageBitmap.PixelWidth;
             int imgH = spec.PageBitmap.PixelHeight;
             double ptW = spec.PdfWidthPt;

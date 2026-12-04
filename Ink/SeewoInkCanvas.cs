@@ -123,14 +123,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _committedLayer.Transform = _panTransform;
         _activeLayer.Transform = _panTransform;
         _laserGlowLayer.Transform = _panTransform;
-        _laserGlowLayer.Effect = _laserBlurEffect;
+        // 去掉全屏 BlurEffect（每帧全屏模糊是激光笔多了卡顿的根源），改用纯矢量多层柔光描边
         _laserLayer.Transform = _panTransform;
         _overlayLayer.Transform = _panTransform;
 
         Focusable = false;
         IsManipulationEnabled = false;
 
-        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(28) };
+        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _laserTimer.Tick += OnLaserTick;
 
         _holdShapeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
@@ -1129,7 +1129,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             finished.PenStyle != PenStyle.Tape &&
             CurrentPage.Strokes.Count > 0)
         {
-            var targets = SeewoStrokeAlgorithm.DetectScribbleEraseTargets(finished, CurrentPage.Strokes);
+            var targets = SeewoStrokeAlgorithm.DetectScribbleEraseTargets(finished, CurrentPage.Strokes, Settings.ScribbleEraseReversals);
             if (targets.Count > 0)
             {
                 CurrentPage.SaveUndoSnapshot();
@@ -1156,9 +1156,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 CreatedAtMs = now,
                 FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
             });
-            // 上限 24 条并发激光，避免多条激光同时模糊导致卡顿
-            if (_laserTrails.Count > 24)
-                _laserTrails.RemoveRange(0, _laserTrails.Count - 24);
+            // 上限 16 条并发激光，确保大量激光同时书写依然丝滑不掉帧
+            if (_laserTrails.Count > 16)
+                _laserTrails.RemoveRange(0, _laserTrails.Count - 16);
             if (!_laserTimer.IsEnabled)
                 _laserTimer.Start();
             RenderLaserLayer();
@@ -1339,20 +1339,55 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private static void DrawLaserGlow(DrawingContext dc, InkStrokeData stroke, double opacityScale, double spread)
     {
-        if (stroke.CachedGeometry == null) return;
+        Geometry? geo = stroke.IsShape ? stroke.CachedGeometry : EnsureLaserCoreGeometry(stroke);
+        if (geo == null) return;
+
         Color c = stroke.Color;
-        byte a = (byte)Math.Clamp(255 * opacityScale, 0, 255);
-        var glowBrush = new SolidColorBrush(Color.FromArgb(a, c.R, c.G, c.B));
-        glowBrush.Freeze();
-        double penWidth = stroke.IsShape
-            ? Math.Max(3.0, stroke.BaseThickness * (1.2 + spread * 0.65))
-            : Math.Max(2.0, stroke.BaseThickness * (0.45 + spread * 0.35));
-        var glowPen = new Pen(glowBrush, penWidth)
+        double baseW = Math.Max(3.0, stroke.BaseThickness);
+
+        // 纯矢量双层柔光外晕（零全屏 BlurEffect 开销，多条并发依然 60fps 丝滑）
+        byte aOuter = (byte)Math.Clamp(62 * opacityScale, 0, 255);
+        var outerBrush = new SolidColorBrush(Color.FromArgb(aOuter, c.R, c.G, c.B));
+        outerBrush.Freeze();
+        var outerPen = new Pen(outerBrush, baseW * (1.8 + spread * 0.95))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
-        glowPen.Freeze();
-        dc.DrawGeometry(stroke.IsShape ? null : glowBrush, glowPen, stroke.CachedGeometry);
+        outerPen.Freeze();
+        dc.DrawGeometry(null, outerPen, geo);
+
+        byte aInner = (byte)Math.Clamp(115 * opacityScale, 0, 255);
+        var innerBrush = new SolidColorBrush(Color.FromArgb(aInner, c.R, c.G, c.B));
+        innerBrush.Freeze();
+        var innerPen = new Pen(innerBrush, baseW * (1.15 + spread * 0.42))
+        {
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+        };
+        innerPen.Freeze();
+        dc.DrawGeometry(null, innerPen, geo);
+    }
+
+    private static Geometry? EnsureLaserCoreGeometry(InkStrokeData stroke)
+    {
+        var pts = stroke.SmoothedPoints;
+        if (pts.Count < 2)
+            return stroke.CachedGeometry;
+
+        if (stroke.CachedLaserCoreGeometry == null || stroke.CachedLaserCorePointCount != pts.Count)
+        {
+            var centerGeo = new StreamGeometry();
+            using (var ctx = centerGeo.Open())
+            {
+                int endIdx = pts.Count >= 4 ? pts.Count - 1 : pts.Count;
+                ctx.BeginFigure(pts[0].Position, false, false);
+                for (int i = 1; i < endIdx; i++)
+                    ctx.LineTo(pts[i].Position, true, true);
+            }
+            centerGeo.Freeze();
+            stroke.CachedLaserCoreGeometry = centerGeo;
+            stroke.CachedLaserCorePointCount = pts.Count;
+        }
+        return stroke.CachedLaserCoreGeometry;
     }
 
     private static void DrawLaserBody(DrawingContext dc, InkStrokeData stroke, double opacityScale)

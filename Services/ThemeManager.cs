@@ -222,6 +222,13 @@ public static class ThemeManager
         res["IcaHoverBgBrush"] = new SolidColorBrush(hoverBg);
         res["IcaActiveBgBrush"] = new SolidColorBrush(activeBg);
         res["IcaDividerBrush"] = new SolidColorBrush(divider);
+
+        // 展台/传屏/PDF/A4 周边衬底色：严格跟随主题色，消除生硬黑边
+        Color backdrop = Color.FromRgb(
+            (byte)Math.Clamp(panelBottom.R * 0.94 + accent.R * 0.06, 0, 255),
+            (byte)Math.Clamp(panelBottom.G * 0.94 + accent.G * 0.06, 0, 255),
+            (byte)Math.Clamp(panelBottom.B * 0.94 + accent.B * 0.06, 0, 255));
+        res["MediaBackdropBrush"] = new SolidColorBrush(backdrop);
     }
 
     /// <summary>

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="函数表达式绘图"
         Width="520"
-        Height="510"
+        Height="556"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -89,6 +89,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="32"/>
                     <RowDefinition Height="30"/>
+                    <RowDefinition Height="34"/>
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Grid.Column="0" Text="X 范围:" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -106,6 +107,17 @@
                 </StackPanel>
 
                 <CheckBox x:Name="ChkIncludeAxes" Grid.Row="1" Grid.ColumnSpan="4" Content="同时绘制无刻度平面直角坐标系" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Checked="ChkAxes_Changed" Unchecked="ChkAxes_Changed"/>
+
+                <StackPanel Grid.Row="2" Grid.ColumnSpan="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="坐标系颜色:" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FFE2E8F0" Tag="#FFE2E8F0" Click="AxesColorSwatch_Click" ToolTip="浅灰白"/>
+                    <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FF111827" Tag="#FF111827" Click="AxesColorSwatch_Click" ToolTip="深黑"/>
+                    <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FF38BDF8" Tag="#FF38BDF8" Click="AxesColorSwatch_Click" ToolTip="天蓝"/>
+                    <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FF22C55E" Tag="#FF22C55E" Click="AxesColorSwatch_Click" ToolTip="翡翠绿"/>
+                    <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FFF97316" Tag="#FFF97316" Click="AxesColorSwatch_Click" ToolTip="暖橙"/>
+                    <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FFEF4444" Tag="#FFEF4444" Click="AxesColorSwatch_Click" ToolTip="绯红"/>
+                    <Button Content="自定义" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Margin="6,0,0,0" Click="BtnCustomAxesColor_Click"/>
+                </StackPanel>
             </Grid>
 
             <!-- 底部操作 -->
