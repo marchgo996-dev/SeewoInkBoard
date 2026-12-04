@@ -433,7 +433,7 @@
                                         </Border>
 
                                         <TextBlock Grid.Row="2" Grid.Column="0" Text="收笔锐度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="EndTaperStrengthSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="0.92" ValueChanged="BrushSlider_Changed"/>
+                                        <Slider x:Name="EndTaperStrengthSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="0.97" ValueChanged="BrushSlider_Changed"/>
                                         <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="EndTaperStrengthText" Text="72%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
@@ -882,11 +882,22 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
                                         <CheckBox x:Name="ChkPptSync" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="PowerPoint / WPS 演示放映联动" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
                                             <TextBlock Text="放映时自动显示边缘翻页键，并在翻页时自动保存与恢复各页独立笔迹" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
+                                    <DockPanel>
+                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                            <Button Content="立即关闭" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11.5" Margin="0,0,10,0" Click="BtnClosePincoNow_Click"/>
+                                            <CheckBox x:Name="ChkAutoClosePinco" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="每次启动自动关闭希沃品课打开的批注" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="启动软件时自动检测并隐藏/关闭希沃品课自带的批注窗口，避免两套批注层互相遮挡" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

@@ -101,6 +101,7 @@ public partial class SettingsWindow : Window
         PalmThresholdSlider.Value = _settings.PalmThresholdPx;
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
+        ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
 
         // Home Quick Toggles
         SyncHomeQuickToggles();
@@ -290,6 +291,7 @@ public partial class SettingsWindow : Window
         ChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
+        ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
         _isReady = true;
         NotifyChanged();
     }
@@ -592,12 +594,21 @@ public partial class SettingsWindow : Window
         _settings.EnablePalmEraser = ChkPalmEraser.IsChecked == true;
         _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
+        _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
         _settings.ShowStatusBadge = ChkShowStatusBadge.IsChecked == true;
         HomeChkPalm.IsChecked = _settings.EnablePalmEraser;
         HomeChkMultiUser.IsChecked = _settings.EnableMultiUserInk;
         HomeChkPpt.IsChecked = _settings.EnablePptSync;
         _isReady = true;
         NotifyChanged();
+    }
+
+    private void BtnClosePincoNow_Click(object sender, RoutedEventArgs e)
+    {
+        int count = Services.SeewoPincoHelper.HideOrClosePincoAnnotations();
+        MessageBox.Show(this,
+            count > 0 ? $"已关闭/隐藏 {count} 个希沃品课批注窗口。" : "未检测到正在显示的希沃品课批注窗口。",
+            "希沃品课批注联动", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void PalmThreshold_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)

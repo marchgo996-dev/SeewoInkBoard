@@ -126,8 +126,8 @@ public sealed class BrushCurveConfig
     /// <summary>速度响应幂次 Gamma (0.4 ~ 2.0)</summary>
     public double CurveGamma { get; set; } = 1.15;
 
-    /// <summary>收笔笔锋锐度 (0.0 ~ 0.92，越大收笔越尖)</summary>
-    public double EndTaperStrength { get; set; } = 0.72;
+    /// <summary>收笔笔锋锐度 (0.0 ~ 0.96，越大收笔越细尖)</summary>
+    public double EndTaperStrength { get; set; } = 0.86;
 
     /// <summary>收笔笔锋占比长度 (0.10 ~ 0.45)</summary>
     public double EndTaperLengthRatio { get; set; } = 0.28;
@@ -157,8 +157,8 @@ public sealed class BrushCurveConfig
         MaxWidthRatio = 1.06,
         VelocitySensitivity = 0.70,
         CurveGamma = 1.10,
-        EndTaperStrength = 0.42,
-        EndTaperLengthRatio = 0.14
+        EndTaperStrength = 0.78,
+        EndTaperLengthRatio = 0.18
     };
 
     public static BrushCurveConfig SeewoClassic() => new()
@@ -171,8 +171,8 @@ public sealed class BrushCurveConfig
         MaxWidthRatio = 1.18,
         VelocitySensitivity = 1.25,
         CurveGamma = 1.15,
-        EndTaperStrength = 0.72,
-        EndTaperLengthRatio = 0.28
+        EndTaperStrength = 0.88,
+        EndTaperLengthRatio = 0.30
     };
 
     public static BrushCurveConfig SharpCalligraphy() => new()
@@ -263,6 +263,7 @@ public sealed class AppSettings
     public bool EnablePalmEraser { get; set; } = true;
     public double PalmThresholdPx { get; set; } = 40.0;
     public bool EnablePptSync { get; set; } = true;
+    public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
     public bool EnableMultiUserInk { get; set; } = true;
     public WhiteboardPanMode WhiteboardPanMode { get; set; } = WhiteboardPanMode.TwoFingerPan;
     public double WhiteboardScrollStep { get; set; } = 0.65;

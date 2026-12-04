@@ -30,6 +30,7 @@ public static class SettingsPersistence
         public bool EnablePalmEraser { get; set; } = true;
         public double PalmThresholdPx { get; set; } = 40.0;
         public bool EnablePptSync { get; set; } = true;
+        public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
         public bool EnableMultiUserInk { get; set; } = true;
         public WhiteboardPanMode WhiteboardPanMode { get; set; } = WhiteboardPanMode.TwoFingerPan;
         public double WhiteboardScrollStep { get; set; } = 0.65;
@@ -79,6 +80,7 @@ public static class SettingsPersistence
             settings.EnablePalmEraser = dto.EnablePalmEraser;
             settings.PalmThresholdPx = dto.PalmThresholdPx;
             settings.EnablePptSync = dto.EnablePptSync;
+            settings.AutoCloseSeewoPincoAnnotation = dto.AutoCloseSeewoPincoAnnotation;
             settings.EnableMultiUserInk = dto.EnableMultiUserInk;
             settings.WhiteboardPanMode = dto.WhiteboardPanMode;
             settings.WhiteboardScrollStep = Math.Clamp(dto.WhiteboardScrollStep, 0.25, 1.60);
@@ -130,6 +132,7 @@ public static class SettingsPersistence
                 EnablePalmEraser = settings.EnablePalmEraser,
                 PalmThresholdPx = settings.PalmThresholdPx,
                 EnablePptSync = settings.EnablePptSync,
+                AutoCloseSeewoPincoAnnotation = settings.AutoCloseSeewoPincoAnnotation,
                 EnableMultiUserInk = settings.EnableMultiUserInk,
                 WhiteboardPanMode = settings.WhiteboardPanMode,
                 WhiteboardScrollStep = settings.WhiteboardScrollStep,

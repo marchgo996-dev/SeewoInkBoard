@@ -220,16 +220,18 @@ public static class SeewoStrokeAlgorithm
             Math.Max(14.0, baseThickness * 2.8 + endVelocity * 7.5 * cfg.VelocitySensitivity));
         double startTaperAt = totalLen - taperLen;
 
-        double minFactor = Math.Clamp(1.0 - cfg.EndTaperStrength, 0.08, 1.0);
+        double minFactor = Math.Clamp(1.0 - cfg.EndTaperStrength * 1.06, 0.025, 1.0);
         for (int i = n - 1; i >= 0; i--)
         {
             if (cumLen[i] <= startTaperAt)
                 break;
 
             double u = (totalLen - cumLen[i]) / taperLen; // 0(笔尾) -> 1(过渡起点)
+            // 更锐利的二次缓出收尖曲线：前段饱满、末端自然迅速收细为针尖笔锋
             double smoothU = u * u * (3.0 - 2.0 * u);
-            double factor = minFactor + (1.0 - minFactor) * smoothU;
-            fitted[i] = fitted[i] with { Radius = Math.Max(0.45, fitted[i].Radius * factor) };
+            double sharpU = smoothU * Math.Pow(u, 0.35);
+            double factor = minFactor + (1.0 - minFactor) * sharpU;
+            fitted[i] = fitted[i] with { Radius = Math.Max(0.14, fitted[i].Radius * factor) };
         }
 
         return fitted;
@@ -297,7 +299,7 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        // 3 轮半径邻域平滑（完全对齐 seewo-ink-test.html）
+        // 3 轮半径邻域平滑（保留末端笔尖锐度，避免平滑把收尖磨钝）
         var smoothR = new double[n];
         for (int i = 0; i < n; i++) smoothR[i] = points[i].Radius;
         for (int pass = 0; pass < 3; pass++)
@@ -308,6 +310,10 @@ public static class SeewoStrokeAlgorithm
                 tmp[i] = smoothR[i - 1] * 0.25 + smoothR[i] * 0.5 + smoothR[i + 1] * 0.25;
             }
             Array.Copy(tmp, smoothR, n);
+            if (n >= 2)
+                smoothR[n - 1] = Math.Min(smoothR[n - 1], points[n - 1].Radius);
+            if (n >= 3)
+                smoothR[n - 2] = Math.Min(smoothR[n - 2], points[n - 2].Radius * 1.15);
         }
 
         var leftPts = new List<Point>(n);

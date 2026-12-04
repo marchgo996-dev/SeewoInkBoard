@@ -27,7 +27,7 @@ public partial class MainWindow : Window
     private readonly PptSyncService _pptSync = new();
     private readonly CameraService _cameraService = new();
     private readonly PhoneCastServer _phoneCastServer = new();
-    private readonly PdfDocumentService _pdfService = new();
+    private PdfDocumentService? _pdfService;
     private SettingsWindow? _settingsWindow;
     private CountdownWindow? _countdownWindow;
     private RandomPickerWindow? _randomPickerWindow;
@@ -310,6 +310,16 @@ public partial class MainWindow : Window
         UpdateToolbarState();
         PlayDockEntranceAnimation();
         _pptSync.Start();
+
+        if (_settings.AutoCloseSeewoPincoAnnotation)
+        {
+            _ = Task.Run(async () =>
+            {
+                SeewoPincoHelper.HideOrClosePincoAnnotations();
+                await Task.Delay(1800);
+                SeewoPincoHelper.HideOrClosePincoAnnotations();
+            });
+        }
     }
 
     private void PlayDockEntranceAnimation()
@@ -1798,6 +1808,7 @@ public partial class MainWindow : Window
             BgImage.Visibility = Visibility.Collapsed;
 
             ShowToast("正在加载 PDF 讲义...");
+            _pdfService ??= new PdfDocumentService();
             bool ok = await _pdfService.LoadAsync(filePath);
             if (!ok)
             {
@@ -1966,7 +1977,7 @@ public partial class MainWindow : Window
 
     private void UpdatePdfIndicator()
     {
-        int total = Math.Max(_pdfService.PageCount, _pdfPageBitmaps.Count);
+        int total = Math.Max(_pdfService?.PageCount ?? 0, _pdfPageBitmaps.Count);
         PdfPageIndicatorText.Text = $"{_pdfCurrentPageIndex + 1} / {Math.Max(1, total)}";
     }
 
@@ -2044,7 +2055,7 @@ public partial class MainWindow : Window
     private void ClosePdfDocument()
     {
         _hasPdfLoaded = false;
-        _pdfService.Close();
+        _pdfService?.Close();
         _pdfPageBitmaps.Clear();
         _pdfSingleInkPages.Clear();
         PdfScrollPagesPanel.Children.Clear();

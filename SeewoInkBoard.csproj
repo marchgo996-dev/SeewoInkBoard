@@ -10,6 +10,7 @@
     <AssemblyName>SeewoInkBoard</AssemblyName>
     <RootNamespace>SeewoInkBoard</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <Version>1.1.0</Version>
     <AssemblyVersion>1.1.0.0</AssemblyVersion>
@@ -17,6 +18,8 @@
     <Product>SeewoInkBoard 教学白板</Product>
     <Description>类希沃笔锋教学白板、视频背景批注、PDF讲义、实物展台与手机无线传屏工具</Description>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DefaultItemExcludes>$(DefaultItemExcludes);Installer\**;dist\**</DefaultItemExcludes>
   </PropertyGroup>
 
