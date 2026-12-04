@@ -252,6 +252,12 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
+        if (stroke.PenStyle == PenStyle.Tape)
+        {
+            BuildTapeGeometry(stroke);
+            return;
+        }
+
         var fitted = CatmullRomFit(stroke.RawPoints, stroke.CurveConfig.DebouncePasses);
         // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，不再等到松手才计算！）
         if ((stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
@@ -276,6 +282,65 @@ public static class SeewoStrokeAlgorithm
             return;
 
         RebuildStrokeGeometry(stroke);
+    }
+
+    private static void BuildTapeGeometry(InkStrokeData stroke)
+    {
+        if (stroke.RawPoints.Count == 0)
+        {
+            stroke.CachedGeometry = null;
+            stroke.Bounds = Rect.Empty;
+            return;
+        }
+
+        Point start = stroke.RawPoints[0].Position;
+        Point end = stroke.RawPoints[^1].Position;
+
+        // 胶带笔自动水平/垂直微吸附，像方形直尺荧光带一样整齐遮挡文字
+        double dx = end.X - start.X;
+        double dy = end.Y - start.Y;
+        double len = Math.Sqrt(dx * dx + dy * dy);
+        if (len > 12.0)
+        {
+            double angle = Math.Abs(Math.Atan2(dy, dx) * 180.0 / Math.PI);
+            if (angle < 12.0 || angle > 168.0)
+                end = new Point(end.X, start.Y);
+            else if (Math.Abs(angle - 90.0) < 12.0)
+                end = new Point(start.X, end.Y);
+        }
+        else
+        {
+            end = new Point(start.X + Math.Max(20.0, stroke.BaseThickness * 3.0), start.Y);
+        }
+
+        Vector dir = end - start;
+        double segLen = Math.Max(1.0, dir.Length);
+        dir /= segLen;
+        Vector perp = new(-dir.Y, dir.X);
+        double halfH = Math.Clamp(stroke.BaseThickness * 1.9, 10.0, 36.0);
+
+        Point p1 = start + perp * halfH;
+        Point p2 = end + perp * halfH;
+        Point p3 = end - perp * halfH;
+        Point p4 = start - perp * halfH;
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(p1, true, true);
+            ctx.LineTo(p2, true, false);
+            ctx.LineTo(p3, true, false);
+            ctx.LineTo(p4, true, false);
+        }
+        geo.Freeze();
+
+        stroke.SmoothedPoints = new List<InkSamplePoint>
+        {
+            new(start, 0, 0.5, halfH),
+            new(end, 1, 0.5, halfH)
+        };
+        stroke.CachedGeometry = geo;
+        stroke.Bounds = geo.Bounds;
     }
 
     public static void BuildGeometryFromFittedPoints(InkStrokeData stroke, List<InkSamplePoint> points)

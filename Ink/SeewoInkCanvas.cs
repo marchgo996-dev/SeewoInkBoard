@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace SeewoInkBoard.Ink;
@@ -32,14 +33,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly DispatcherTimer _laserTimer;
     private readonly DispatcherTimer _holdShapeTimer;
 
-    // 多人同时书写 & 白板双指拖动/滚动状态
+    // 多人同时书写 & 白板/投屏双指拖动/侧键拖动状态
     private readonly Dictionary<int, Point> _activeTouchPoints = new();
     private readonly Dictionary<int, InkStrokeData> _multiTouchStrokes = new();
     private bool _isTwoFingerPanning;
     private Point _lastTwoFingerMid;
+    private bool _isSideButtonPanning;
+    private Point _lastSidePanPos;
 
     public bool IsWhiteboardMode { get; set; }
     public bool IsScrollDocumentActive { get; set; }
+    public bool IsPanAllowed { get; set; }
     public event EventHandler<Vector>? PanOffsetChanged;
 
     private sealed class LaserTrail
@@ -63,16 +67,34 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private double _activeEraserRadius = 22.0;
     private int? _palmTouchId;
 
-    // 套索选择状态
+    // 套索选择状态（支持自由套索 & 方形套索）
     private readonly List<Point> _lassoLoop = new();
     private readonly List<InkStrokeData> _selectedStrokes = new();
     private Rect _selectionBounds = Rect.Empty;
+    private Point _rectLassoStart;
+    private Rect _rectLassoCurrent = Rect.Empty;
+    private Rect _lastLassoRect = Rect.Empty;
     private bool _isLassoSelecting;
     private bool _isDraggingSelection;
     private bool _selectionMovedOnce;
     private Point _lastSelectionDragPos;
 
-    public bool HasSelection => _selectedStrokes.Count > 0;
+    public bool IsRectLasso { get; set; }
+    public bool HasSelection => _selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty;
+    public bool HasSelectedStrokes => _selectedStrokes.Count > 0;
+    public Rect ActiveLassoScreenBounds
+    {
+        get
+        {
+            Rect logical = !_lastLassoRect.IsEmpty ? _lastLassoRect : _selectionBounds;
+            if (logical.IsEmpty) return Rect.Empty;
+            return new Rect(
+                logical.X + CurrentPage.PanOffset.X,
+                logical.Y + CurrentPage.PanOffset.Y,
+                logical.Width,
+                logical.Height);
+        }
+    }
     public event EventHandler<bool>? SelectionChanged;
 
     public WhiteboardPage CurrentPage { get; private set; } = new();
@@ -190,16 +212,54 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void ClearSelection()
     {
-        if (_selectedStrokes.Count == 0 && _lassoLoop.Count == 0)
+        if (_selectedStrokes.Count == 0 && _lassoLoop.Count == 0 && _lastLassoRect.IsEmpty && _rectLassoCurrent.IsEmpty)
             return;
 
         _selectedStrokes.Clear();
         _lassoLoop.Clear();
         _selectionBounds = Rect.Empty;
+        _rectLassoCurrent = Rect.Empty;
+        _lastLassoRect = Rect.Empty;
         _isLassoSelecting = false;
         _isDraggingSelection = false;
         ClearVisual(_overlayLayer);
         SelectionChanged?.Invoke(this, false);
+    }
+
+    /// <summary>
+    /// 将当前套索选中的笔迹渲染为透明背景位图（用于“存为贴纸 · 仅笔迹”）
+    /// </summary>
+    public BitmapSource? RenderSelectedStrokesToBitmap()
+    {
+        if (_selectedStrokes.Count == 0)
+            return null;
+
+        Rect union = Rect.Empty;
+        foreach (var s in _selectedStrokes)
+        {
+            if (!s.Bounds.IsEmpty)
+                union.Union(s.Bounds);
+        }
+        if (union.IsEmpty || union.Width < 2 || union.Height < 2)
+            return null;
+
+        const double pad = 12.0;
+        int pixelW = Math.Clamp((int)Math.Ceiling(union.Width + pad * 2), 16, 4096);
+        int pixelH = Math.Clamp((int)Math.Ceiling(union.Height + pad * 2), 16, 4096);
+
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.PushTransform(new TranslateTransform(-union.X + pad, -union.Y + pad));
+            foreach (var stroke in _selectedStrokes)
+                DrawStroke(dc, stroke, 1.0);
+            dc.Pop();
+        }
+
+        var rtb = new RenderTargetBitmap(pixelW, pixelH, 96, 96, PixelFormats.Pbgra32);
+        rtb.Render(dv);
+        rtb.Freeze();
+        return rtb;
     }
 
     public void DeleteSelectedStrokes()
@@ -257,7 +317,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         bool autoShapeMode = ToolMode == ToolMode.AutoShape;
         if ((!Settings.ShapeRecognition.Enabled && !autoShapeMode) || _activeStroke == null || _activeStroke.IsShape ||
-            _activeStroke.PenStyle == PenStyle.Highlighter)
+            _activeStroke.PenStyle == PenStyle.Highlighter || _activeStroke.PenStyle == PenStyle.Tape)
         {
             _holdShapeTimer.Stop();
             return;
@@ -323,8 +383,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _activeTouchPoints[id] = screenPos;
 
-        // 白板模式双指拖动 / 向下滚动判定（两指距离 < 240px 判定为单人双指漫游手势；距离较远则判定为多人同时书写！）
-        if (IsWhiteboardMode && Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled && _activeTouchPoints.Count == 2)
+        // 白板 / 投屏模式双指拖动 / 向下滚动判定（两指距离 < 240px 判定为单人双指漫游手势；距离较远则判定为多人同时书写！）
+        if ((IsWhiteboardMode || IsPanAllowed) && (IsPanAllowed || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled) && _activeTouchPoints.Count == 2)
         {
             var pts = _activeTouchPoints.Values.ToList();
             if (Distance(pts[0], pts[1]) < 240.0)
@@ -458,28 +518,28 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseWheel(MouseWheelEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (!IsWhiteboardMode)
+        if (!IsWhiteboardMode && !IsPanAllowed)
             return;
-        if (!IsScrollDocumentActive && Settings.WhiteboardPanMode == WhiteboardPanMode.Disabled)
+        if (!IsScrollDocumentActive && !IsPanAllowed && Settings.WhiteboardPanMode == WhiteboardPanMode.Disabled)
             return;
 
         double step = e.Delta * Math.Clamp(Settings.WhiteboardScrollStep, 0.25, 1.60);
-        Vector delta = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan && !IsScrollDocumentActive
+        Vector delta = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 && (IsPanAllowed || Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan) && !IsScrollDocumentActive
             ? new Vector(step, 0)
             : new Vector(0, step);
 
-        ApplyPanDelta(delta);
+        ApplyPanDelta(delta, forceFreePan: IsPanAllowed && !IsScrollDocumentActive);
         e.Handled = true;
     }
 
-    private void ApplyPanDelta(Vector delta)
+    private void ApplyPanDelta(Vector delta, bool forceFreePan = false)
     {
-        if (IsScrollDocumentActive || Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly)
+        if (IsScrollDocumentActive || (!forceFreePan && !IsPanAllowed && Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly))
         {
             double newY = Math.Min(0, CurrentPage.PanOffset.Y + delta.Y);
             CurrentPage.PanOffset = new Vector(0, newY);
         }
-        else if (Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan)
+        else if (forceFreePan || IsPanAllowed || Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan)
         {
             CurrentPage.PanOffset += delta;
         }
@@ -637,10 +697,38 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     #region Mouse Input
 
+    protected override void OnMouseDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.ChangedButton is MouseButton.XButton1 or MouseButton.XButton2)
+        {
+            if (e.StylusDevice != null || ToolMode == ToolMode.Cursor)
+                return;
+            if (!IsWhiteboardMode && !IsPanAllowed && !IsScrollDocumentActive)
+                return;
+
+            _isSideButtonPanning = true;
+            _lastSidePanPos = e.GetPosition(this);
+            CaptureMouse();
+            e.Handled = true;
+        }
+    }
+
+    protected override void OnMouseUp(MouseButtonEventArgs e)
+    {
+        base.OnMouseUp(e);
+        if (_isSideButtonPanning && e.ChangedButton is MouseButton.XButton1 or MouseButton.XButton2)
+        {
+            _isSideButtonPanning = false;
+            ReleaseMouseCapture();
+            e.Handled = true;
+        }
+    }
+
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || _isPalmErasing)
+        if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || _isPalmErasing || _isSideButtonPanning)
             return;
 
         BeginInput(ToLogical(e.GetPosition(this)), 0.5);
@@ -651,7 +739,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseRightButtonDown(e);
-        if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || !Settings.EnablePalmEraser)
+        if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || !Settings.EnablePalmEraser || _isSideButtonPanning)
             return;
 
         _isRightButtonErasing = true;
@@ -665,6 +753,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         base.OnMouseMove(e);
         if (e.StylusDevice != null)
             return;
+
+        if (_isSideButtonPanning)
+        {
+            Point screenPos = e.GetPosition(this);
+            Vector delta = screenPos - _lastSidePanPos;
+            _lastSidePanPos = screenPos;
+            ApplyPanDelta(delta, forceFreePan: !IsScrollDocumentActive);
+            e.Handled = true;
+            return;
+        }
 
         Point pos = ToLogical(e.GetPosition(this));
 
@@ -735,13 +833,21 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             ClearSelection();
             _isLassoSelecting = true;
-            _lassoLoop.Clear();
-            _lassoLoop.Add(pos);
+            if (IsRectLasso)
+            {
+                _rectLassoStart = pos;
+                _rectLassoCurrent = new Rect(pos, pos);
+            }
+            else
+            {
+                _lassoLoop.Clear();
+                _lassoLoop.Add(pos);
+            }
             RenderLassoOverlay();
             return;
         }
 
-        if (_selectedStrokes.Count > 0)
+        if (HasSelection)
             ClearSelection();
 
         if (ToolMode == ToolMode.Eraser)
@@ -815,6 +921,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
                 foreach (var s in _selectedStrokes)
                     SeewoStrokeAlgorithm.TranslateStroke(s, delta);
+                if (!_lastLassoRect.IsEmpty)
+                    _lastLassoRect.Offset(delta);
                 _lastSelectionDragPos = pos;
                 RecomputeSelectionBounds();
                 RenderCommittedLayer();
@@ -825,7 +933,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isLassoSelecting)
         {
-            if (_lassoLoop.Count == 0 || Distance(_lassoLoop[^1], pos) >= 4.0)
+            if (IsRectLasso)
+            {
+                _rectLassoCurrent = new Rect(_rectLassoStart, pos);
+                RenderLassoOverlay();
+            }
+            else if (_lassoLoop.Count == 0 || Distance(_lassoLoop[^1], pos) >= 4.0)
             {
                 _lassoLoop.Add(pos);
                 RenderLassoOverlay();
@@ -891,8 +1004,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             _isLassoSelecting = false;
             _selectedStrokes.Clear();
-            if (_lassoLoop.Count >= 3)
+            _lastLassoRect = Rect.Empty;
+
+            if (IsRectLasso)
             {
+                if (_rectLassoCurrent.Width >= 14 && _rectLassoCurrent.Height >= 14)
+                {
+                    _lastLassoRect = _rectLassoCurrent;
+                    foreach (var s in CurrentPage.Strokes)
+                    {
+                        if (!s.Bounds.IsEmpty && s.Bounds.IntersectsWith(_lastLassoRect))
+                            _selectedStrokes.Add(s);
+                    }
+                }
+                _rectLassoCurrent = Rect.Empty;
+            }
+            else if (_lassoLoop.Count >= 3)
+            {
+                Rect loopBounds = Rect.Empty;
+                foreach (var pt in _lassoLoop)
+                    loopBounds.Union(pt);
+                if (loopBounds.Width >= 14 && loopBounds.Height >= 14)
+                    _lastLassoRect = loopBounds;
+
                 foreach (var s in CurrentPage.Strokes)
                 {
                     if (s.Bounds.IsEmpty) continue;
@@ -916,9 +1050,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _lassoLoop.Clear();
             RecomputeSelectionBounds();
             RenderLassoOverlay();
-            SelectionChanged?.Invoke(this, _selectedStrokes.Count > 0);
-            if (_selectedStrokes.Count > 0)
-                StatusToastRequested?.Invoke(this, $"已选中 {_selectedStrokes.Count} 条笔迹，可拖动移动");
+            SelectionChanged?.Invoke(this, HasSelection);
+            if (IsRectLasso && !_lastLassoRect.IsEmpty)
+                StatusToastRequested?.Invoke(this, _selectedStrokes.Count > 0
+                    ? $"已框选区域（{_selectedStrokes.Count} 条笔迹），可截屏或存为贴纸"
+                    : "已框选区域，可直接截屏或存为贴纸");
+            else if (_selectedStrokes.Count > 0)
+                StatusToastRequested?.Invoke(this, $"已选中 {_selectedStrokes.Count} 条笔迹，可拖动或存为贴纸");
             return;
         }
 
@@ -963,10 +1101,32 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         SeewoStrokeAlgorithm.FinalizeStroke(finished);
 
+        // 胶带轻点切换揭开/遮盖状态（类似 GoodNotes 胶带复习）
+        if (finished.PenStyle == PenStyle.Tape && finished.RawPoints.Count > 0)
+        {
+            double span = Distance(finished.RawPoints[0].Position, finished.RawPoints[^1].Position);
+            if (span < 12.0)
+            {
+                Point tapPos = finished.RawPoints[0].Position;
+                for (int i = CurrentPage.Strokes.Count - 1; i >= 0; i--)
+                {
+                    var s = CurrentPage.Strokes[i];
+                    if (s.PenStyle == PenStyle.Tape && s.CachedGeometry != null && s.CachedGeometry.FillContains(tapPos))
+                    {
+                        s.IsTapeRevealed = !s.IsTapeRevealed;
+                        RenderCommittedLayer();
+                        StatusToastRequested?.Invoke(this, s.IsTapeRevealed ? "已揭开胶带" : "已重新遮盖胶带");
+                        return;
+                    }
+                }
+            }
+        }
+
         // 涂抹清除（Scribble to Erase）：在已有笔迹上来回涂抹自动擦除
         if (Settings.EnableScribbleErase &&
             !finished.IsShape &&
             finished.PenStyle != PenStyle.Laser &&
+            finished.PenStyle != PenStyle.Tape &&
             CurrentPage.Strokes.Count > 0)
         {
             var targets = SeewoStrokeAlgorithm.DetectScribbleEraseTargets(finished, CurrentPage.Strokes);
@@ -1285,25 +1445,35 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         using var dc = _overlayLayer.RenderOpen();
 
-        if (_isLassoSelecting && _lassoLoop.Count >= 2)
+        if (_isLassoSelecting)
         {
-            var sg = new StreamGeometry();
-            using (var ctx = sg.Open())
+            if (IsRectLasso && !_rectLassoCurrent.IsEmpty)
             {
-                ctx.BeginFigure(_lassoLoop[0], isFilled: true, isClosed: true);
-                for (int i = 1; i < _lassoLoop.Count; i++)
-                    ctx.LineTo(_lassoLoop[i], isStroked: true, isSmoothJoin: true);
+                var fill = new SolidColorBrush(Color.FromArgb(26, 56, 189, 248));
+                var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
+                dc.DrawRectangle(fill, pen, _rectLassoCurrent);
             }
-            var fill = new SolidColorBrush(Color.FromArgb(26, 56, 189, 248));
-            var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
-            dc.DrawGeometry(fill, pen, sg);
+            else if (_lassoLoop.Count >= 2)
+            {
+                var sg = new StreamGeometry();
+                using (var ctx = sg.Open())
+                {
+                    ctx.BeginFigure(_lassoLoop[0], isFilled: true, isClosed: true);
+                    for (int i = 1; i < _lassoLoop.Count; i++)
+                        ctx.LineTo(_lassoLoop[i], isStroked: true, isSmoothJoin: true);
+                }
+                var fill = new SolidColorBrush(Color.FromArgb(26, 56, 189, 248));
+                var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
+                dc.DrawGeometry(fill, pen, sg);
+            }
         }
 
-        if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
+        Rect box = !_lastLassoRect.IsEmpty ? _lastLassoRect : _selectionBounds;
+        if (!box.IsEmpty && (_selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty))
         {
             var fill = new SolidColorBrush(Color.FromArgb(20, 56, 189, 248));
             var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 1.8) { DashStyle = DashStyles.Dash };
-            dc.DrawRoundedRectangle(fill, pen, _selectionBounds, 8, 8);
+            dc.DrawRoundedRectangle(fill, pen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
         }
     }
 
@@ -1420,6 +1590,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         var brush = new SolidColorBrush(renderColor);
         brush.Freeze();
+        if (stroke.PenStyle == PenStyle.Tape && stroke.IsTapeRevealed)
+        {
+            var outlineBrush = new SolidColorBrush(Color.FromArgb(140, baseColor.R, baseColor.G, baseColor.B));
+            outlineBrush.Freeze();
+            var outlinePen = new Pen(outlineBrush, 1.4) { DashStyle = DashStyles.Dash };
+            outlinePen.Freeze();
+            dc.DrawGeometry(brush, outlinePen, stroke.CachedGeometry);
+            return;
+        }
         dc.DrawGeometry(brush, null, stroke.CachedGeometry);
     }
 

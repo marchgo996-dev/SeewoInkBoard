@@ -33,6 +33,7 @@ public enum PenStyle
     SeewoCalligraphy,
     Ballpoint,
     Highlighter,
+    Tape,
     Laser
 }
 
@@ -353,10 +354,15 @@ public sealed class InkStrokeData
     public bool IsShape => ShapeMode is not (ToolMode.Cursor or ToolMode.Pen or ToolMode.AutoShape or ToolMode.Lasso or ToolMode.Eraser);
 
     public byte HighlighterAlpha { get; set; } = 107;
+    /// <summary>胶带笔专属：点击后切换揭示/遮挡状态</summary>
+    public bool IsTapeRevealed { get; set; }
 
     public Color EffectiveRenderColor => PenStyle switch
     {
         PenStyle.Highlighter => Color.FromArgb(HighlighterAlpha, Color.R, Color.G, Color.B),
+        PenStyle.Tape => IsTapeRevealed
+            ? Color.FromArgb(46, Color.R, Color.G, Color.B)
+            : Color.FromArgb(245, Color.R, Color.G, Color.B),
         _ => Color
     };
 }

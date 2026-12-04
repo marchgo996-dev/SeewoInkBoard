@@ -33,6 +33,14 @@ public partial class MainWindow : Window
     private CountdownWindow? _countdownWindow;
     private RandomPickerWindow? _randomPickerWindow;
     private PhoneCastWindow? _phoneCastWindow;
+    private FlashcardWindow? _flashcardWindow;
+
+    // 贴纸库与画布贴纸状态
+    private string _activeStickerFolder = "常用贴纸";
+    private FrameworkElement? _draggingSticker;
+    private Point _stickerDragStart;
+    private double _stickerStartLeft;
+    private double _stickerStartTop;
 
     // 实物展台 & 手机无线传屏 & 扫描增强状态
     private bool _hasCameraActive;
@@ -126,10 +134,24 @@ public partial class MainWindow : Window
         InkCanvas.SelectionChanged += (_, hasSel) =>
         {
             LassoActionBar.Visibility = hasSel ? Visibility.Visible : Visibility.Collapsed;
+            bool hasStrokes = InkCanvas.HasSelectedStrokes;
+            BtnLassoSaveStickerInkOnly.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
+            BtnLassoDuplicate.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
+            BtnLassoDelete.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
+            LassoActionHintText.Text = hasStrokes ? "已选笔迹：" : "已选区域：";
         };
         InkCanvas.PanOffsetChanged += (_, offset) =>
         {
             BtnResetPan.Visibility = offset.Length > 8.0 ? Visibility.Visible : Visibility.Collapsed;
+            StickerPanTransform.X = offset.X;
+            StickerPanTransform.Y = offset.Y;
+            if (_hasPhoneCastActive || _hasCameraActive)
+            {
+                CameraPanTransform.X = offset.X;
+                CameraPanTransform.Y = offset.Y;
+                MultiPhotoPanTransform.X = offset.X;
+                MultiPhotoPanTransform.Y = offset.Y;
+            }
             if ((_hasPdfLoaded && _isPdfScrollMode) || _isA4ScrollMode)
             {
                 PdfScrollTransform.X = offset.X;
@@ -664,6 +686,7 @@ public partial class MainWindow : Window
             InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
         }
 
+        StickerOverlayCanvas.IsHitTestVisible = mode is ToolMode.Lasso or ToolMode.Cursor;
         UpdateStatusBadge();
     }
 
@@ -801,6 +824,7 @@ public partial class MainWindow : Window
         HidePopoverAnimated(ShapePopover);
         HidePopoverAnimated(BgPopover);
         HidePopoverAnimated(ToolsPopover);
+        HidePopoverAnimated(StickerPopover);
         HidePopoverAnimated(AddPageTemplatePopover);
         BtnBackgroundPanel.IsChecked = false;
         BtnTools.IsChecked = false;
@@ -913,13 +937,310 @@ public partial class MainWindow : Window
     private void ToolLasso_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
+        if (InkCanvas.ToolMode == ToolMode.Lasso)
+        {
+            InkCanvas.ClearSelection();
+            InkCanvas.IsRectLasso = !InkCanvas.IsRectLasso;
+            LassoBtnLabel.Text = InkCanvas.IsRectLasso ? "方框" : "套索";
+            ShowToast(InkCanvas.IsRectLasso
+                ? "已切换为方形套索（支持直接截屏与存为贴纸）"
+                : "已切换为自由套索");
+            return;
+        }
+
         ApplyToolMode(ToolMode.Lasso);
-        ShowToast("套索模式：圈选笔迹后可拖动移动、复制或删除");
+        LassoBtnLabel.Text = InkCanvas.IsRectLasso ? "方框" : "套索";
+        ShowToast(InkCanvas.IsRectLasso
+            ? "方形套索：框选后可直接截屏或存为贴纸（再点切换自由套索）"
+            : "套索模式：圈选笔迹后可拖动或存为贴纸（再点切换方形套索）");
     }
 
     private void BtnLassoDuplicate_Click(object sender, RoutedEventArgs e) => InkCanvas.DuplicateSelectedStrokes();
     private void BtnLassoDelete_Click(object sender, RoutedEventArgs e) => InkCanvas.DeleteSelectedStrokes();
     private void BtnLassoClear_Click(object sender, RoutedEventArgs e) => InkCanvas.ClearSelection();
+
+    private BitmapSource? CaptureRegionBitmap(Rect screenRect)
+    {
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        var clamped = Rect.Intersect(screenRect, new Rect(0, 0, w, h));
+        if (clamped.IsEmpty || clamped.Width < 8 || clamped.Height < 8)
+            return null;
+
+        var uiVis = UiOverlayCanvas.Visibility;
+        var statusVis = StatusBadge.Visibility;
+        var toastVis = ToastBadge.Visibility;
+        var pptL = PptLeftFlipBtn.Visibility;
+        var pptR = PptRightFlipBtn.Visibility;
+
+        try
+        {
+            UiOverlayCanvas.Visibility = Visibility.Collapsed;
+            StatusBadge.Visibility = Visibility.Collapsed;
+            ToastBadge.Visibility = Visibility.Collapsed;
+            PptLeftFlipBtn.Visibility = Visibility.Collapsed;
+            PptRightFlipBtn.Visibility = Visibility.Collapsed;
+            RootGrid.UpdateLayout();
+
+            int fullW = Math.Max(1, (int)Math.Round(w));
+            int fullH = Math.Max(1, (int)Math.Round(h));
+            var rtb = new RenderTargetBitmap(fullW, fullH, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(RootGrid);
+
+            int cropX = Math.Clamp((int)Math.Floor(clamped.X), 0, fullW - 1);
+            int cropY = Math.Clamp((int)Math.Floor(clamped.Y), 0, fullH - 1);
+            int cropW = Math.Clamp((int)Math.Ceiling(clamped.Width), 1, fullW - cropX);
+            int cropH = Math.Clamp((int)Math.Ceiling(clamped.Height), 1, fullH - cropY);
+
+            var cropped = new CroppedBitmap(rtb, new Int32Rect(cropX, cropY, cropW, cropH));
+            cropped.Freeze();
+            return cropped;
+        }
+        finally
+        {
+            UiOverlayCanvas.Visibility = uiVis;
+            StatusBadge.Visibility = statusVis;
+            ToastBadge.Visibility = toastVis;
+            PptLeftFlipBtn.Visibility = pptL;
+            PptRightFlipBtn.Visibility = pptR;
+        }
+    }
+
+    private void BtnLassoScreenshot_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        // 先清除套索虚线框再截屏，避免把虚线框截进图片
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null) return;
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "保存选区截图",
+            Filter = "PNG 图片 (*.png)|*.png",
+            FileName = $"选区截图_{DateTime.Now:yyyyMMdd_HHmmss}.png"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var fs = new FileStream(dlg.FileName, FileMode.Create, FileAccess.Write);
+            encoder.Save(fs);
+            ShowToast($"已保存选区截图：{System.IO.Path.GetFileName(dlg.FileName)}");
+        }
+    }
+
+    private void BtnLassoSaveStickerWithBg_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null) return;
+
+        StickerLibraryService.SaveSticker(_activeStickerFolder, bmp);
+        ShowToast($"已存为贴纸（含背景）→「{_activeStickerFolder}」");
+    }
+
+    private void BtnLassoSaveStickerInkOnly_Click(object sender, RoutedEventArgs e)
+    {
+        var bmp = InkCanvas.RenderSelectedStrokesToBitmap();
+        if (bmp == null)
+        {
+            ShowToast("选区内没有可保存的笔迹");
+            return;
+        }
+
+        StickerLibraryService.SaveSticker(_activeStickerFolder, bmp);
+        InkCanvas.ClearSelection();
+        ShowToast($"已存为透明贴纸（仅笔迹）→「{_activeStickerFolder}」");
+    }
+
+    private void BtnOpenStickers_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = StickerPopover.Visibility != Visibility.Visible;
+        CloseAllPopovers();
+        if (show)
+        {
+            RefreshStickerPopover();
+            ShowPopoverAnimated(StickerPopover);
+        }
+    }
+
+    private void RefreshStickerPopover()
+    {
+        var folders = StickerLibraryService.GetFolders();
+        if (!folders.Contains(_activeStickerFolder) && folders.Count > 0)
+            _activeStickerFolder = folders[0];
+
+        StickerFoldersPanel.Children.Clear();
+        foreach (string folder in folders)
+        {
+            bool isActive = string.Equals(folder, _activeStickerFolder, StringComparison.OrdinalIgnoreCase);
+            var tab = new ToggleButton
+            {
+                Content = folder,
+                IsChecked = isActive,
+                Style = (Style)FindResource("ToolToggleStyle"),
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(0, 0, 6, 0),
+                FontSize = 11.5
+            };
+            string captured = folder;
+            tab.Click += (_, _) =>
+            {
+                _activeStickerFolder = captured;
+                RefreshStickerPopover();
+            };
+            StickerFoldersPanel.Children.Add(tab);
+        }
+
+        StickerThumbPanel.Children.Clear();
+        var items = StickerLibraryService.GetStickers(_activeStickerFolder);
+        StickerEmptyHint.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var item in items)
+        {
+            var thumbBmp = StickerLibraryService.LoadBitmap(item.FilePath, 140);
+            if (thumbBmp == null) continue;
+
+            var card = new Border
+            {
+                Width = 84,
+                Height = 84,
+                Margin = new Thickness(4),
+                Padding = new Thickness(6),
+                CornerRadius = new CornerRadius(10),
+                Background = (Brush)FindResource("PanelBgBrush"),
+                BorderBrush = (Brush)FindResource("CardBorderBrush"),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = "左键放置到画布 / 右键删除贴纸",
+                Child = new Image
+                {
+                    Source = thumbBmp,
+                    Stretch = Stretch.Uniform
+                }
+            };
+            string path = item.FilePath;
+            card.MouseLeftButtonUp += (_, _) =>
+            {
+                PlaceStickerOnCanvas(path);
+                HidePopoverAnimated(StickerPopover);
+            };
+            card.MouseRightButtonUp += (_, _) =>
+            {
+                StickerLibraryService.DeleteSticker(path);
+                RefreshStickerPopover();
+                ShowToast("已删除贴纸");
+            };
+            StickerThumbPanel.Children.Add(card);
+        }
+    }
+
+    private void BtnCreateStickerFolder_Click(object sender, RoutedEventArgs e)
+    {
+        string? created = StickerLibraryService.CreateFolder(NewStickerFolderBox.Text);
+        if (string.IsNullOrWhiteSpace(created))
+        {
+            ShowToast("请输入有效的贴纸夹名称");
+            return;
+        }
+        _activeStickerFolder = created;
+        NewStickerFolderBox.Text = string.Empty;
+        RefreshStickerPopover();
+        ShowToast($"已创建贴纸夹「{created}」");
+    }
+
+    private void PlaceStickerOnCanvas(string filePath)
+    {
+        var bmp = StickerLibraryService.LoadBitmap(filePath);
+        if (bmp == null) return;
+
+        double maxSide = 260.0;
+        double scale = Math.Min(1.0, maxSide / Math.Max(bmp.PixelWidth, bmp.PixelHeight));
+        double w = Math.Max(48, bmp.PixelWidth * scale);
+        double h = Math.Max(48, bmp.PixelHeight * scale);
+
+        var stickerBorder = new Border
+        {
+            Width = w,
+            Height = h,
+            Background = Brushes.Transparent,
+            Cursor = Cursors.SizeAll,
+            ToolTip = "拖动移动贴纸 / 右键删除",
+            Child = new Image
+            {
+                Source = bmp,
+                Stretch = Stretch.Uniform
+            }
+        };
+
+        stickerBorder.MouseLeftButtonDown += (s, args) =>
+        {
+            _draggingSticker = stickerBorder;
+            _stickerDragStart = args.GetPosition(StickerOverlayCanvas);
+            _stickerStartLeft = Canvas.GetLeft(stickerBorder);
+            _stickerStartTop = Canvas.GetTop(stickerBorder);
+            stickerBorder.CaptureMouse();
+            args.Handled = true;
+        };
+        stickerBorder.MouseMove += (s, args) =>
+        {
+            if (_draggingSticker == stickerBorder && args.LeftButton == MouseButtonState.Pressed)
+            {
+                Point cur = args.GetPosition(StickerOverlayCanvas);
+                Canvas.SetLeft(stickerBorder, _stickerStartLeft + (cur.X - _stickerDragStart.X));
+                Canvas.SetTop(stickerBorder, _stickerStartTop + (cur.Y - _stickerDragStart.Y));
+                args.Handled = true;
+            }
+        };
+        stickerBorder.MouseLeftButtonUp += (s, args) =>
+        {
+            if (_draggingSticker == stickerBorder)
+            {
+                _draggingSticker = null;
+                stickerBorder.ReleaseMouseCapture();
+                args.Handled = true;
+            }
+        };
+        stickerBorder.MouseRightButtonUp += (s, args) =>
+        {
+            StickerOverlayCanvas.Children.Remove(stickerBorder);
+            args.Handled = true;
+        };
+
+        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double left = (screenW - w) * 0.5 - StickerPanTransform.X;
+        double top = (screenH - h) * 0.45 - StickerPanTransform.Y;
+        Canvas.SetLeft(stickerBorder, left);
+        Canvas.SetTop(stickerBorder, top);
+        StickerOverlayCanvas.Children.Add(stickerBorder);
+        ShowToast("已放置贴纸（套索/鼠标模式下可拖动，右键删除）");
+    }
+
+    private void BtnClearCanvasStickers_Click(object sender, RoutedEventArgs e)
+    {
+        StickerOverlayCanvas.Children.Clear();
+        ShowToast("已清空画布上的贴纸");
+    }
+
+    private void BtnOpenFlashcards_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_flashcardWindow != null && _flashcardWindow.IsLoaded)
+        {
+            _flashcardWindow.Activate();
+            return;
+        }
+        _flashcardWindow = new FlashcardWindow { Owner = this };
+        _flashcardWindow.Closed += (_, _) => _flashcardWindow = null;
+        _flashcardWindow.Show();
+    }
 
     private void BtnOpenCountdown_Click(object sender, RoutedEventArgs e)
     {
@@ -1075,6 +1396,7 @@ public partial class MainWindow : Window
             BtnStyleCalligraphy.IsChecked = style == PenStyle.SeewoCalligraphy;
             BtnStyleBallpoint.IsChecked = style == PenStyle.Ballpoint;
             BtnStyleHighlighter.IsChecked = style == PenStyle.Highlighter;
+            BtnStyleTape.IsChecked = style == PenStyle.Tape;
             BtnStyleLaser.IsChecked = style == PenStyle.Laser;
             SyncPenPopoverFromSettings();
             ApplyToolMode(ToolMode.Pen);
@@ -1097,6 +1419,7 @@ public partial class MainWindow : Window
         {
             PenStyle.Ballpoint => "圆珠笔",
             PenStyle.Highlighter => "荧光笔",
+            PenStyle.Tape => "胶带（遮盖/轻点揭开）",
             PenStyle.Laser => "激光笔",
             _ => "钢笔"
         };
@@ -1470,6 +1793,7 @@ public partial class MainWindow : Window
             }
 
             _hasPhoneCastActive = true;
+            InkCanvas.IsPanAllowed = true;
             BtnPhoneCastDock.IsChecked = true;
             if (_phoneCastWindow == null || !_phoneCastWindow.IsLoaded)
             {
@@ -1644,6 +1968,11 @@ public partial class MainWindow : Window
     private void StopPhoneCast()
     {
         _hasPhoneCastActive = false;
+        InkCanvas.IsPanAllowed = _hasCameraActive;
+        CameraPanTransform.X = 0;
+        CameraPanTransform.Y = 0;
+        MultiPhotoPanTransform.X = 0;
+        MultiPhotoPanTransform.Y = 0;
         _phoneCastFirstFrameReceived = false;
         _isMultiPhotoGridMode = false;
         _isScanEnhanced = false;
@@ -1687,6 +2016,7 @@ public partial class MainWindow : Window
             }
 
             _hasCameraActive = true;
+            InkCanvas.IsPanAllowed = true;
             _cameraZoom = 1.0;
             BtnVisualizerDock.IsChecked = true;
             ApplyMediaFitMode();
@@ -1710,6 +2040,9 @@ public partial class MainWindow : Window
     private async Task StopCameraAsync()
     {
         _hasCameraActive = false;
+        InkCanvas.IsPanAllowed = _hasPhoneCastActive;
+        CameraPanTransform.X = 0;
+        CameraPanTransform.Y = 0;
         BtnVisualizerDock.IsChecked = false;
         await _cameraService.StopAsync();
         CameraFeedImage.Visibility = Visibility.Collapsed;
@@ -1746,6 +2079,11 @@ public partial class MainWindow : Window
     private void BtnCameraZoomReset_Click(object sender, RoutedEventArgs e)
     {
         _cameraZoom = 1.0;
+        InkCanvas.ResetPanOffset();
+        CameraPanTransform.X = 0;
+        CameraPanTransform.Y = 0;
+        MultiPhotoPanTransform.X = 0;
+        MultiPhotoPanTransform.Y = 0;
         ApplyCameraTransform();
         ShowToast("已重置为自适应 1.0x");
     }
