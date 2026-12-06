@@ -1806,6 +1806,13 @@ public static class SeewoStrokeAlgorithm
             ShapeStart = src.ShapeStart,
             ShapeEnd = src.ShapeEnd,
             IsCustomPathClosed = src.IsCustomPathClosed,
+            IsRecognizedByHold = src.IsRecognizedByHold,
+            IsRecognizedPerfectCircle = src.IsRecognizedPerfectCircle,
+            IsRecognizedRegularPolygon = src.IsRecognizedRegularPolygon,
+            IsRecognizedRectangle = src.IsRecognizedRectangle,
+            IsRecognizedDiamond = src.IsRecognizedDiamond,
+            RecognizedCenter = src.RecognizedCenter,
+            RecognizedBaseRect = src.RecognizedBaseRect,
             IsFinalized = src.IsFinalized,
             Bounds = src.Bounds,
             CachedGeometry = src.CachedGeometry
@@ -1814,7 +1821,219 @@ public static class SeewoStrokeAlgorithm
         copy.SmoothedPoints = new List<InkSamplePoint>(src.SmoothedPoints);
         if (src.CustomPathPoints != null)
             copy.CustomPathPoints = new List<Point>(src.CustomPathPoints);
+        if (src.RecognizedBasePoints != null)
+            copy.RecognizedBasePoints = new List<Point>(src.RecognizedBasePoints);
         return copy;
+    }
+
+    /// <summary>
+    /// 获取单个几何图形的原生交互控制点（用于套索点选图形后直接拖拽顶点/端点重塑图形）
+    /// </summary>
+    public static Point[] GetShapeControlPoints(InkStrokeData stroke)
+    {
+        if (!stroke.IsShape)
+            return [];
+
+        if (stroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
+            return [stroke.ShapeStart, stroke.ShapeEnd];
+
+        if (stroke.ShapeMode == ToolMode.ShapeTriangle)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            return
+            [
+                new Point(r.Left + r.Width * 0.5, r.Top),
+                new Point(r.Right, r.Bottom),
+                new Point(r.Left, r.Bottom)
+            ];
+        }
+
+        if (stroke.ShapeMode == ToolMode.ShapeRightTriangle)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            return
+            [
+                new Point(r.Left, r.Top),
+                new Point(r.Left, r.Bottom),
+                new Point(r.Right, r.Bottom)
+            ];
+        }
+
+        if (stroke.ShapeMode == ToolMode.RecognizedParabola && stroke.CustomPathPoints is { Count: >= 3 })
+        {
+            return
+            [
+                stroke.CustomPathPoints[0],
+                stroke.RecognizedCenter,
+                stroke.CustomPathPoints[^1]
+            ];
+        }
+
+        if (stroke.ShapeMode is ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline &&
+            stroke.CustomPathPoints is { Count: >= 2 } &&
+            !stroke.IsRecognizedRectangle)
+        {
+            return stroke.CustomPathPoints.ToArray();
+        }
+
+        // 框体类图形（矩形、圆角矩形、椭圆/圆、菱形、五角星、坐标系，以及识别出的标准矩形）：8 个框点控制点
+        Rect box = stroke.IsRecognizedRectangle && stroke.CustomPathPoints is { Count: >= 4 }
+            ? ComputeBounds(stroke.CustomPathPoints)
+            : new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+        double mx = box.Left + box.Width * 0.5;
+        double my = box.Top + box.Height * 0.5;
+        return
+        [
+            new Point(box.Left, box.Top),      // 0: TL
+            new Point(mx, box.Top),            // 1: TC
+            new Point(box.Right, box.Top),     // 2: TR
+            new Point(box.Right, my),          // 3: MR
+            new Point(box.Right, box.Bottom),  // 4: BR
+            new Point(mx, box.Bottom),         // 5: BC
+            new Point(box.Left, box.Bottom),   // 6: BL
+            new Point(box.Left, my)            // 7: ML
+        ];
+    }
+
+    /// <summary>
+    /// 拖动几何图形的指定控制点并实时重建清晰矢量几何（返回翻转后更新的控制点索引）
+    /// </summary>
+    public static int DragShapeControlPoint(InkStrokeData stroke, int controlIndex, Point newPos, bool snapAxis)
+    {
+        if (!stroke.IsShape || controlIndex < 0)
+            return controlIndex;
+
+        // 1. 直线 / 虚线 / 单向箭头 / 双向箭头：自由拖动任一端点
+        if (stroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
+        {
+            if (controlIndex == 0)
+                stroke.ShapeStart = snapAxis ? SnapLineEndpoint(stroke.ShapeEnd, newPos, 5.0) : newPos;
+            else
+                stroke.ShapeEnd = snapAxis ? SnapLineEndpoint(stroke.ShapeStart, newPos, 5.0) : newPos;
+            RebuildShapeGeometry(stroke);
+            return controlIndex;
+        }
+
+        // 2. 工具栏画出的等腰三角形 / 直角三角形：首次拖顶点即升级为自由三顶点多边形，任意塑形！
+        if (stroke.ShapeMode is ToolMode.ShapeTriangle or ToolMode.ShapeRightTriangle)
+        {
+            var verts = GetShapeControlPoints(stroke).ToList();
+            stroke.ShapeMode = ToolMode.RecognizedPolygon;
+            stroke.IsCustomPathClosed = true;
+            stroke.IsRecognizedRectangle = false;
+            stroke.IsRecognizedDiamond = false;
+            stroke.IsRecognizedRegularPolygon = false;
+            stroke.CustomPathPoints = verts;
+            if (controlIndex < verts.Count)
+                stroke.CustomPathPoints[controlIndex] = newPos;
+            RebuildShapeGeometry(stroke);
+            return controlIndex;
+        }
+
+        // 3. 抛物线：0=左端点，1=抛物线顶点，2=右端点（精确二次贝塞尔穿过三点）
+        if (stroke.ShapeMode == ToolMode.RecognizedParabola && stroke.CustomPathPoints is { Count: >= 3 })
+        {
+            Point p0 = stroke.CustomPathPoints[0];
+            Point vertex = stroke.RecognizedCenter;
+            Point p2 = stroke.CustomPathPoints[^1];
+
+            if (controlIndex == 0) p0 = newPos;
+            else if (controlIndex == 1) { vertex = newPos; stroke.RecognizedCenter = newPos; }
+            else p2 = newPos;
+
+            Point ctrl = new(
+                2.0 * vertex.X - 0.5 * (p0.X + p2.X),
+                2.0 * vertex.Y - 0.5 * (p0.Y + p2.Y));
+
+            const int samples = 36;
+            var curve = new List<Point>(samples + 1);
+            for (int i = 0; i <= samples; i++)
+            {
+                double t = i / (double)samples;
+                double u = 1.0 - t;
+                curve.Add(new Point(
+                    u * u * p0.X + 2.0 * u * t * ctrl.X + t * t * p2.X,
+                    u * u * p0.Y + 2.0 * u * t * ctrl.Y + t * t * p2.Y));
+            }
+            stroke.CustomPathPoints = curve;
+            stroke.RecognizedBasePoints = new List<Point>(curve);
+            RebuildShapeGeometry(stroke);
+            return controlIndex;
+        }
+
+        // 4. 任意多边形 / 折线（非标准矩形）：逐顶点自由拖动
+        if (stroke.ShapeMode is ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline &&
+            stroke.CustomPathPoints is { Count: >= 2 } &&
+            !stroke.IsRecognizedRectangle)
+        {
+            if (controlIndex < stroke.CustomPathPoints.Count)
+            {
+                Point pt = newPos;
+                if (snapAxis && stroke.CustomPathPoints.Count >= 2)
+                {
+                    int prevIdx = (controlIndex - 1 + stroke.CustomPathPoints.Count) % stroke.CustomPathPoints.Count;
+                    pt = SnapLineEndpoint(stroke.CustomPathPoints[prevIdx], pt, 4.5);
+                }
+                stroke.CustomPathPoints[controlIndex] = pt;
+                stroke.RecognizedCenter = ComputeCentroid(stroke.CustomPathPoints);
+                RebuildShapeGeometry(stroke);
+            }
+            return controlIndex;
+        }
+
+        // 5. 框体类图形（矩形、圆角矩形、椭圆/圆、菱形、五角星、坐标系，及识别标准矩形）：8 点重塑并支持丝滑翻转
+        Rect curBox = stroke.IsRecognizedRectangle && stroke.CustomPathPoints is { Count: >= 4 }
+            ? ComputeBounds(stroke.CustomPathPoints)
+            : new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+
+        double left = curBox.Left;
+        double top = curBox.Top;
+        double right = curBox.Right;
+        double bottom = curBox.Bottom;
+
+        switch (controlIndex)
+        {
+            case 0: left = newPos.X; top = newPos.Y; break;      // TL
+            case 1: top = newPos.Y; break;                       // TC
+            case 2: right = newPos.X; top = newPos.Y; break;     // TR
+            case 3: right = newPos.X; break;                     // MR
+            case 4: right = newPos.X; bottom = newPos.Y; break;  // BR
+            case 5: bottom = newPos.Y; break;                    // BC
+            case 6: left = newPos.X; bottom = newPos.Y; break;   // BL
+            case 7: left = newPos.X; break;                      // ML
+        }
+
+        bool flipX = left > right;
+        bool flipY = top > bottom;
+        int nextIndex = controlIndex;
+        if (flipX)
+        {
+            (left, right) = (right, left);
+            nextIndex = nextIndex switch { 0 => 2, 2 => 0, 3 => 7, 7 => 3, 4 => 6, 6 => 4, _ => nextIndex };
+        }
+        if (flipY)
+        {
+            (top, bottom) = (bottom, top);
+            nextIndex = nextIndex switch { 0 => 6, 6 => 0, 1 => 5, 5 => 1, 2 => 4, 4 => 2, _ => nextIndex };
+        }
+
+        if (right - left < 6.0) right = left + 6.0;
+        if (bottom - top < 6.0) bottom = top + 6.0;
+
+        stroke.ShapeStart = new Point(left, top);
+        stroke.ShapeEnd = new Point(right, bottom);
+        stroke.IsRecognizedPerfectCircle = false;
+        stroke.RecognizedCenter = new Point((left + right) * 0.5, (top + bottom) * 0.5);
+        stroke.RecognizedBaseRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+
+        if (stroke.IsRecognizedRectangle)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            stroke.CustomPathPoints = new List<Point> { r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft };
+        }
+
+        RebuildShapeGeometry(stroke);
+        return nextIndex;
     }
 
     #endregion
