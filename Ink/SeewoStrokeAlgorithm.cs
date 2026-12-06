@@ -14,7 +14,7 @@ namespace SeewoInkBoard.Ink;
 /// </summary>
 public static class SeewoStrokeAlgorithm
 {
-    private const double InterpolationStep = 5.0;
+    private const double InterpolationStep = 2.4;
 
     #region 1. 采样与速度压感
 
@@ -243,7 +243,7 @@ public static class SeewoStrokeAlgorithm
         return fitted;
     }
 
-    public static void RebuildStrokeGeometry(InkStrokeData stroke)
+    public static void RebuildStrokeGeometry(InkStrokeData stroke, bool applyTailTaper = true)
     {
         if (stroke.IsShape)
         {
@@ -266,51 +266,13 @@ public static class SeewoStrokeAlgorithm
 
         var fitted = CatmullRomFit(stroke.RawPoints, stroke.CurveConfig.DebouncePasses);
         // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，不再等到松手才计算！）
-        if ((stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
+        if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
         {
             fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig);
         }
 
         stroke.SmoothedPoints = fitted;
         BuildGeometryFromFittedPoints(stroke, fitted);
-    }
-
-    /// <summary>
-    /// 仅为指定原始点切片构建独立笔迹几何体（用于超长笔划 O(1) 分块烘焙与活动尾段实时计算）
-    /// </summary>
-    public static Geometry? BuildSliceGeometry(
-        InkStrokeData stroke,
-        int startRawIndex,
-        int count,
-        bool applyTailTaper)
-    {
-        int total = stroke.RawPoints.Count;
-        if (total == 0 || count <= 0 || startRawIndex >= total)
-            return null;
-
-        int end = Math.Min(total, startRawIndex + count);
-        var slice = stroke.RawPoints.GetRange(startRawIndex, end - startRawIndex);
-        if (slice.Count == 0)
-            return null;
-
-        var fitted = CatmullRomFit(slice, stroke.CurveConfig.DebouncePasses);
-        if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
-        {
-            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig);
-        }
-
-        var temp = new InkStrokeData
-        {
-            Color = stroke.Color,
-            BaseThickness = stroke.BaseThickness,
-            PenStyle = stroke.PenStyle,
-            ShapeMode = stroke.ShapeMode,
-            HighlighterAlpha = stroke.HighlighterAlpha,
-            CurveConfig = stroke.CurveConfig,
-            IsFinalized = !applyTailTaper
-        };
-        BuildGeometryFromFittedPoints(temp, fitted);
-        return temp.CachedGeometry;
     }
 
     public static void FinalizeStroke(InkStrokeData stroke)
@@ -408,19 +370,21 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        // 1 轮轻量半径平滑（兼顾丝滑与极速帧率）
+        // 3 轮半径邻域平滑（保留末端笔尖锐度，避免平滑把收尖磨钝）
         var smoothR = new double[n];
         for (int i = 0; i < n; i++) smoothR[i] = points[i].Radius;
-        if (n >= 3)
+        for (int pass = 0; pass < 3; pass++)
         {
-            var tmp = new double[n];
-            tmp[0] = smoothR[0];
-            tmp[n - 1] = smoothR[n - 1];
+            var tmp = (double[])smoothR.Clone();
             for (int i = 1; i < n - 1; i++)
+            {
                 tmp[i] = smoothR[i - 1] * 0.25 + smoothR[i] * 0.5 + smoothR[i + 1] * 0.25;
-            smoothR = tmp;
-            smoothR[n - 1] = Math.Min(smoothR[n - 1], points[n - 1].Radius);
-            smoothR[n - 2] = Math.Min(smoothR[n - 2], points[n - 2].Radius * 1.15);
+            }
+            Array.Copy(tmp, smoothR, n);
+            if (n >= 2)
+                smoothR[n - 1] = Math.Min(smoothR[n - 1], points[n - 1].Radius);
+            if (n >= 3)
+                smoothR[n - 2] = Math.Min(smoothR[n - 2], points[n - 2].Radius * 1.15);
         }
 
         var leftPts = new List<Point>(n);
@@ -440,7 +404,7 @@ public static class SeewoStrokeAlgorithm
             double nx = -ty;
             double ny = tx;
             var p = points[i].Position;
-            double r = Math.Max(smoothR[i], 0.015);
+            double r = Math.Max(smoothR[i], 0.4);
 
             leftPts.Add(new Point(p.X + nx * r, p.Y + ny * r));
             rightPts.Add(new Point(p.X - nx * r, p.Y - ny * r));
@@ -457,20 +421,19 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        // 实时与落笔使用完全一致的 1 轮平滑，确保松手零变形、所见即所得，同时最大化帧率
-        const int outlinePasses = 1;
+        int outlinePasses = Math.Clamp(stroke.CurveConfig.OutlineSmoothPasses, 0, 4);
         var smoothLeft = SmoothPointsOnly(leftPts, outlinePasses);
         var smoothRight = SmoothPointsOnly(rightPts, outlinePasses);
 
-        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 10);
+        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 16);
         poly.AddRange(smoothLeft);
 
-        // 尾部外凸半圆封帽（4 段轻量封帽）
+        // 尾部外凸半圆封帽（永不内凹）
         Point endP = points[n - 1].Position;
         Point endPrev = points[Math.Max(0, n - 3)].Position;
-        double endR = Math.Max(smoothR[n - 1], 0.015);
+        double endR = Math.Max(smoothR[n - 1], 0.4);
         double endAngle = Math.Atan2(endP.Y - endPrev.Y, endP.X - endPrev.X);
-        const int capSteps = 4;
+        const int capSteps = 8;
         for (int i = 1; i < capSteps; i++)
         {
             double a = endAngle + Math.PI / 2.0 - (Math.PI * i) / capSteps;
@@ -485,7 +448,7 @@ public static class SeewoStrokeAlgorithm
         // 头部外凸半圆封帽
         Point startP = points[0].Position;
         Point startNext = points[Math.Min(n - 1, 2)].Position;
-        double startR = Math.Max(smoothR[0], 0.015);
+        double startR = Math.Max(smoothR[0], 0.4);
         double startAngle = Math.Atan2(startNext.Y - startP.Y, startNext.X - startP.X);
         for (int i = 1; i < capSteps; i++)
         {
@@ -493,20 +456,27 @@ public static class SeewoStrokeAlgorithm
             poly.Add(new Point(startP.X + Math.Cos(a) * startR, startP.Y + Math.Sin(a) * startR));
         }
 
-        // 流畅优先：直接闭合 PolyLineTo（零贝塞尔细分开销，保留完整连续笔锋外形，帧率大幅提升）
+        // 闭合中点二次贝塞尔连接，实现 C1 连续丝滑边缘
         var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
         using (var ctx = geo.Open())
         {
-            if (poly.Count >= 3)
+            int m = poly.Count;
+            if (m >= 3)
             {
-                ctx.BeginFigure(poly[0], isFilled: true, isClosed: true);
-                ctx.PolyLineTo(poly, isStroked: false, isSmoothJoin: false);
+                Point firstMid = Midpoint(poly[m - 1], poly[0]);
+                ctx.BeginFigure(firstMid, isFilled: true, isClosed: true);
+                for (int i = 0; i < m; i++)
+                {
+                    Point curr = poly[i];
+                    Point next = poly[(i + 1) % m];
+                    ctx.QuadraticBezierTo(curr, Midpoint(curr, next), isStroked: true, isSmoothJoin: true);
+                }
             }
-            else if (poly.Count > 0)
+            else if (m > 0)
             {
                 ctx.BeginFigure(poly[0], isFilled: true, isClosed: true);
-                for (int i = 1; i < poly.Count; i++)
-                    ctx.LineTo(poly[i], isStroked: false, isSmoothJoin: false);
+                for (int i = 1; i < m; i++)
+                    ctx.LineTo(poly[i], isStroked: true, isSmoothJoin: true);
             }
         }
 

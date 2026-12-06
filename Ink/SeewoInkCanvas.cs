@@ -20,7 +20,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly DrawingVisual _committedLayer = new();
     private readonly DrawingVisual _activeLayer = new();
     private readonly ContainerVisual _laserTrailsLayer = new();
-    private readonly DrawingVisual _activeLaserLayer = new();
+    private readonly ContainerVisual _activeLaserBakedChunks = new();
+    private readonly DrawingVisual _activeLaserLiveTail = new();
     private readonly DrawingVisual _overlayLayer = new();
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
     private readonly TranslateTransform _panTransform = new();
@@ -30,6 +31,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly DispatcherTimer _laserTimer;
     private readonly DispatcherTimer _holdShapeTimer;
     private double _lastLaserRenderMs;
+    private int _activeLaserBakedUpToIndex;
 
     // 激光笔冻结画刷/画笔缓存（避免实时书写每帧重复分配）
     private (Color Color, double Thickness, double Intensity, double Spread) _cachedLaserKey;
@@ -58,7 +60,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private sealed class LaserTrail
     {
         public required InkStrokeData Stroke { get; init; }
-        public required DrawingVisual Visual { get; init; }
+        public required ContainerVisual Visual { get; init; }
         public double CreatedAtMs { get; set; }
         public double FadeDurationMs { get; init; }
     }
@@ -140,7 +142,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _committedLayer,
             _activeLayer,
             _laserTrailsLayer,
-            _activeLaserLayer,
+            _activeLaserBakedChunks,
+            _activeLaserLiveTail,
             _overlayLayer
         };
 
@@ -150,7 +153,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _committedLayer.Transform = _viewportTransform;
         _activeLayer.Transform = _viewportTransform;
         _laserTrailsLayer.Transform = _viewportTransform;
-        _activeLaserLayer.Transform = _viewportTransform;
+        _activeLaserBakedChunks.Transform = _viewportTransform;
+        _activeLaserLiveTail.Transform = _viewportTransform;
         _overlayLayer.Transform = _viewportTransform;
 
         Focusable = false;
@@ -190,7 +194,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         ApplyPanTransform();
         RenderCommittedLayer();
         ClearVisual(_activeLayer);
-        ClearVisual(_activeLaserLayer);
+        ClearActiveLaserVisuals();
         ClearVisual(_overlayLayer);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -413,6 +417,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (SeewoStrokeAlgorithm.TryRecognizeShape(_activeStroke, cfg, out string recognizedLabel))
         {
+            if (_activeStroke.PenStyle == PenStyle.Laser)
+                ClearActiveLaserVisuals();
             RenderActiveLayer();
             StatusToastRequested?.Invoke(this, $"已自动识别：{recognizedLabel}");
         }
@@ -648,7 +654,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _isDrawing = false;
             _activeStroke = null;
             ClearVisual(_activeLayer);
-            ClearVisual(_activeLaserLayer);
+            ClearActiveLaserVisuals();
         }
 
         _isPalmErasing = true;
@@ -1001,6 +1007,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             // 书写新激光笔迹期间暂停淡出定时器，并将已有轨迹瞬间恢复为 100% 不透明（零重绘）
             _laserTimer.Stop();
+            ClearActiveLaserVisuals();
             if (_laserTrails.Count > 0)
             {
                 double now = _clock.Elapsed.TotalMilliseconds;
@@ -1012,7 +1019,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
             _lastLaserRenderMs = _clock.Elapsed.TotalMilliseconds;
-            RenderActiveLaserLayer();
+            RenderActiveLaserIncremental();
         }
         else
         {
@@ -1164,12 +1171,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
             {
                 if (_activeStroke.PenStyle == PenStyle.Laser)
                 {
-                    // 高回报率触控屏/鼠标下合并到 ~70fps 渲染，采样点一个不丢，大幅降低透明窗口回读开销
+                    // O(1) 分段烘焙渲染：只重算末尾 ≤36 个点的笔尾，画再长也不卡顿
                     if (nowMs - _lastLaserRenderMs >= 14.0)
                     {
                         _lastLaserRenderMs = nowMs;
-                        SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
-                        RenderActiveLaserLayer();
+                        RenderActiveLaserIncremental();
                     }
                 }
                 else
@@ -1264,7 +1270,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isLaserDotActive)
         {
             _isLaserDotActive = false;
-            ClearVisual(_activeLaserLayer);
+            ClearVisual(_activeLaserLiveTail);
             return;
         }
 
@@ -1283,9 +1289,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isDrawing = false;
         var finished = _activeStroke;
         _activeStroke = null;
-        if (finished.PenStyle == PenStyle.Laser)
-            ClearVisual(_activeLaserLayer);
-        else
+        if (finished.PenStyle != PenStyle.Laser)
             ClearVisual(_activeLayer);
 
         // 智能图形画笔模式：松手时若尚未触发停顿识别，再尝试一次自动识别
@@ -1301,6 +1305,65 @@ public sealed class SeewoInkCanvas : FrameworkElement
             {
                 StatusToastRequested?.Invoke(this, $"智能图形：{recognizedLabel}");
             }
+        }
+
+        if (finished.PenStyle == PenStyle.Laser)
+        {
+            double now = _clock.Elapsed.TotalMilliseconds;
+            foreach (var existing in _laserTrails)
+            {
+                existing.CreatedAtMs = now;
+                if (existing.Visual.Opacity < 0.999)
+                    existing.Visual.Opacity = 1.0;
+            }
+
+            ContainerVisual trailVisual;
+            if (finished.IsShape)
+            {
+                SeewoStrokeAlgorithm.FinalizeStroke(finished);
+                ClearActiveLaserVisuals();
+                var shapeVisual = new DrawingVisual();
+                using (var dc = shapeVisual.RenderOpen())
+                {
+                    DrawLaserStroke(dc, finished);
+                }
+                trailVisual = shapeVisual;
+            }
+            else
+            {
+                // 直接复用已烘焙的中间分段 + 烘焙最后一段笔尾（松手瞬间零全笔重建！）
+                var tailVisual = BuildLaserSliceVisual(finished, _activeLaserBakedUpToIndex, finished.RawPoints.Count - 1, applyTailTaper: true);
+                if (_activeLaserBakedChunks.Children.Count == 0)
+                {
+                    trailVisual = tailVisual;
+                }
+                else
+                {
+                    var group = new ContainerVisual();
+                    while (_activeLaserBakedChunks.Children.Count > 0)
+                    {
+                        var child = _activeLaserBakedChunks.Children[0];
+                        _activeLaserBakedChunks.Children.RemoveAt(0);
+                        group.Children.Add(child);
+                    }
+                    group.Children.Add(tailVisual);
+                    trailVisual = group;
+                }
+                ClearActiveLaserVisuals();
+            }
+
+            _laserTrailsLayer.Children.Add(trailVisual);
+            _laserTrails.Add(new LaserTrail
+            {
+                Stroke = finished,
+                Visual = trailVisual,
+                CreatedAtMs = now,
+                FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
+            });
+
+            if (!_laserTimer.IsEnabled)
+                _laserTimer.Start();
+            return;
         }
 
         SeewoStrokeAlgorithm.FinalizeStroke(finished);
@@ -1344,37 +1407,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 StatusToastRequested?.Invoke(this, $"已涂抹清除 {targets.Count} 条笔迹");
                 return;
             }
-        }
-
-        if (finished.PenStyle == PenStyle.Laser)
-        {
-            double now = _clock.Elapsed.TotalMilliseconds;
-            foreach (var existing in _laserTrails)
-            {
-                existing.CreatedAtMs = now;
-                if (existing.Visual.Opacity < 0.999)
-                    existing.Visual.Opacity = 1.0;
-            }
-
-            // 每条激光笔迹只渲染一次到独立 DrawingVisual，后续淡出仅改 Opacity（零重绘/零光栅重建）
-            var trailVisual = new DrawingVisual();
-            using (var dc = trailVisual.RenderOpen())
-            {
-                DrawLaserStroke(dc, finished);
-            }
-
-            _laserTrailsLayer.Children.Add(trailVisual);
-            _laserTrails.Add(new LaserTrail
-            {
-                Stroke = finished,
-                Visual = trailVisual,
-                CreatedAtMs = now,
-                FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
-            });
-
-            if (!_laserTimer.IsEnabled)
-                _laserTimer.Start();
-            return;
         }
 
         CurrentPage.SaveUndoSnapshot();
@@ -1550,10 +1582,88 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _cachedLaserDotBrush = dotBrush;
     }
 
+    private void ClearActiveLaserVisuals()
+    {
+        _activeLaserBakedChunks.Children.Clear();
+        ClearVisual(_activeLaserLiveTail);
+        _activeLaserBakedUpToIndex = 0;
+    }
+
+    private InkStrokeData CreateLaserSliceStroke(InkStrokeData source, int startIdx, int endIdx, bool applyTailTaper)
+    {
+        int count = source.RawPoints.Count;
+        int from = Math.Clamp(startIdx, 0, Math.Max(0, count - 1));
+        int to = Math.Clamp(endIdx, from, Math.Max(0, count - 1));
+
+        var slice = new InkStrokeData
+        {
+            Color = source.Color,
+            BaseThickness = source.BaseThickness,
+            PenStyle = PenStyle.Laser,
+            ShapeMode = ToolMode.Pen,
+            HighlighterAlpha = source.HighlighterAlpha,
+            CurveConfig = source.CurveConfig,
+            FilteredVelocity = source.FilteredVelocity
+        };
+        for (int i = from; i <= to; i++)
+            slice.RawPoints.Add(source.RawPoints[i]);
+
+        SeewoStrokeAlgorithm.RebuildStrokeGeometry(slice, applyTailTaper);
+        return slice;
+    }
+
+    private DrawingVisual BuildLaserSliceVisual(InkStrokeData source, int startIdx, int endIdx, bool applyTailTaper)
+    {
+        var visual = new DrawingVisual();
+        if (source.RawPoints.Count == 0)
+            return visual;
+
+        var slice = CreateLaserSliceStroke(source, startIdx, endIdx, applyTailTaper);
+        using var dc = visual.RenderOpen();
+        DrawLaserStroke(dc, slice);
+        return visual;
+    }
+
+    private void RenderActiveLaserIncremental()
+    {
+        if (!_isDrawing || _activeStroke == null || _activeStroke.PenStyle != PenStyle.Laser)
+            return;
+
+        if (_activeStroke.IsShape)
+        {
+            RenderActiveLaserLayer();
+            return;
+        }
+
+        int total = _activeStroke.RawPoints.Count;
+        if (total == 0)
+            return;
+
+        // 每累积 36 个原始点，将前段烘焙为不可变 DrawingVisual 分段（无收尾尖角，无缝衔接），
+        // 实时层永远只渲染末尾 12~36 个点，单条笔迹无论画多长都是 O(1) 恒定开销！
+        const int tailKeepPoints = 12;
+        const int bakeBatchThreshold = 36;
+
+        while (total - _activeLaserBakedUpToIndex >= bakeBatchThreshold)
+        {
+            int bakeEnd = total - tailKeepPoints;
+            if (bakeEnd <= _activeLaserBakedUpToIndex + 2)
+                break;
+
+            var chunkVisual = BuildLaserSliceVisual(_activeStroke, _activeLaserBakedUpToIndex, bakeEnd, applyTailTaper: false);
+            _activeLaserBakedChunks.Children.Add(chunkVisual);
+            _activeLaserBakedUpToIndex = bakeEnd;
+        }
+
+        var liveSlice = CreateLaserSliceStroke(_activeStroke, _activeLaserBakedUpToIndex, total - 1, applyTailTaper: true);
+        using var dc = _activeLaserLiveTail.RenderOpen();
+        DrawLaserStroke(dc, liveSlice);
+    }
+
     private void RenderActiveLaserLayer()
     {
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
-        using var dc = _activeLaserLayer.RenderOpen();
+        using var dc = _activeLaserLiveTail.RenderOpen();
 
         if (isWritingLaser && _activeStroke != null)
         {
