@@ -1006,6 +1006,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
         }
+        else if (isLaser)
+        {
+            SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
+            _activeStroke.CachedGeometry = BuildLaserPathGeometry(_activeStroke.RawPoints);
+        }
         else
         {
             SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
@@ -1370,6 +1375,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _laserGroupFadeStartMs = now;
             _laserGroupFadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000);
 
+            if (!finished.IsShape)
+                finished.CachedGeometry = BuildLaserPathGeometry(finished.RawPoints);
+
             _laserTrails.Add(new LaserTrail
             {
                 Stroke = finished,
@@ -1378,8 +1386,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             });
             ClearVisual(_laserActiveLayer);
             AppendLaserCommittedTrail(finished);
-            if (!_laserTimer.IsEnabled)
-                _laserTimer.Start();
+            EnsureRenderingSubscribed();
             return;
         }
 
@@ -1466,9 +1473,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             AppendCommittedStrokeVisual(stroke);
     }
 
-    private void RequestActiveFrame()
+    private void EnsureRenderingSubscribed()
     {
-        _activeDirty = true;
         if (!_isRenderingSubscribed)
         {
             _isRenderingSubscribed = true;
@@ -1476,21 +1482,60 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
+    private void RequestActiveFrame()
+    {
+        _activeDirty = true;
+        EnsureRenderingSubscribed();
+    }
+
     private void OnCompositionTargetRendering(object? sender, EventArgs e)
     {
+        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
+
         if (_activeDirty)
         {
             _activeDirty = false;
-            // 在每个 VSync 帧实时计算当前笔划的希沃笔锋几何体；超长笔划自动分块烘焙前段，尾段恒定 <= 48 点！
             if (_activeStroke != null && !_activeStroke.IsShape)
-                UpdateActiveStrokeSlidingChunks(_activeStroke);
+            {
+                if (_activeStroke.PenStyle == PenStyle.Laser)
+                    _activeStroke.CachedGeometry = BuildLaserPathGeometry(_activeStroke.RawPoints);
+                else
+                    UpdateActiveStrokeSlidingChunks(_activeStroke);
+            }
             foreach (var s in _multiTouchStrokes.Values)
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(s);
             RenderActiveLayer();
-            return;
         }
 
-        if (!_isDrawing && _multiTouchStrokes.Count == 0)
+        // 重写后的激光笔淡出：直接对齐 120Hz VSync 帧回调，纯 GPU 缓出透明度淡出
+        if (_laserTrails.Count > 0)
+        {
+            double now = _clock.Elapsed.TotalMilliseconds;
+            if (isWritingLaser)
+            {
+                _laserGroupFadeStartMs = now;
+                _laserCommittedLayer.Opacity = 1.0;
+            }
+            else
+            {
+                double t = Math.Clamp((now - _laserGroupFadeStartMs) / Math.Max(250.0, _laserGroupFadeDurationMs), 0.0, 1.0);
+                // 前 25% 保持清晰高亮，后 75% 平滑二次缓出淡去，教学视觉更自然
+                double fadeT = t <= 0.25 ? 0.0 : (t - 0.25) / 0.75;
+                double alpha = Math.Clamp(1.0 - fadeT * fadeT, 0.0, 1.0);
+                if (alpha <= 0.01)
+                {
+                    _laserTrails.Clear();
+                    _laserCommittedLayer.Children.Clear();
+                    _laserCommittedLayer.Opacity = 1.0;
+                }
+                else
+                {
+                    _laserCommittedLayer.Opacity = alpha;
+                }
+            }
+        }
+
+        if (!_activeDirty && !_isDrawing && _multiTouchStrokes.Count == 0 && _laserTrails.Count == 0 && !_isLaserDotActive)
         {
             _isRenderingSubscribed = false;
             CompositionTarget.Rendering -= OnCompositionTargetRendering;
@@ -1623,58 +1668,139 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderLaserActiveLayer();
     }
 
-    private void OnLaserTick(object? sender, EventArgs e)
-    {
-        double now = _clock.Elapsed.TotalMilliseconds;
-        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
-
-        // 书写过程中历史激光保持常亮，直接改 Opacity=1.0（零重绘！）
-        if (isWritingLaser)
-        {
-            _laserGroupFadeStartMs = now;
-            _laserCommittedLayer.Opacity = 1.0;
-            return;
-        }
-
-        if (_laserTrails.Count > 0)
-        {
-            double elapsed = now - _laserGroupFadeStartMs;
-            double alpha = Math.Clamp(1.0 - (elapsed / Math.Max(200.0, _laserGroupFadeDurationMs)), 0.0, 1.0);
-            if (alpha <= 0.01)
-            {
-                _laserTrails.Clear();
-                _laserCommittedLayer.Children.Clear();
-                _laserCommittedLayer.Opacity = 1.0;
-            }
-            else
-            {
-                // 纯 Direct3D GPU 透明度淡出，零重绘！
-                _laserCommittedLayer.Opacity = alpha;
-            }
-        }
-
-        if (_laserTrails.Count == 0 && !_isLaserDotActive && !isWritingLaser)
-            _laserTimer.Stop();
-    }
+    private void OnLaserTick(object? sender, EventArgs e) => _laserTimer.Stop();
 
     private void RenderLaserLayer() => RenderLaserActiveLayer();
 
     /// <summary>
-    /// O(1) 直接追加单条轻量化激光 Visual 到 Direct3D GPU 容器，绝不触发软件位图回读
+    /// 激光笔专属轻量化平滑路径：中点二次贝塞尔单线，零多边形开销，书写与抬笔 100% 一致
     /// </summary>
+    private static Geometry? BuildLaserPathGeometry(List<InkSamplePoint> pts)
+    {
+        int n = pts.Count;
+        if (n == 0) return null;
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            if (n == 1)
+            {
+                Point p = pts[0].Position;
+                ctx.BeginFigure(p, isFilled: false, isClosed: false);
+                ctx.LineTo(new Point(p.X + 0.5, p.Y + 0.5), isStroked: true, isSmoothJoin: true);
+            }
+            else if (n == 2)
+            {
+                ctx.BeginFigure(pts[0].Position, isFilled: false, isClosed: false);
+                ctx.LineTo(pts[1].Position, isStroked: true, isSmoothJoin: true);
+            }
+            else
+            {
+                ctx.BeginFigure(pts[0].Position, isFilled: false, isClosed: false);
+                for (int i = 1; i < n - 1; i++)
+                {
+                    Point curr = pts[i].Position;
+                    Point next = pts[i + 1].Position;
+                    Point mid = new((curr.X + next.X) * 0.5, (curr.Y + next.Y) * 0.5);
+                    ctx.QuadraticBezierTo(curr, mid, isStroked: true, isSmoothJoin: true);
+                }
+                ctx.LineTo(pts[^1].Position, isStroked: true, isSmoothJoin: true);
+            }
+        }
+        geo.Freeze();
+        return geo;
+    }
+
+    /// <summary>
+    /// 三层纯 GPU 激光束绘制：外层柔光气晕 + 中层饱和霓虹主体 + 内层高亮白芯 + 笔尖激光光斑
+    /// </summary>
+    private static void DrawLaserBeam(
+        DrawingContext dc,
+        Geometry geo,
+        Color c,
+        double baseThickness,
+        double intensity,
+        double spread,
+        Point? activeTip)
+    {
+        double w = Math.Max(3.2, baseThickness);
+
+        // 1. 外层柔光气晕
+        if (intensity > 0.01)
+        {
+            byte aOuter = (byte)Math.Clamp(56 * intensity, 0, 255);
+            var outerBrush = new SolidColorBrush(Color.FromArgb(aOuter, c.R, c.G, c.B));
+            outerBrush.Freeze();
+            var outerPen = new Pen(outerBrush, w * (2.2 + spread * 0.85))
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            };
+            outerPen.Freeze();
+            dc.DrawGeometry(null, outerPen, geo);
+
+            byte aMid = (byte)Math.Clamp(110 * intensity, 0, 255);
+            var midBrush = new SolidColorBrush(Color.FromArgb(aMid, c.R, c.G, c.B));
+            midBrush.Freeze();
+            var midPen = new Pen(midBrush, w * (1.38 + spread * 0.32))
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            };
+            midPen.Freeze();
+            dc.DrawGeometry(null, midPen, geo);
+        }
+
+        // 2. 饱和本色激光主体
+        var bodyBrush = new SolidColorBrush(Color.FromArgb(232, c.R, c.G, c.B));
+        bodyBrush.Freeze();
+        var bodyPen = new Pen(bodyBrush, w * 0.88)
+        {
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+        };
+        bodyPen.Freeze();
+        dc.DrawGeometry(null, bodyPen, geo);
+
+        // 3. 锐利高亮白芯
+        byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.88, 0, 255);
+        byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.88, 0, 255);
+        byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.88, 0, 255);
+        var coreBrush = new SolidColorBrush(Color.FromArgb(248, hr, hg, hb));
+        coreBrush.Freeze();
+        var corePen = new Pen(coreBrush, Math.Clamp(w * 0.34, 1.4, 3.8))
+        {
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+        };
+        corePen.Freeze();
+        dc.DrawGeometry(null, corePen, geo);
+
+        // 4. 实时书写笔尖激光高亮光点
+        if (activeTip.HasValue)
+        {
+            double tipR = w * (1.15 + spread * 0.45);
+            var tipBrush = new RadialGradientBrush
+            {
+                GradientStops = new GradientStopCollection
+                {
+                    new GradientStop(Colors.White, 0.0),
+                    new GradientStop(Color.FromArgb(245, hr, hg, hb), 0.28),
+                    new GradientStop(Color.FromArgb((byte)Math.Clamp(185 * intensity, 40, 220), c.R, c.G, c.B), 0.58),
+                    new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0)
+                }
+            };
+            tipBrush.Freeze();
+            dc.DrawEllipse(tipBrush, null, activeTip.Value, tipR, tipR);
+        }
+    }
+
     private void AppendLaserCommittedTrail(InkStrokeData stroke)
     {
+        if (stroke.CachedGeometry == null) return;
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         _laserCommittedLayer.Opacity = 1.0;
 
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
-        {
-            if (intensity > 0.01)
-                DrawLaserGlow(dc, stroke, intensity, spread);
-            DrawLaserBody(dc, stroke, 1.0);
-        }
+            DrawLaserBeam(dc, stroke.CachedGeometry, stroke.Color, stroke.BaseThickness, intensity, spread, activeTip: null);
         _laserCommittedLayer.Children.Add(dv);
     }
 
@@ -1685,41 +1811,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
 
         using var dc = _laserActiveLayer.RenderOpen();
-        if (isWritingLaser && _activeStroke != null)
+        if (isWritingLaser && _activeStroke != null && _activeStroke.CachedGeometry != null)
         {
-            if (_activeBakedRawEnd > 0 && _activeTailGeometry != null)
-            {
-                Color c = _activeStroke.Color;
-                double baseW = Math.Max(3.0, _activeStroke.BaseThickness);
-                if (intensity > 0.01 && _activeLaserTailCore != null)
-                {
-                    var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(92 * intensity, 0, 255), c.R, c.G, c.B));
-                    haloBrush.Freeze();
-                    var haloPen = new Pen(haloBrush, baseW * (1.65 + spread * 0.72)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-                    haloPen.Freeze();
-                    dc.DrawGeometry(null, haloPen, _activeLaserTailCore);
-                }
-                var mainBrush = new SolidColorBrush(c);
-                mainBrush.Freeze();
-                dc.DrawGeometry(mainBrush, null, _activeTailGeometry);
-                if (_activeLaserTailCore != null)
-                {
-                    byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
-                    byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
-                    byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
-                    var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
-                    coreBrush.Freeze();
-                    var corePen = new Pen(coreBrush, Math.Clamp(baseW * 0.24, 1.2, 3.0)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-                    corePen.Freeze();
-                    dc.DrawGeometry(null, corePen, _activeLaserTailCore);
-                }
-            }
-            else if (_activeStroke.CachedGeometry != null)
-            {
-                if (intensity > 0.01)
-                    DrawLaserGlow(dc, _activeStroke, intensity, spread);
-                DrawLaserBody(dc, _activeStroke, 1.0);
-            }
+            Point? tip = !_activeStroke.IsShape && _activeStroke.RawPoints.Count > 0
+                ? _activeStroke.RawPoints[^1].Position
+                : null;
+            DrawLaserBeam(dc, _activeStroke.CachedGeometry, _activeStroke.Color, _activeStroke.BaseThickness, intensity, spread, tip);
         }
 
         if (_isLaserDotActive)
