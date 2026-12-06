@@ -46,6 +46,10 @@ public static class SettingsPersistence
         public double EndpointSnapDistancePx { get; set; } = 18.0;
         public bool EnableClearConfirm { get; set; } = true;
         public int ClearConfirmMinStrokes { get; set; } = 12;
+        public bool AutoSaveSnapshotOnClear { get; set; } = false;
+        public bool DoubleTapClearToCursor { get; set; } = true;
+        public double InkReplaySpeed { get; set; } = 1.5;
+        public bool EnableStylusInvertedEraser { get; set; } = true;
         public bool PptAutoSwitchPenOnShow { get; set; } = true;
         public bool PptShowSideFlipButtons { get; set; } = true;
         public double PptFlipButtonOffsetY { get; set; } = 0.0;
@@ -129,6 +133,10 @@ public static class SettingsPersistence
         settings.EndpointSnapDistancePx = Math.Clamp(dto.EndpointSnapDistancePx, 8.0, 40.0);
         settings.EnableClearConfirm = dto.EnableClearConfirm;
         settings.ClearConfirmMinStrokes = Math.Clamp(dto.ClearConfirmMinStrokes, 1, 100);
+        settings.AutoSaveSnapshotOnClear = dto.AutoSaveSnapshotOnClear;
+        settings.DoubleTapClearToCursor = dto.DoubleTapClearToCursor;
+        settings.InkReplaySpeed = Math.Clamp(dto.InkReplaySpeed, 0.5, 4.0);
+        settings.EnableStylusInvertedEraser = dto.EnableStylusInvertedEraser;
         settings.PptAutoSwitchPenOnShow = dto.PptAutoSwitchPenOnShow;
         settings.PptShowSideFlipButtons = dto.PptShowSideFlipButtons;
         settings.PptFlipButtonOffsetY = Math.Clamp(dto.PptFlipButtonOffsetY, -260.0, 260.0);
@@ -197,6 +205,10 @@ public static class SettingsPersistence
                 EndpointSnapDistancePx = settings.EndpointSnapDistancePx,
                 EnableClearConfirm = settings.EnableClearConfirm,
                 ClearConfirmMinStrokes = settings.ClearConfirmMinStrokes,
+                AutoSaveSnapshotOnClear = settings.AutoSaveSnapshotOnClear,
+                DoubleTapClearToCursor = settings.DoubleTapClearToCursor,
+                InkReplaySpeed = settings.InkReplaySpeed,
+                EnableStylusInvertedEraser = settings.EnableStylusInvertedEraser,
                 PptAutoSwitchPenOnShow = settings.PptAutoSwitchPenOnShow,
                 PptShowSideFlipButtons = settings.PptShowSideFlipButtons,
                 PptFlipButtonOffsetY = settings.PptFlipButtonOffsetY,

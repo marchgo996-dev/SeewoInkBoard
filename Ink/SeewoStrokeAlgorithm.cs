@@ -525,6 +525,10 @@ public static class SeewoStrokeAlgorithm
             }),
             ToolMode.ShapeStar => BuildStarGeometry(rect),
             ToolMode.ShapeAxes => BuildCoordinateAxesGeometry(rect, Math.Max(stroke.BaseThickness * 2.4, 10.0)),
+            ToolMode.ShapeCuboid => BuildCuboidGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
+            ToolMode.ShapeCylinder => BuildCylinderGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
+            ToolMode.ShapeCone => BuildConeGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
+            ToolMode.ShapeSphere => BuildSphereGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
             ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline or ToolMode.RecognizedParabola or ToolMode.RecognizedArc or ToolMode.RecognizedCurve =>
                 BuildCustomPathGeometry(stroke.CustomPathPoints, stroke.IsCustomPathClosed),
             _ => new LineGeometry(a, b)
@@ -641,6 +645,166 @@ public static class SeewoStrokeAlgorithm
         ctx.BeginFigure(tip + leftWing, false, false);
         ctx.LineTo(tip, true, true);
         ctx.LineTo(tip + rightWing, true, true);
+    }
+
+    private static void AddDashedLine(StreamGeometryContext ctx, Point a, Point b, double dashLen, double gapLen)
+    {
+        Vector diff = b - a;
+        double total = diff.Length;
+        if (total < 1.0) return;
+        Vector dir = diff / total;
+        double d = Math.Max(4.0, dashLen);
+        double g = Math.Max(3.0, gapLen);
+        double pos = 0;
+        while (pos < total)
+        {
+            double next = Math.Min(total, pos + d);
+            ctx.BeginFigure(a + dir * pos, isFilled: false, isClosed: false);
+            ctx.LineTo(a + dir * next, isStroked: true, isSmoothJoin: false);
+            pos = next + g;
+        }
+    }
+
+    private static void AddEllipseArcPoints(StreamGeometryContext ctx, double cx, double cy, double rx, double ry, double startRad, double endRad, int segments, bool dashed)
+    {
+        if (rx < 1 || ry < 1) return;
+        if (!dashed)
+        {
+            Point p0 = new(cx + rx * Math.Cos(startRad), cy + ry * Math.Sin(startRad));
+            ctx.BeginFigure(p0, isFilled: false, isClosed: false);
+            for (int i = 1; i <= segments; i++)
+            {
+                double t = startRad + (endRad - startRad) * (i / (double)segments);
+                ctx.LineTo(new Point(cx + rx * Math.Cos(t), cy + ry * Math.Sin(t)), true, true);
+            }
+            return;
+        }
+
+        // 虚线弧：每 2 段画 1 段留 1 段，呈现教科书级标准背面虚线
+        int dashSteps = Math.Max(12, segments);
+        for (int i = 0; i < dashSteps; i += 2)
+        {
+            double t0 = startRad + (endRad - startRad) * (i / (double)dashSteps);
+            double t1 = startRad + (endRad - startRad) * (Math.Min(dashSteps, i + 1) / (double)dashSteps);
+            ctx.BeginFigure(new Point(cx + rx * Math.Cos(t0), cy + ry * Math.Sin(t0)), false, false);
+            ctx.LineTo(new Point(cx + rx * Math.Cos(t1), cy + ry * Math.Sin(t1)), true, true);
+        }
+    }
+
+    /// <summary>立体几何：长方体（含标准虚线隐藏棱）</summary>
+    private static StreamGeometry BuildCuboidGeometry(Rect rect, double dashLen)
+    {
+        var sg = new StreamGeometry();
+        if (rect.Width < 6 || rect.Height < 6) return sg;
+
+        double dx = Math.Min(rect.Width * 0.28, rect.Height * 0.35);
+        double dy = Math.Min(rect.Height * 0.24, rect.Width * 0.28);
+
+        // 前面矩形
+        Point fTL = new(rect.Left, rect.Top + dy);
+        Point fTR = new(rect.Right - dx, rect.Top + dy);
+        Point fBR = new(rect.Right - dx, rect.Bottom);
+        Point fBL = new(rect.Left, rect.Bottom);
+
+        // 背面矩形
+        Point bTL = new(rect.Left + dx, rect.Top);
+        Point bTR = new(rect.Right, rect.Top);
+        Point bBR = new(rect.Right, rect.Bottom - dy);
+        Point bBL = new(rect.Left + dx, rect.Bottom - dy);
+
+        using var ctx = sg.Open();
+        // 前面实线框
+        ctx.BeginFigure(fTL, false, true);
+        ctx.LineTo(fTR, true, true);
+        ctx.LineTo(fBR, true, true);
+        ctx.LineTo(fBL, true, true);
+
+        // 顶面与右侧面可见实线
+        ctx.BeginFigure(fTL, false, false);
+        ctx.LineTo(bTL, true, true);
+        ctx.LineTo(bTR, true, true);
+        ctx.LineTo(fTR, true, true);
+
+        ctx.BeginFigure(bTR, false, false);
+        ctx.LineTo(bBR, true, true);
+        ctx.LineTo(fBR, true, true);
+
+        // 背面三条隐藏棱（虚线）
+        double gap = dashLen * 0.72;
+        AddDashedLine(ctx, bTL, bBL, dashLen, gap);
+        AddDashedLine(ctx, bBL, fBL, dashLen, gap);
+        AddDashedLine(ctx, bBL, bBR, dashLen, gap);
+
+        return sg;
+    }
+
+    /// <summary>立体几何：圆柱（顶面实线椭圆 + 侧棱 + 底面前半实线/后半虚线）</summary>
+    private static StreamGeometry BuildCylinderGeometry(Rect rect, double dashLen)
+    {
+        var sg = new StreamGeometry();
+        if (rect.Width < 6 || rect.Height < 6) return sg;
+
+        double rx = rect.Width * 0.5;
+        double ry = Math.Min(rect.Height * 0.16, rx * 0.42);
+        double cx = rect.Left + rx;
+        double topY = rect.Top + ry;
+        double botY = rect.Bottom - ry;
+
+        using var ctx = sg.Open();
+        // 顶面完整椭圆
+        AddEllipseArcPoints(ctx, cx, topY, rx, ry, 0, Math.PI * 2, 48, dashed: false);
+        // 左右两条母线
+        ctx.BeginFigure(new Point(rect.Left, topY), false, false);
+        ctx.LineTo(new Point(rect.Left, botY), true, true);
+        ctx.BeginFigure(new Point(rect.Right, topY), false, false);
+        ctx.LineTo(new Point(rect.Right, botY), true, true);
+        // 底面：前半可见实线 (0 -> PI)，后半隐藏虚线 (PI -> 2*PI)
+        AddEllipseArcPoints(ctx, cx, botY, rx, ry, 0, Math.PI, 28, dashed: false);
+        AddEllipseArcPoints(ctx, cx, botY, rx, ry, Math.PI, Math.PI * 2, 24, dashed: true);
+
+        return sg;
+    }
+
+    /// <summary>立体几何：圆锥（顶点 + 左右母线 + 底面前半实线/后半虚线）</summary>
+    private static StreamGeometry BuildConeGeometry(Rect rect, double dashLen)
+    {
+        var sg = new StreamGeometry();
+        if (rect.Width < 6 || rect.Height < 6) return sg;
+
+        double rx = rect.Width * 0.5;
+        double ry = Math.Min(rect.Height * 0.16, rx * 0.42);
+        double cx = rect.Left + rx;
+        double botY = rect.Bottom - ry;
+        Point apex = new(cx, rect.Top);
+
+        using var ctx = sg.Open();
+        ctx.BeginFigure(new Point(rect.Left, botY), false, false);
+        ctx.LineTo(apex, true, true);
+        ctx.LineTo(new Point(rect.Right, botY), true, true);
+
+        AddEllipseArcPoints(ctx, cx, botY, rx, ry, 0, Math.PI, 28, dashed: false);
+        AddEllipseArcPoints(ctx, cx, botY, rx, ry, Math.PI, Math.PI * 2, 24, dashed: true);
+
+        return sg;
+    }
+
+    /// <summary>立体几何：球体（外圆 + 赤道前半实线/后半虚线）</summary>
+    private static StreamGeometry BuildSphereGeometry(Rect rect, double dashLen)
+    {
+        var sg = new StreamGeometry();
+        if (rect.Width < 6 || rect.Height < 6) return sg;
+
+        double r = Math.Min(rect.Width, rect.Height) * 0.5;
+        double cx = rect.Left + rect.Width * 0.5;
+        double cy = rect.Top + rect.Height * 0.5;
+        double ry = r * 0.30;
+
+        using var ctx = sg.Open();
+        AddEllipseArcPoints(ctx, cx, cy, r, r, 0, Math.PI * 2, 56, dashed: false);
+        AddEllipseArcPoints(ctx, cx, cy, r, ry, 0, Math.PI, 28, dashed: false);
+        AddEllipseArcPoints(ctx, cx, cy, r, ry, Math.PI, Math.PI * 2, 24, dashed: true);
+
+        return sg;
     }
 
     #endregion

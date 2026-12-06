@@ -1075,6 +1075,37 @@
                                         </Border>
                                         <Slider x:Name="ClearConfirmMinSlider" Minimum="1" Maximum="50" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,0,10,0" ValueChanged="AutomationSlider_Changed"/>
                                     </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="打开备份" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Margin="0,0,8,0" Click="BtnOpenAutoSaveDir_Click"/>
+                                            <CheckBox x:Name="ChkAutoSaveSnapshotOnClear" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="清屏前自动截图备份（仿 Ink Canvas Ultra）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="一键清屏前自动保存当前板书 PNG 至图片目录，误清也能找回" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkDoubleTapClearToCursor" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="双击清屏自动切回鼠标穿透" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="快速连点两次「清屏」直接清空并退回桌面鼠标操作，上课无缝衔接" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkStylusInvertedEraser" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="压感笔尾/粗头倒置自动切换橡皮擦" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="电磁笔翻转笔尾即可直接擦除，无需手动点击橡皮按钮" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <TextBlock Text="墨迹回放速度倍率" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="InkReplaySpeedText" Text="1.5x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="InkReplaySpeedSlider" Minimum="0.5" Maximum="4.0" IsSnapToTickEnabled="True" TickFrequency="0.25" Margin="0,0,10,0" ValueChanged="AutomationSlider_Changed"/>
+                                    </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
                                     <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkAutoMemOpt" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>

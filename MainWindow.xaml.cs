@@ -101,6 +101,7 @@ public partial class MainWindow : Window
     ];
     private bool _isDockMirrored;
     private bool _allowExit;
+    private DateTime _lastClearClickUtc = DateTime.MinValue;
     private ToolMode _toolBeforeCollapse = ToolMode.Pen;
     private bool _wasWhiteboardBeforeCollapse;
 
@@ -194,6 +195,12 @@ public partial class MainWindow : Window
             UpdateToolbarState();
             if (_hasPdfLoaded)
                 SyncPdfAutoStarsFromInk();
+        };
+        InkCanvas.ReplayStateChanged += (_, active) =>
+        {
+            ToolsReplayLabel.Text = active ? "停止回放" : "墨迹回放";
+            if (!active)
+                ShowToast("板书回放已完成");
         };
         InkCanvas.PalmEraserStateChanged += (_, active) =>
         {
@@ -1045,6 +1052,10 @@ public partial class MainWindow : Window
             ToolMode.ShapeDiamond => "菱形",
             ToolMode.ShapeStar => "五角星",
             ToolMode.ShapeAxes => "坐标系",
+            ToolMode.ShapeCuboid => "长方体",
+            ToolMode.ShapeCylinder => "圆柱",
+            ToolMode.ShapeCone => "圆锥",
+            ToolMode.ShapeSphere => "球体",
             _ => InkCanvas.PenStyle switch
             {
                 PenStyle.SeewoCalligraphy => $"希沃笔锋 · 去抖{_settings.Brush.DebouncePasses}",
@@ -1221,18 +1232,91 @@ public partial class MainWindow : Window
     private void BtnClear_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
+        DateTime now = DateTime.UtcNow;
+        bool isDoubleTap = (now - _lastClearClickUtc).TotalMilliseconds <= 480;
+        _lastClearClickUtc = now;
+
         int count = InkCanvas.CurrentPage.Strokes.Count;
-        if (_settings.EnableClearConfirm && count >= Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 100))
+        if (count > 0)
         {
-            var res = MessageBox.Show(this,
-                $"当前页面共有 {count} 条笔迹，确定要一键清屏吗？（清屏后仍可按撤销恢复）",
-                "清屏防误触确认",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (res != MessageBoxResult.Yes)
-                return;
+            if (_settings.EnableClearConfirm && !isDoubleTap && count >= Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 100))
+            {
+                var res = MessageBox.Show(this,
+                    $"当前页面共有 {count} 条笔迹，确定要一键清屏吗？（清屏后仍可按撤销恢复）",
+                    "清屏防误触确认",
+                    MessageBoxButton.YesNo,
+                    MessageBoxImage.Question);
+                if (res != MessageBoxResult.Yes)
+                    return;
+            }
+
+            if (_settings.AutoSaveSnapshotOnClear)
+                SaveAutoClearSnapshot();
+
+            InkCanvas.ClearCurrentPage();
         }
-        InkCanvas.ClearCurrentPage();
+
+        if (isDoubleTap && _settings.DoubleTapClearToCursor && InkCanvas.ToolMode != ToolMode.Cursor)
+        {
+            if (_isWhiteboardMode)
+                SetWhiteboardMode(false);
+            ApplyToolMode(ToolMode.Cursor);
+            ShowToast("双击清屏：已切回鼠标穿透模式");
+        }
+    }
+
+    private void SaveAutoClearSnapshot()
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                "SeewoInkBoard",
+                "AutoSave");
+            Directory.CreateDirectory(dir);
+            string file = System.IO.Path.Combine(dir, $"Board_{DateTime.Now:yyyyMMdd_HHmmss}.png");
+
+            int pixelW = Math.Max(1, (int)Math.Round(ActualWidth * VisualTreeHelper.GetDpi(this).DpiScaleX));
+            int pixelH = Math.Max(1, (int)Math.Round(ActualHeight * VisualTreeHelper.GetDpi(this).DpiScaleY));
+            var rtb = new RenderTargetBitmap(pixelW, pixelH,
+                VisualTreeHelper.GetDpi(this).PixelsPerInchX,
+                VisualTreeHelper.GetDpi(this).PixelsPerInchY,
+                PixelFormats.Pbgra32);
+            if (_isWhiteboardMode)
+                rtb.Render(WhiteboardBgLayer);
+            rtb.Render(InkCanvas);
+            if (StickerOverlayCanvas.Children.Count > 0)
+                rtb.Render(StickerOverlayCanvas);
+
+            var enc = new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(rtb));
+            using var fs = new FileStream(file, FileMode.Create, FileAccess.Write);
+            enc.Save(fs);
+            ShowToast("清屏前已自动备份板书截图");
+        }
+        catch { }
+    }
+
+    private void BtnInkReplay_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (InkCanvas.IsReplayingInk)
+        {
+            InkCanvas.StopInkReplay();
+            ToolsReplayLabel.Text = "墨迹回放";
+            ShowToast("已停止墨迹回放");
+            return;
+        }
+
+        if (InkCanvas.StartInkReplay())
+        {
+            ToolsReplayLabel.Text = "停止回放";
+            ShowToast($"正在回放板书 ({_settings.InkReplaySpeed:0.0}x) · 点击画布或按 Esc 可随时结束");
+        }
+        else
+        {
+            ShowToast("当前页面暂无可回放的笔迹");
+        }
     }
 
     private void BtnUndo_Click(object sender, RoutedEventArgs e) => InkCanvas.Undo();
@@ -1887,7 +1971,11 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.Escape)
         {
-            if (SpotlightLayer.Visibility == Visibility.Visible)
+            if (InkCanvas.IsReplayingInk)
+            {
+                InkCanvas.StopInkReplay();
+            }
+            else if (SpotlightLayer.Visibility == Visibility.Visible)
             {
                 SpotlightLayer.Visibility = Visibility.Collapsed;
             }

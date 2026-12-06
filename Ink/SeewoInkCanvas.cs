@@ -58,6 +58,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public double ZoomFactor => CurrentPage.ZoomFactor;
     public event EventHandler<Vector>? PanOffsetChanged;
     public event EventHandler<(double Zoom, Vector Pan)>? ViewportChanged;
+    public event EventHandler<bool>? ReplayStateChanged;
+    public bool IsReplayingInk => _isReplayingInk;
+
+    private bool _isReplayingInk;
+    private List<InkStrokeData>? _replayStrokes;
+    private int _replayStrokeIndex;
+    private double _replayStrokeProgress;
+    private DispatcherTimer? _replayTimer;
 
     private sealed class LaserTrail
     {
@@ -308,10 +316,113 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void ClearCurrentPage()
     {
+        StopInkReplay();
         ClearSelection();
         CurrentPage.ClearWithUndo();
         RenderCommittedLayer();
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// 仿 Ink Canvas Ultra 墨迹回放：按书写顺序逐笔动画重现当前页全部板书，支持速度调节与随时中断恢复
+    /// </summary>
+    public bool StartInkReplay()
+    {
+        if (_isReplayingInk)
+        {
+            StopInkReplay();
+            return false;
+        }
+
+        if (CurrentPage.Strokes.Count == 0)
+            return false;
+
+        ClearSelection();
+        _replayStrokes = CurrentPage.Strokes.ToList();
+        _replayStrokeIndex = 0;
+        _replayStrokeProgress = 0;
+        _isReplayingInk = true;
+
+        _replayTimer ??= new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
+        _replayTimer.Tick -= ReplayTimer_Tick;
+        _replayTimer.Tick += ReplayTimer_Tick;
+        _replayTimer.Start();
+
+        RenderReplayFrame();
+        ReplayStateChanged?.Invoke(this, true);
+        return true;
+    }
+
+    public void StopInkReplay()
+    {
+        if (!_isReplayingInk)
+            return;
+
+        _replayTimer?.Stop();
+        _isReplayingInk = false;
+        _replayStrokes = null;
+        RenderCommittedLayer();
+        ReplayStateChanged?.Invoke(this, false);
+    }
+
+    private void ReplayTimer_Tick(object? sender, EventArgs e)
+    {
+        if (!_isReplayingInk || _replayStrokes == null || _replayStrokeIndex >= _replayStrokes.Count)
+        {
+            StopInkReplay();
+            return;
+        }
+
+        var current = _replayStrokes[_replayStrokeIndex];
+        double speed = Math.Clamp(Settings.InkReplaySpeed, 0.5, 4.0);
+        double baseDurationFrames = current.IsShape
+            ? 14.0
+            : Math.Clamp(current.RawPoints.Count * 0.45, 10.0, 42.0);
+        _replayStrokeProgress += speed / baseDurationFrames;
+
+        if (_replayStrokeProgress >= 1.0)
+        {
+            _replayStrokeIndex++;
+            _replayStrokeProgress = 0;
+            if (_replayStrokeIndex >= _replayStrokes.Count)
+            {
+                StopInkReplay();
+                return;
+            }
+        }
+
+        RenderReplayFrame();
+    }
+
+    private void RenderReplayFrame()
+    {
+        if (_replayStrokes == null) return;
+        using var dc = _committedLayer.RenderOpen();
+        for (int i = 0; i < _replayStrokeIndex && i < _replayStrokes.Count; i++)
+            DrawStroke(dc, _replayStrokes[i], 1.0);
+
+        if (_replayStrokeIndex < _replayStrokes.Count)
+        {
+            var cur = _replayStrokes[_replayStrokeIndex];
+            if (!cur.IsShape && cur.RawPoints.Count >= 3)
+            {
+                int take = Math.Clamp((int)Math.Ceiling(cur.RawPoints.Count * Math.Clamp(_replayStrokeProgress, 0.05, 1.0)), 2, cur.RawPoints.Count);
+                var partial = new InkStrokeData
+                {
+                    Color = cur.Color,
+                    BaseThickness = cur.BaseThickness,
+                    PenStyle = cur.PenStyle
+                };
+                for (int k = 0; k < take; k++)
+                    partial.RawPoints.Add(cur.RawPoints[k]);
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(partial, applyTailTaper: take >= cur.RawPoints.Count);
+                DrawStroke(dc, partial, 1.0);
+            }
+            else
+            {
+                DrawStroke(dc, cur, Math.Clamp(_replayStrokeProgress, 0.15, 1.0));
+            }
+        }
     }
 
     public void ClearSelection()
@@ -736,7 +847,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Point rawScreen = e.GetPosition(this);
         Point pos = ToLogical(rawScreen);
 
-        if (e.Inverted)
+        if (Settings.EnableStylusInvertedEraser && e.Inverted)
         {
             StartPalmErase(pos, Math.Max(Settings.EraserRadius * 1.4, 28.0), null);
             CaptureStylus();
@@ -986,6 +1097,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void BeginInput(Point pos, double pressure)
     {
+        if (_isReplayingInk)
+            StopInkReplay();
+
         if (ToolMode == ToolMode.Lasso)
         {
             double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);

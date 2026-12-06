@@ -22,6 +22,10 @@ public enum ToolMode
     ShapeDiamond,
     ShapeStar,
     ShapeAxes,
+    ShapeCuboid,
+    ShapeCylinder,
+    ShapeCone,
+    ShapeSphere,
     CustomFunction,
     RecognizedPolygon,
     RecognizedPolyline,
@@ -300,6 +304,14 @@ public sealed class AppSettings
     /// <summary>画布笔迹较多时点击清屏弹窗二次确认防误触</summary>
     public bool EnableClearConfirm { get; set; } = true;
     public int ClearConfirmMinStrokes { get; set; } = 12;
+    /// <summary>清屏前自动静默保存一张当前画面截图到图片目录（仿 Ink Canvas Ultra）</summary>
+    public bool AutoSaveSnapshotOnClear { get; set; } = false;
+    /// <summary>双击清屏按钮时在清屏后自动切回鼠标穿透模式（仿 Ink Canvas Ultra）</summary>
+    public bool DoubleTapClearToCursor { get; set; } = true;
+    /// <summary>墨迹回放速度倍率 (0.5x ~ 4.0x)</summary>
+    public double InkReplaySpeed { get; set; } = 1.5;
+    /// <summary>压感笔尾/粗头倒置时自动切换橡皮擦（仿 Ink Canvas Ultra）</summary>
+    public bool EnableStylusInvertedEraser { get; set; } = true;
     /// <summary>PPT 放映自动切换批注画笔，退出放映自动切回鼠标穿透</summary>
     public bool PptAutoSwitchPenOnShow { get; set; } = true;
     /// <summary>PPT 放映时显示屏幕左右边缘翻页按钮</summary>

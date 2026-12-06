@@ -643,7 +643,7 @@
                             <Button Content="函数绘图 f(x)" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click"/>
                         </UniformGrid>
                         <TextBlock Text="指定几何图形（按住 Shift 锁定正圆/正方形/45°）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,6"/>
-                        <UniformGrid Columns="4" Rows="3">
+                        <UniformGrid Columns="4" Rows="4">
                             <Button Content="╱ 直线" Style="{StaticResource PillButtonStyle}" Tag="ShapeLine" Click="ShapeSelect_Click"/>
                             <Button Content="┄ 虚线" Style="{StaticResource PillButtonStyle}" Tag="ShapeDashedLine" Click="ShapeSelect_Click"/>
                             <Button Content="↗ 箭头" Style="{StaticResource PillButtonStyle}" Tag="ShapeArrow" Click="ShapeSelect_Click"/>
@@ -658,6 +658,11 @@
                             <Button Content="◇ 菱形" Style="{StaticResource PillButtonStyle}" Tag="ShapeDiamond" Click="ShapeSelect_Click"/>
                             <Button Content="☆ 星形" Style="{StaticResource PillButtonStyle}" Tag="ShapeStar" Click="ShapeSelect_Click"/>
                             <Button Content="┼ 坐标" Style="{StaticResource PillButtonStyle}" Tag="ShapeAxes" Click="ShapeSelect_Click"/>
+
+                            <Button Content="长方体" Style="{StaticResource PillButtonStyle}" Tag="ShapeCuboid" Click="ShapeSelect_Click" ToolTip="立体几何：长方体（自动虚线隐藏棱）"/>
+                            <Button Content="圆柱" Style="{StaticResource PillButtonStyle}" Tag="ShapeCylinder" Click="ShapeSelect_Click" ToolTip="立体几何：圆柱（底面自动虚线）"/>
+                            <Button Content="圆锥" Style="{StaticResource PillButtonStyle}" Tag="ShapeCone" Click="ShapeSelect_Click" ToolTip="立体几何：圆锥（底面自动虚线）"/>
+                            <Button Content="球体" Style="{StaticResource PillButtonStyle}" Tag="ShapeSphere" Click="ShapeSelect_Click" ToolTip="立体几何：球体（赤道自动虚线）"/>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -823,6 +828,12 @@
                                 <StackPanel HorizontalAlignment="Center">
                                     <ic:SymbolIcon Symbol="Keyboard" FontSize="20" HorizontalAlignment="Center"/>
                                     <TextBlock Text="触屏键盘" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnInkReplay_Click" ToolTip="按书写顺序动画回放当前页板书（再次点击或按 Esc 停止）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Play" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="ToolsReplayLabel" Text="墨迹回放" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
                                 </StackPanel>
                             </Button>
                         </UniformGrid>

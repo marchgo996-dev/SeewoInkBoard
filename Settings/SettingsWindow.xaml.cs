@@ -118,6 +118,10 @@ public partial class SettingsWindow : Window
         PptFlipOffsetSlider.Value = Math.Clamp(_settings.PptFlipButtonOffsetY, -260.0, 260.0);
         ChkClearConfirm.IsChecked = _settings.EnableClearConfirm;
         ClearConfirmMinSlider.Value = Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 50);
+        ChkAutoSaveSnapshotOnClear.IsChecked = _settings.AutoSaveSnapshotOnClear;
+        ChkDoubleTapClearToCursor.IsChecked = _settings.DoubleTapClearToCursor;
+        ChkStylusInvertedEraser.IsChecked = _settings.EnableStylusInvertedEraser;
+        InkReplaySpeedSlider.Value = Math.Clamp(_settings.InkReplaySpeed, 0.5, 4.0);
         ChkAutoMemOpt.IsChecked = _settings.AutoMemoryOptimize;
         AutoMemThresholdSlider.Value = Math.Clamp(_settings.AutoMemoryThresholdMb, 220, 1200);
         ChkRunAtStartup.IsChecked = _settings.RunAtWindowsStartup;
@@ -170,6 +174,7 @@ public partial class SettingsWindow : Window
         EndpointSnapDistText.Text = $"{Math.Round(_settings.EndpointSnapDistancePx)} px";
         PptFlipOffsetText.Text = $"{Math.Round(_settings.PptFlipButtonOffsetY)} px";
         ClearConfirmMinText.Text = $"{_settings.ClearConfirmMinStrokes} 条";
+        InkReplaySpeedText.Text = $"{_settings.InkReplaySpeed:0.0#}x";
         AutoMemThresholdText.Text = $"{_settings.AutoMemoryThresholdMb} MB";
 
         string themeName = _settings.ToolbarTheme switch
@@ -670,6 +675,9 @@ public partial class SettingsWindow : Window
         _settings.PptAutoSwitchPenOnShow = ChkPptAutoSwitchPen.IsChecked == true;
         _settings.PptShowSideFlipButtons = ChkPptShowFlipBtns.IsChecked == true;
         _settings.EnableClearConfirm = ChkClearConfirm.IsChecked == true;
+        _settings.AutoSaveSnapshotOnClear = ChkAutoSaveSnapshotOnClear.IsChecked == true;
+        _settings.DoubleTapClearToCursor = ChkDoubleTapClearToCursor.IsChecked == true;
+        _settings.EnableStylusInvertedEraser = ChkStylusInvertedEraser.IsChecked == true;
         _settings.AutoMemoryOptimize = ChkAutoMemOpt.IsChecked == true;
         NotifyChanged();
     }
@@ -679,8 +687,23 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _settings.PptFlipButtonOffsetY = PptFlipOffsetSlider.Value;
         _settings.ClearConfirmMinStrokes = (int)Math.Round(ClearConfirmMinSlider.Value);
+        _settings.InkReplaySpeed = Math.Round(InkReplaySpeedSlider.Value, 2);
         _settings.AutoMemoryThresholdMb = (int)Math.Round(AutoMemThresholdSlider.Value);
         NotifyChanged();
+    }
+
+    private void BtnOpenAutoSaveDir_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            string dir = System.IO.Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
+                "SeewoInkBoard",
+                "AutoSave");
+            System.IO.Directory.CreateDirectory(dir);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
+        }
+        catch { }
     }
 
     private void ChkRunAtStartup_Changed(object sender, RoutedEventArgs e)
