@@ -104,15 +104,21 @@ public partial class FunctionPlotWindow : Window
             BtnPlot.IsEnabled = true;
 
             Rect rect = new(14, 12, 430, 162);
-            Point origin = new(rect.Left + rect.Width * 0.5, rect.Top + rect.Height * 0.5);
-            double pxPerUnit = Math.Min(rect.Width / 20.0, rect.Height / 12.0);
+            double viewXMin = Math.Min(-10.0, XMin);
+            double viewXMax = Math.Max(10.0, XMax);
+            double viewYMin = Math.Min(-6.0, YMin);
+            double viewYMax = Math.Max(6.0, YMax);
+            double pxPerUnit = Math.Min(rect.Width / Math.Max(1e-4, viewXMax - viewXMin), rect.Height / Math.Max(1e-4, viewYMax - viewYMin));
+            Point origin = new(
+                rect.Left + rect.Width * 0.5 - (viewXMin + viewXMax) * 0.5 * pxPerUnit,
+                rect.Top + rect.Height * 0.5 + (viewYMin + viewYMax) * 0.5 * pxPerUnit);
             PreviewAxesPath.Visibility = IncludeAxes ? Visibility.Visible : Visibility.Collapsed;
             if (IncludeAxes)
             {
                 PreviewAxesPath.Data = BuildCleanAxesAtOrigin(rect, origin, 8);
             }
 
-            PreviewCurvePath.Data = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(eval, origin, pxPerUnit, XMin, XMax, YMin, YMax, rect, 420);
+            PreviewCurvePath.Data = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(eval, origin, pxPerUnit, XMin, XMax, YMin, YMax, rect, 480);
         }
         catch (Exception ex)
         {
