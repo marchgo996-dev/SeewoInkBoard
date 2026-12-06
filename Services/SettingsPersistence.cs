@@ -1,18 +1,26 @@
+using System.Diagnostics;
 using System.IO;
 using System.Text.Json;
 using System.Windows.Media;
+using Microsoft.Win32;
 using SeewoInkBoard.Ink;
 
 namespace SeewoInkBoard.Services;
 
 /// <summary>
-/// 自动持久化用户配置至 %LocalAppData%\SeewoInkBoard\settings.json
+/// 自动持久化用户配置至 %LocalAppData%\SeewoInkBoard\settings.json，支持导入/导出配置与开机自启
 /// </summary>
 public static class SettingsPersistence
 {
     private static readonly string ConfigDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SeewoInkBoard");
     private static readonly string ConfigFile = Path.Combine(ConfigDir, "settings.json");
+
+    public static string GetConfigDirectory()
+    {
+        Directory.CreateDirectory(ConfigDir);
+        return ConfigDir;
+    }
 
     private sealed class SettingsDto
     {
@@ -28,6 +36,24 @@ public static class SettingsPersistence
         public double EraserRadius { get; set; } = 22.0;
         public bool EnableInkGlow { get; set; } = false;
         public bool EnableScribbleErase { get; set; } = true;
+        public int ScribbleEraseReversals { get; set; } = 6;
+        public bool AutoMemoryOptimize { get; set; } = true;
+        public int AutoMemoryThresholdMb { get; set; } = 480;
+        public List<string>? HiddenDockTools { get; set; }
+        public bool ConfirmBeforeDeleteSticker { get; set; } = true;
+        public bool EnableDualSideTouchWings { get; set; } = false;
+        public bool EnableEndpointSnap { get; set; } = true;
+        public double EndpointSnapDistancePx { get; set; } = 18.0;
+        public bool EnableClearConfirm { get; set; } = true;
+        public int ClearConfirmMinStrokes { get; set; } = 12;
+        public bool PptAutoSwitchPenOnShow { get; set; } = true;
+        public bool PptShowSideFlipButtons { get; set; } = true;
+        public double PptFlipButtonOffsetY { get; set; } = 0.0;
+        public bool DimDockInCursorMode { get; set; } = false;
+        public bool ShowDockButtonLabels { get; set; } = true;
+        public double DockCornerRadius { get; set; } = 18.0;
+        public bool FloatingBallAutoEdgeHide { get; set; } = true;
+        public bool RunAtWindowsStartup { get; set; } = false;
         public bool EnablePalmEraser { get; set; } = true;
         public double PalmThresholdPx { get; set; } = 40.0;
         public bool EnablePptSync { get; set; } = true;
@@ -54,55 +80,22 @@ public static class SettingsPersistence
         public string LastBoardColorHex { get; set; } = "#FF1D3C34";
     }
 
-    public static AppSettings Load()
+    public static AppSettings Load() => LoadFromFile(ConfigFile);
+
+    public static AppSettings LoadFromFile(string filePath)
     {
         var settings = new AppSettings();
         try
         {
-            if (!File.Exists(ConfigFile))
+            if (!File.Exists(filePath))
                 return settings;
 
-            string json = File.ReadAllText(ConfigFile);
+            string json = File.ReadAllText(filePath);
             var dto = JsonSerializer.Deserialize<SettingsDto>(json);
             if (dto == null)
                 return settings;
 
-            if (dto.Brush != null) settings.Brush = dto.Brush;
-            if (dto.ShapeRecognition != null) settings.ShapeRecognition = dto.ShapeRecognition;
-            settings.Laser.Mode = dto.LaserMode;
-            settings.Laser.FadeDurationMs = dto.LaserFadeDurationMs;
-            settings.Laser.Size = dto.LaserSize;
-            settings.Laser.HaloIntensity = dto.LaserHaloIntensity;
-            settings.Laser.HaloSpread = dto.LaserHaloSpread;
-            try { settings.Laser.Color = (Color)ColorConverter.ConvertFromString(dto.LaserColorHex); } catch { }
-            settings.EraserMode = dto.EraserMode;
-            settings.EraserRadius = dto.EraserRadius;
-            settings.EnableInkGlow = dto.EnableInkGlow;
-            settings.EnableScribbleErase = dto.EnableScribbleErase;
-            settings.EnablePalmEraser = dto.EnablePalmEraser;
-            settings.PalmThresholdPx = dto.PalmThresholdPx;
-            settings.EnablePptSync = dto.EnablePptSync;
-            settings.AutoCloseSeewoPincoAnnotation = dto.AutoCloseSeewoPincoAnnotation;
-            settings.EnableMultiUserInk = dto.EnableMultiUserInk;
-            settings.WhiteboardPanMode = dto.WhiteboardPanMode;
-            settings.WhiteboardScrollStep = Math.Clamp(dto.WhiteboardScrollStep, 0.25, 1.60);
-            settings.WhiteboardGridStyle = dto.WhiteboardGridStyle;
-            settings.WhiteboardGridSpacing = Math.Clamp(dto.WhiteboardGridSpacing, 24.0, 96.0);
-            settings.WhiteboardGridOpacity = Math.Clamp(dto.WhiteboardGridOpacity, 0.08, 0.65);
-            settings.MediaFitMode = dto.MediaFitMode;
-            settings.DarkBackdropForMedia = dto.DarkBackdropForMedia;
-            settings.PdfDefaultScrollMode = dto.PdfDefaultScrollMode;
-            settings.StartupMode = dto.StartupMode;
-            settings.HighlighterOpacity = Math.Clamp(dto.HighlighterOpacity, 0.18, 0.85);
-            settings.DockScaleFactor = Math.Clamp(dto.DockScaleFactor, 0.80, 1.25);
-            settings.DockOpacity = Math.Clamp(dto.DockOpacity, 0.65, 1.0);
-            settings.ShowStatusBadge = dto.ShowStatusBadge;
-            settings.DockSnapMode = dto.DockSnapMode;
-            settings.ToolbarTheme = dto.ToolbarTheme;
-            settings.LastPenColorHex = string.IsNullOrWhiteSpace(dto.LastPenColorHex) ? "#FFEF4444" : dto.LastPenColorHex;
-            settings.LastPenThickness = dto.LastPenThickness > 0 ? dto.LastPenThickness : 6.5;
-            settings.LastPenStyle = dto.LastPenStyle;
-            settings.LastBoardColorHex = string.IsNullOrWhiteSpace(dto.LastBoardColorHex) ? "#FF1D3C34" : dto.LastBoardColorHex;
+            ApplyDto(dto, settings);
         }
         catch
         {
@@ -112,11 +105,73 @@ public static class SettingsPersistence
         return settings;
     }
 
-    public static void Save(AppSettings settings)
+    private static void ApplyDto(SettingsDto dto, AppSettings settings)
+    {
+        if (dto.Brush != null) settings.Brush = dto.Brush;
+        if (dto.ShapeRecognition != null) settings.ShapeRecognition = dto.ShapeRecognition;
+        settings.Laser.Mode = dto.LaserMode;
+        settings.Laser.FadeDurationMs = dto.LaserFadeDurationMs;
+        settings.Laser.Size = dto.LaserSize;
+        settings.Laser.HaloIntensity = dto.LaserHaloIntensity;
+        settings.Laser.HaloSpread = dto.LaserHaloSpread;
+        try { settings.Laser.Color = (Color)ColorConverter.ConvertFromString(dto.LaserColorHex); } catch { }
+        settings.EraserMode = dto.EraserMode;
+        settings.EraserRadius = dto.EraserRadius;
+        settings.EnableInkGlow = dto.EnableInkGlow;
+        settings.EnableScribbleErase = dto.EnableScribbleErase;
+        settings.ScribbleEraseReversals = Math.Clamp(dto.ScribbleEraseReversals, 2, 10);
+        settings.AutoMemoryOptimize = dto.AutoMemoryOptimize;
+        settings.AutoMemoryThresholdMb = Math.Clamp(dto.AutoMemoryThresholdMb, 220, 2048);
+        if (dto.HiddenDockTools != null) settings.HiddenDockTools = dto.HiddenDockTools;
+        settings.ConfirmBeforeDeleteSticker = dto.ConfirmBeforeDeleteSticker;
+        settings.EnableDualSideTouchWings = dto.EnableDualSideTouchWings;
+        settings.EnableEndpointSnap = dto.EnableEndpointSnap;
+        settings.EndpointSnapDistancePx = Math.Clamp(dto.EndpointSnapDistancePx, 8.0, 40.0);
+        settings.EnableClearConfirm = dto.EnableClearConfirm;
+        settings.ClearConfirmMinStrokes = Math.Clamp(dto.ClearConfirmMinStrokes, 1, 100);
+        settings.PptAutoSwitchPenOnShow = dto.PptAutoSwitchPenOnShow;
+        settings.PptShowSideFlipButtons = dto.PptShowSideFlipButtons;
+        settings.PptFlipButtonOffsetY = Math.Clamp(dto.PptFlipButtonOffsetY, -260.0, 260.0);
+        settings.DimDockInCursorMode = dto.DimDockInCursorMode;
+        settings.ShowDockButtonLabels = dto.ShowDockButtonLabels;
+        settings.DockCornerRadius = Math.Clamp(dto.DockCornerRadius, 10.0, 28.0);
+        settings.FloatingBallAutoEdgeHide = dto.FloatingBallAutoEdgeHide;
+        settings.RunAtWindowsStartup = dto.RunAtWindowsStartup;
+        settings.EnablePalmEraser = dto.EnablePalmEraser;
+        settings.PalmThresholdPx = dto.PalmThresholdPx;
+        settings.EnablePptSync = dto.EnablePptSync;
+        settings.AutoCloseSeewoPincoAnnotation = dto.AutoCloseSeewoPincoAnnotation;
+        settings.EnableMultiUserInk = dto.EnableMultiUserInk;
+        settings.WhiteboardPanMode = dto.WhiteboardPanMode;
+        settings.WhiteboardScrollStep = Math.Clamp(dto.WhiteboardScrollStep, 0.25, 1.60);
+        settings.WhiteboardGridStyle = dto.WhiteboardGridStyle;
+        settings.WhiteboardGridSpacing = Math.Clamp(dto.WhiteboardGridSpacing, 24.0, 96.0);
+        settings.WhiteboardGridOpacity = Math.Clamp(dto.WhiteboardGridOpacity, 0.08, 0.65);
+        settings.MediaFitMode = dto.MediaFitMode;
+        settings.DarkBackdropForMedia = dto.DarkBackdropForMedia;
+        settings.PdfDefaultScrollMode = dto.PdfDefaultScrollMode;
+        settings.StartupMode = dto.StartupMode;
+        settings.HighlighterOpacity = Math.Clamp(dto.HighlighterOpacity, 0.18, 0.85);
+        settings.DockScaleFactor = Math.Clamp(dto.DockScaleFactor, 0.80, 1.25);
+        settings.DockOpacity = Math.Clamp(dto.DockOpacity, 0.65, 1.0);
+        settings.ShowStatusBadge = dto.ShowStatusBadge;
+        settings.DockSnapMode = dto.DockSnapMode;
+        settings.ToolbarTheme = dto.ToolbarTheme;
+        settings.LastPenColorHex = string.IsNullOrWhiteSpace(dto.LastPenColorHex) ? "#FFEF4444" : dto.LastPenColorHex;
+        settings.LastPenThickness = dto.LastPenThickness > 0 ? dto.LastPenThickness : 6.5;
+        settings.LastPenStyle = dto.LastPenStyle;
+        settings.LastBoardColorHex = string.IsNullOrWhiteSpace(dto.LastBoardColorHex) ? "#FF1D3C34" : dto.LastBoardColorHex;
+    }
+
+    public static void Save(AppSettings settings) => ExportToFile(settings, ConfigFile);
+
+    public static void ExportToFile(AppSettings settings, string filePath)
     {
         try
         {
-            Directory.CreateDirectory(ConfigDir);
+            string? dir = Path.GetDirectoryName(filePath);
+            if (!string.IsNullOrEmpty(dir))
+                Directory.CreateDirectory(dir);
             var c = settings.Laser.Color;
             var dto = new SettingsDto
             {
@@ -132,6 +187,24 @@ public static class SettingsPersistence
                 EraserRadius = settings.EraserRadius,
                 EnableInkGlow = settings.EnableInkGlow,
                 EnableScribbleErase = settings.EnableScribbleErase,
+                ScribbleEraseReversals = settings.ScribbleEraseReversals,
+                AutoMemoryOptimize = settings.AutoMemoryOptimize,
+                AutoMemoryThresholdMb = settings.AutoMemoryThresholdMb,
+                HiddenDockTools = settings.HiddenDockTools,
+                ConfirmBeforeDeleteSticker = settings.ConfirmBeforeDeleteSticker,
+                EnableDualSideTouchWings = settings.EnableDualSideTouchWings,
+                EnableEndpointSnap = settings.EnableEndpointSnap,
+                EndpointSnapDistancePx = settings.EndpointSnapDistancePx,
+                EnableClearConfirm = settings.EnableClearConfirm,
+                ClearConfirmMinStrokes = settings.ClearConfirmMinStrokes,
+                PptAutoSwitchPenOnShow = settings.PptAutoSwitchPenOnShow,
+                PptShowSideFlipButtons = settings.PptShowSideFlipButtons,
+                PptFlipButtonOffsetY = settings.PptFlipButtonOffsetY,
+                DimDockInCursorMode = settings.DimDockInCursorMode,
+                ShowDockButtonLabels = settings.ShowDockButtonLabels,
+                DockCornerRadius = settings.DockCornerRadius,
+                FloatingBallAutoEdgeHide = settings.FloatingBallAutoEdgeHide,
+                RunAtWindowsStartup = settings.RunAtWindowsStartup,
                 EnablePalmEraser = settings.EnablePalmEraser,
                 PalmThresholdPx = settings.PalmThresholdPx,
                 EnablePptSync = settings.EnablePptSync,
@@ -159,11 +232,53 @@ public static class SettingsPersistence
             };
 
             string json = JsonSerializer.Serialize(dto, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(ConfigFile, json);
+            File.WriteAllText(filePath, json);
         }
         catch
         {
             // Non-fatal
+        }
+    }
+
+    public static bool ImportInto(AppSettings target, string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath)) return false;
+            var dto = JsonSerializer.Deserialize<SettingsDto>(File.ReadAllText(filePath));
+            if (dto == null) return false;
+            ApplyDto(dto, target);
+            Save(target);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool ApplyWindowsStartup(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            if (key == null) return false;
+            const string appName = "SeewoInkBoard";
+            if (enabled)
+            {
+                string? exePath = Process.GetCurrentProcess().MainModule?.FileName;
+                if (string.IsNullOrWhiteSpace(exePath)) return false;
+                key.SetValue(appName, $"\"{exePath}\"");
+            }
+            else
+            {
+                key.DeleteValue(appName, throwOnMissingValue: false);
+            }
+            return true;
+        }
+        catch
+        {
+            return false;
         }
     }
 }

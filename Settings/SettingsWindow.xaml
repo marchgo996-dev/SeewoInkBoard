@@ -81,7 +81,7 @@
             </TransformGroup>
         </Border.RenderTransform>
         <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Opacity="0.46"/>
+            <DropShadowEffect Color="Black" BlurRadius="32" ShadowDepth="8" Opacity="{DynamicResource AmbientShadowOpacity}"/>
         </Border.Effect>
 
         <Grid>
@@ -192,8 +192,14 @@
 
                         <ToggleButton x:Name="NavInteraction" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Interaction">
                             <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Color" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="外观与主题" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="NavAutomation" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Automation">
+                            <StackPanel Orientation="Horizontal">
                                 <ic:SymbolIcon Symbol="Settings" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="外观与交互" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="PPT 与自动化" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ToggleButton>
                     </StackPanel>
@@ -227,15 +233,28 @@
 
                         <!-- Page 0: 主页概览 -->
                         <StackPanel x:Name="PanelHome" Visibility="Visible">
-                            <!-- 顶部状态概览卡片（克制原生风格） -->
+                            <!-- 顶部状态概览卡片（实时仪表盘） -->
                             <Border Style="{StaticResource IccSettingsCardStyle}" Padding="20,16" Margin="0,0,0,14">
-                                <DockPanel>
-                                    <StackPanel>
-                                        <TextBlock Text="笔锋书写引擎" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold"/>
-                                        <TextBlock x:Name="HomeSummaryText" Text="拉普拉斯去抖 2 轮 · 图形识别已开启" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,5,0,0"/>
-                                    </StackPanel>
-                                    <Button Content="笔锋设置" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="14,7" Tag="Pen" Click="QuickJump_Click"/>
-                                </DockPanel>
+                                <StackPanel>
+                                    <DockPanel>
+                                        <Button Content="笔锋设置" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="14,7" Tag="Pen" Click="QuickJump_Click"/>
+                                        <StackPanel>
+                                            <TextBlock Text="SeewoInkBoard 课堂书写引擎" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="16" FontWeight="Bold"/>
+                                            <TextBlock x:Name="HomeSummaryText" Text="拉普拉斯去抖 2 轮 · 图形识别已开启" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,4,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <WrapPanel Margin="0,12,0,0">
+                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,0">
+                                            <TextBlock x:Name="HomePillTheme" Text="主题：清透浅色" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold"/>
+                                        </Border>
+                                        <Border Background="{DynamicResource PillBgBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,0">
+                                            <TextBlock x:Name="HomePillSnap" Text="端点磁吸：开" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5"/>
+                                        </Border>
+                                        <Border Background="{DynamicResource PillBgBrush}" CornerRadius="8" Padding="10,4" Margin="0,0,8,0">
+                                            <TextBlock x:Name="HomePillMemory" Text="系统内存：--" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5"/>
+                                        </Border>
+                                    </WrapPanel>
+                                </StackPanel>
                             </Border>
 
                             <!-- 快捷分类卡片 -->
@@ -263,8 +282,8 @@
                                         <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
                                             <ic:SymbolIcon Symbol="Color" FontSize="16" Foreground="#FF8B5CF6"/>
                                         </Border>
-                                        <TextBlock Text="外观与启动" FontWeight="SemiBold" FontSize="13"/>
-                                        <TextBlock Text="4 套主题、底栏缩放与吸附" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        <TextBlock Text="外观与主题" FontWeight="SemiBold" FontSize="13"/>
+                                        <TextBlock Text="10 套配色、纯图标胶囊与吸附" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </UniformGrid>
@@ -545,13 +564,34 @@
 
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkEndpointSnap" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="几何端点自动磁吸闭合（仿 ICC-CE）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="画直线/辅助线或拖动图形顶点靠近已有顶点时自动精准吸附，画立体几何与辅助线不偏位" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="端点吸附半径" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="EndpointSnapDistText" Text="18 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="EndpointSnapDistSlider" Minimum="8" Maximum="40" Margin="0,0,10,0" ValueChanged="ShapeSlider_Changed"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
                                     <TextBlock Text="支持自动识别的几何类型" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold" Margin="0,0,0,10"/>
                                     <WrapPanel>
                                         <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="直线" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
-                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="正圆 / 椭圆" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
+                                        <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="正圆（可添圆心O）/ 椭圆" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
                                         <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="矩形 / 菱形" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
                                         <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="正三 / 四 / 五 / 六边形" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
                                         <Border Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="任意多边形" Foreground="{DynamicResource AccentBrush}" FontSize="12"/></Border>
+                                        <Border Background="#2222C55E" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="标准圆弧（三点定圆）" Foreground="#FF22C55E" FontSize="12"/></Border>
+                                        <Border Background="#2222C55E" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="平滑曲线（S形/波浪样条）" Foreground="#FF22C55E" FontSize="12"/></Border>
                                         <Border Background="#2222C55E" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="抛物线（最小二乘拟合）" Foreground="#FF22C55E" FontSize="12"/></Border>
                                         <Border Background="#2222C55E" CornerRadius="8" Padding="10,5" Margin="0,0,7,7"><TextBlock Text="多段折线（V / Z / 阶梯线）" Foreground="#FF22C55E" FontSize="12"/></Border>
                                     </WrapPanel>
@@ -795,18 +835,40 @@
                                         </Border>
                                         <StackPanel>
                                             <TextBlock Text="工具栏外观主题与尺寸（实时生效）" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
-                                            <TextBlock Text="8 套悬浮底栏与全局主题，切换时同步更新手机扫码网页配色" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                            <TextBlock Text="10 套悬浮底栏与全局主题，带双色色卡预览并同步手机扫码网页配色" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
                                         </StackPanel>
                                     </StackPanel>
-                                    <UniformGrid Columns="4" Margin="0,0,0,12">
-                                        <ToggleButton x:Name="ThemeArtistryBtn" Content="清透浅色" Style="{StaticResource ToolToggleStyle}" Tag="ArtistryLight" Click="ToolbarTheme_Click"/>
-                                        <ToggleButton x:Name="ThemeObsidianBtn" Content="深空暗黑" Style="{StaticResource ToolToggleStyle}" Tag="ObsidianGlass" Click="ToolbarTheme_Click"/>
-                                        <ToggleButton x:Name="ThemeMacBtn" Content="极简胶囊" Style="{StaticResource ToolToggleStyle}" Tag="MacFrosted" Click="ToolbarTheme_Click"/>
-                                        <ToggleButton x:Name="ThemeEmeraldBtn" Content="黑板翠绿" Style="{StaticResource ToolToggleStyle}" Tag="ChalkboardEmerald" Click="ToolbarTheme_Click"/>
-                                        <ToggleButton x:Name="ThemeWarmPaperBtn" Content="暖纸米白" Style="{StaticResource ToolToggleStyle}" Tag="WarmPaper" Click="ToolbarTheme_Click"/>
-                                        <ToggleButton x:Name="ThemeNordicBlueBtn" Content="北欧冰蓝" Style="{StaticResource ToolToggleStyle}" Tag="NordicBlue" Click="ToolbarTheme_Click"/>
-                                        <ToggleButton x:Name="ThemeSakuraBtn" Content="樱花粉雾" Style="{StaticResource ToolToggleStyle}" Tag="SakuraBlush" Click="ToolbarTheme_Click"/>
-                                        <ToggleButton x:Name="ThemeVioletBtn" Content="星夜深紫" Style="{StaticResource ToolToggleStyle}" Tag="MidnightViolet" Click="ToolbarTheme_Click"/>
+                                    <UniformGrid Columns="5" Margin="0,0,0,12">
+                                        <ToggleButton x:Name="ThemeArtistryBtn" Style="{StaticResource ToolToggleStyle}" Tag="ArtistryLight" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF2563EB" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="清透浅色"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeObsidianBtn" Style="{StaticResource ToolToggleStyle}" Tag="ObsidianGlass" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF1E222E" Stroke="#FF38BDF8" StrokeThickness="1.5" Margin="0,0,6,0"/><TextBlock Text="深空暗黑"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeSeewoCyanBtn" Style="{StaticResource ToolToggleStyle}" Tag="SeewoCyan" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF0891B2" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="希沃冰珀"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeObsidianGoldBtn" Style="{StaticResource ToolToggleStyle}" Tag="ObsidianGold" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF181A22" Stroke="#FFF59E0B" StrokeThickness="1.5" Margin="0,0,6,0"/><TextBlock Text="曜石鎏金"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeMacBtn" Style="{StaticResource ToolToggleStyle}" Tag="MacFrosted" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF007AFF" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="极简胶囊"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeEmeraldBtn" Style="{StaticResource ToolToggleStyle}" Tag="ChalkboardEmerald" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF10B981" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="黑板翠绿"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeWarmPaperBtn" Style="{StaticResource ToolToggleStyle}" Tag="WarmPaper" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FFC26622" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="暖纸米白"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeNordicBlueBtn" Style="{StaticResource ToolToggleStyle}" Tag="NordicBlue" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF0EA5E9" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="北欧冰蓝"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeSakuraBtn" Style="{StaticResource ToolToggleStyle}" Tag="SakuraBlush" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FFE14C80" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="樱花粉雾"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="ThemeVioletBtn" Style="{StaticResource ToolToggleStyle}" Tag="MidnightViolet" Click="ToolbarTheme_Click">
+                                            <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FFA855F7" Stroke="#44000000" Margin="0,0,6,0"/><TextBlock Text="星夜深紫"/></StackPanel>
+                                        </ToggleButton>
                                     </UniformGrid>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
@@ -815,6 +877,7 @@
                                             <ColumnDefinition Width="74"/>
                                         </Grid.ColumnDefinitions>
                                         <Grid.RowDefinitions>
+                                            <RowDefinition Height="32"/>
                                             <RowDefinition Height="32"/>
                                             <RowDefinition Height="32"/>
                                         </Grid.RowDefinitions>
@@ -830,7 +893,41 @@
                                         <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="DockOpacityText" Text="100%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="底栏圆角弧度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockCornerRadiusSlider" Grid.Row="2" Grid.Column="1" Minimum="10" Maximum="28" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="DockCornerRadiusText" Text="18 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
                                     </Grid>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkShowDockLabels" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="底栏显示文字标签（关闭切换为极简纯图标胶囊）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="仿 ICC-CE 极简胶囊风格，关闭文字后底栏更紧凑不遮挡板书" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkDimDockCursor" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="鼠标穿透模式下底栏自动淡隐" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="操作桌面/播放课件时底栏自动柔和半透明，触碰或悬停立刻恢复清晰" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkFloatingBallAutoHide" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="收起悬浮球贴边自动柔和半隐" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="悬浮球吸附左右屏幕边缘后降低存在感，轻触即可全亮展开" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkDualSideWings" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="开启大屏左右双侧触控快捷翼栏" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="在屏幕左右边缘悬浮笔/橡皮/撤销/翻页条，65~86 寸教室大屏站在两侧随手操作" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                     <DockPanel>
                                         <CheckBox x:Name="ChkShowStatusBadge" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
                                         <StackPanel>
@@ -912,6 +1009,106 @@
                                             <TextBlock Text="长按贴纸出现晃动红叉后点击删除时弹窗确认，关闭则直接删除" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Page 5.5: PPT 深度联动与自动化（仿 ICC-CE） -->
+                        <StackPanel x:Name="PanelAutomation" Visibility="Collapsed">
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="SlideLayout" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="PowerPoint / WPS 放映深度控制" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="仿 ICC-CE 讲台自动化：放映时自动进入批注、翻页键高度自由调节" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkPptAutoSwitchPen" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="进入 PPT 放映自动切画笔，退出自动切回鼠标" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开始放映直接开讲批注，按 Esc 退出放映自动恢复桌面鼠标穿透" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkPptShowFlipBtns" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="显示屏幕左右边缘 PPT 翻页按钮" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="关闭后仍可使用底部 PPT 翻页条或遥控翻页笔" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="翻页按钮垂直偏移" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="PptFlipOffsetText" Text="0 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="PptFlipOffsetSlider" Minimum="-260" Maximum="260" IsSnapToTickEnabled="True" TickFrequency="10" Margin="0,0,10,0" ValueChanged="AutomationSlider_Changed"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="Broom" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="课堂防误触与自动内存清理" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="防止误点清屏丢失整版板书，并定时调用 Mem Reduct 引擎释放内存" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkClearConfirm" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="大笔迹量清屏前二次确认" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="当前页笔迹数量达到阈值时，点击清屏弹窗确认防误触" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <TextBlock Text="清屏确认笔迹阈值" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="ClearConfirmMinText" Text="12 条" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="ClearConfirmMinSlider" Minimum="1" Maximum="50" IsSnapToTickEnabled="True" TickFrequency="1" Margin="0,0,10,0" ValueChanged="AutomationSlider_Changed"/>
+                                    </DockPanel>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkAutoMemOpt" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="后台自动内存优化（Mem Reduct 引擎）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="本软件工作集或系统总内存过高时自动静默回收，长时间上课不卡顿" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="自动清理内存阈值" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="AutoMemThresholdText" Text="480 MB" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="AutoMemThresholdSlider" Minimum="220" Maximum="1200" IsSnapToTickEnabled="True" TickFrequency="20" Margin="0,0,10,0" ValueChanged="AutomationSlider_Changed"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChkRunAtStartup" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ChkRunAtStartup_Changed" Unchecked="ChkRunAtStartup_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="随 Windows 开机自动启动（无需管理员）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="写入当前用户自启动项，教室一体机开机即可直接使用批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
+                                    <TextBlock Text="配置文件迁移与备份（仿 ICC-CE）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                                    <UniformGrid Columns="3">
+                                        <Button Content="导出配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnExportConfig_Click"/>
+                                        <Button Content="导入配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnImportConfig_Click"/>
+                                        <Button Content="打开配置目录" Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnOpenConfigDir_Click"/>
+                                    </UniformGrid>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

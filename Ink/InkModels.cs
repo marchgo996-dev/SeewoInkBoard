@@ -72,7 +72,9 @@ public enum ToolbarTheme
     WarmPaper,
     NordicBlue,
     SakuraBlush,
-    MidnightViolet
+    MidnightViolet,
+    SeewoCyan,
+    ObsidianGold
 }
 
 public enum WhiteboardPanMode
@@ -290,6 +292,30 @@ public sealed class AppSettings
     public bool ConfirmBeforeDeleteSticker { get; set; } = true;
     /// <summary>大屏左右双侧触控快捷翼栏（适合 65~86 寸教室一体机站在两侧随手切笔/橡皮/翻页）</summary>
     public bool EnableDualSideTouchWings { get; set; } = false;
+
+    // 仿 ICC-CE 扩展：几何端点磁吸、清屏保护、PPT 深度自动化、外观精细化与开机自启
+    /// <summary>几何图形/直线端点靠近已有图形顶点时自动磁吸闭合</summary>
+    public bool EnableEndpointSnap { get; set; } = true;
+    public double EndpointSnapDistancePx { get; set; } = 18.0;
+    /// <summary>画布笔迹较多时点击清屏弹窗二次确认防误触</summary>
+    public bool EnableClearConfirm { get; set; } = true;
+    public int ClearConfirmMinStrokes { get; set; } = 12;
+    /// <summary>PPT 放映自动切换批注画笔，退出放映自动切回鼠标穿透</summary>
+    public bool PptAutoSwitchPenOnShow { get; set; } = true;
+    /// <summary>PPT 放映时显示屏幕左右边缘翻页按钮</summary>
+    public bool PptShowSideFlipButtons { get; set; } = true;
+    /// <summary>PPT 左右翻页按钮垂直偏移（-260 ~ +260 px）</summary>
+    public double PptFlipButtonOffsetY { get; set; } = 0.0;
+    /// <summary>鼠标穿透模式下底栏自动降低不透明度防干扰（悬停或触碰恢复）</summary>
+    public bool DimDockInCursorMode { get; set; } = false;
+    /// <summary>底栏按钮显示文字标签（关闭则切换为极简纯图标胶囊模式）</summary>
+    public bool ShowDockButtonLabels { get; set; } = true;
+    /// <summary>悬浮底栏圆角弧度（10 ~ 28 px）</summary>
+    public double DockCornerRadius { get; set; } = 18.0;
+    /// <summary>悬浮球贴边时自动柔和半透明防遮挡课件</summary>
+    public bool FloatingBallAutoEdgeHide { get; set; } = true;
+    /// <summary>随 Windows 开机自动启动（写入当前用户启动项，无需管理员）</summary>
+    public bool RunAtWindowsStartup { get; set; } = false;
     public bool EnablePalmEraser { get; set; } = true;
     public double PalmThresholdPx { get; set; } = 40.0;
     public bool EnablePptSync { get; set; } = true;

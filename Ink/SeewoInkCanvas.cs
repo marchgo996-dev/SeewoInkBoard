@@ -956,6 +956,34 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     #endregion
 
+    private Point SnapToExistingShapeVertex(Point pos, InkStrokeData? excludeStroke)
+    {
+        if (!Settings.EnableEndpointSnap || CurrentPage.Strokes.Count == 0)
+            return pos;
+
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double threshold = Math.Clamp(Settings.EndpointSnapDistancePx, 8.0, 40.0) / zoom;
+        Point best = pos;
+        double bestDist = threshold;
+
+        foreach (var s in CurrentPage.Strokes)
+        {
+            if (s == excludeStroke || !s.IsShape)
+                continue;
+            var pts = SeewoStrokeAlgorithm.GetShapeControlPoints(s);
+            for (int i = 0; i < pts.Length; i++)
+            {
+                double d = Distance(pts[i], pos);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = pts[i];
+                }
+            }
+        }
+        return best;
+    }
+
     private void BeginInput(Point pos, double pressure)
     {
         if (ToolMode == ToolMode.Lasso)
@@ -1096,6 +1124,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_activeStroke.IsShape)
         {
+            Point snappedStart = SnapToExistingShapeVertex(pos, _activeStroke);
+            _activeStroke.ShapeStart = snappedStart;
+            _activeStroke.ShapeEnd = snappedStart;
             SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
         }
         else
@@ -1138,8 +1169,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _lassoTransformSavedUndo = true;
             }
 
+            Point snappedPos = SnapToExistingShapeVertex(pos, editShape);
             _activeShapeControlIndex = SeewoStrokeAlgorithm.DragShapeControlPoint(
-                editShape, _activeShapeControlIndex, pos, Settings.ShapeRecognition.SnapAxis);
+                editShape, _activeShapeControlIndex, snappedPos, Settings.ShapeRecognition.SnapAxis);
             RecomputeSelectionBounds();
             _lastLassoRect = _selectionBounds;
             RenderCommittedLayer();
@@ -1276,7 +1308,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
             else
             {
-                _activeStroke.ShapeEnd = ApplyShiftConstraint(_activeStroke.ShapeStart, pos, _activeStroke.ShapeMode);
+                Point constrained = ApplyShiftConstraint(_activeStroke.ShapeStart, pos, _activeStroke.ShapeMode);
+                _activeStroke.ShapeEnd = SnapToExistingShapeVertex(constrained, _activeStroke);
                 if (_activeStroke.ShapeMode == ToolMode.ShapeEllipse)
                 {
                     _activeStroke.IsRecognizedPerfectCircle = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;

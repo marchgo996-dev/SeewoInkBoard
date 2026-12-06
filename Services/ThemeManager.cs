@@ -163,6 +163,48 @@ public static class ThemeManager
                     pillBg: Color.FromArgb(34, 255, 255, 255));
                 break;
 
+            case ToolbarTheme.SeewoCyan:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(250, 246, 253, 255),
+                    dockBottom: Color.FromArgb(242, 232, 246, 250),
+                    panelTop: Color.FromArgb(252, 248, 253, 255),
+                    panelBottom: Color.FromArgb(246, 236, 248, 252),
+                    border: Color.FromArgb(210, 165, 218, 232),
+                    text: Color.FromRgb(15, 38, 52),
+                    muted: Color.FromRgb(78, 118, 136),
+                    accent: Color.FromRgb(8, 145, 178),
+                    accentEnd: Color.FromRgb(2, 132, 199),
+                    hoverBg: Color.FromArgb(18, 8, 145, 178),
+                    activeBg: Color.FromArgb(30, 8, 145, 178),
+                    divider: Color.FromArgb(36, 15, 38, 52),
+                    cardBg: Color.FromArgb(242, 255, 255, 255),
+                    cardBorder: Color.FromArgb(190, 198, 232, 242),
+                    sidebarBg: Color.FromArgb(170, 228, 244, 250),
+                    inputBg: Color.FromArgb(255, 255, 255, 255),
+                    pillBg: Color.FromArgb(20, 8, 145, 178));
+                break;
+
+            case ToolbarTheme.ObsidianGold:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(246, 26, 28, 36),
+                    dockBottom: Color.FromArgb(240, 16, 18, 24),
+                    panelTop: Color.FromArgb(250, 28, 30, 38),
+                    panelBottom: Color.FromArgb(246, 18, 20, 26),
+                    border: Color.FromArgb(72, 245, 158, 11),
+                    text: Color.FromRgb(250, 247, 240),
+                    muted: Color.FromRgb(186, 174, 154),
+                    accent: Color.FromRgb(245, 158, 11),
+                    accentEnd: Color.FromRgb(217, 119, 6),
+                    hoverBg: Color.FromArgb(26, 255, 255, 255),
+                    activeBg: Color.FromArgb(46, 245, 158, 11),
+                    divider: Color.FromArgb(42, 245, 158, 11),
+                    cardBg: Color.FromArgb(22, 255, 255, 255),
+                    cardBorder: Color.FromArgb(44, 245, 158, 11),
+                    sidebarBg: Color.FromArgb(30, 0, 0, 0),
+                    inputBg: Color.FromArgb(28, 255, 255, 255),
+                    pillBg: Color.FromArgb(34, 255, 255, 255));
+                break;
+
             default: // ArtistryLight
                 ApplyPalette(res,
                     dockTop: Color.FromArgb(250, 255, 255, 255),
@@ -212,6 +254,7 @@ public static class ThemeManager
         res["SidebarBgBrush"] = new SolidColorBrush(sidebarBg);
         res["InputBgBrush"] = new SolidColorBrush(inputBg);
         res["PillBgBrush"] = new SolidColorBrush(pillBg);
+        res["ButtonHoverBrush"] = new SolidColorBrush(hoverBg);
 
         // 同步底栏专用资源键
         res["IcaDockBgBrush"] = dockBrush;
@@ -222,6 +265,12 @@ public static class ThemeManager
         res["IcaHoverBgBrush"] = new SolidColorBrush(hoverBg);
         res["IcaActiveBgBrush"] = new SolidColorBrush(activeBg);
         res["IcaDividerBrush"] = new SolidColorBrush(divider);
+
+        // 主题自适应阴影深度：浅色主题清透克制，暗色主题沉稳有层次
+        double luma = 0.299 * panelTop.R + 0.587 * panelTop.G + 0.114 * panelTop.B;
+        res["AmbientShadowOpacity"] = luma > 150 ? 0.18 : 0.44;
+        res["DockHighlightRimBrush"] = new SolidColorBrush(
+            luma > 150 ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(36, 255, 255, 255));
 
         // 展台/传屏/PDF/A4 周边衬底色：严格跟随主题色，消除生硬黑边
         Color backdrop = Color.FromRgb(
@@ -250,6 +299,10 @@ public static class ThemeManager
             """{"name":"SakuraBlush","bar":"#fceaf0","surface":"#fff5f8","btn":"#f8dce6","border":"#f0bfd0","text":"#3b1c2a","muted":"#906276","accent":"#e14c80","accentText":"#ffffff"}""",
         ToolbarTheme.MidnightViolet =>
             """{"name":"MidnightViolet","bar":"#141026","surface":"#1e1834","btn":"#2a2248","border":"#42346e","text":"#f5f3ff","muted":"#b2a4d6","accent":"#a855f7","accentText":"#ffffff"}""",
+        ToolbarTheme.SeewoCyan =>
+            """{"name":"SeewoCyan","bar":"#e8f6fa","surface":"#ffffff","btn":"#dff2f8","border":"#a5dae8","text":"#0f2634","muted":"#4e7688","accent":"#0891b2","accentText":"#ffffff"}""",
+        ToolbarTheme.ObsidianGold =>
+            """{"name":"ObsidianGold","bar":"#101218","surface":"#1a1c24","btn":"#242732","border":"#4d3914","text":"#faf7f0","muted":"#baae9a","accent":"#f59e0b","accentText":"#101218"}""",
         _ => // ObsidianGlass
             """{"name":"ObsidianGlass","bar":"#0c0d0f","surface":"#111214","btn":"#18191c","border":"#27272a","text":"#f4f4f5","muted":"#a1a1aa","accent":"#2563eb","accentText":"#ffffff"}"""
     };

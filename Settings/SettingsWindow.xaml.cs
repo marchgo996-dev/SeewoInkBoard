@@ -64,8 +64,10 @@ public partial class SettingsWindow : Window
         var sr = _settings.ShapeRecognition;
         ChkShapeRecog.IsChecked = sr.Enabled;
         ChkShapeSnapAxis.IsChecked = sr.SnapAxis;
-        HoldDelaySlider.Value = sr.HoldDelayMs;
+        HoldDelaySlider.Value = Math.Clamp(sr.HoldDelayMs, 150, 1500);
         ShapeSensSlider.Value = sr.Sensitivity;
+        ChkEndpointSnap.IsChecked = _settings.EnableEndpointSnap;
+        EndpointSnapDistSlider.Value = Math.Clamp(_settings.EndpointSnapDistancePx, 8.0, 40.0);
 
         // Laser
         var l = _settings.Laser;
@@ -96,6 +98,11 @@ public partial class SettingsWindow : Window
         SyncThemeButtons();
         DockScaleSlider.Value = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
         DockOpacitySlider.Value = Math.Clamp(_settings.DockOpacity, 0.65, 1.0);
+        DockCornerRadiusSlider.Value = Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
+        ChkShowDockLabels.IsChecked = _settings.ShowDockButtonLabels;
+        ChkDimDockCursor.IsChecked = _settings.DimDockInCursorMode;
+        ChkFloatingBallAutoHide.IsChecked = _settings.FloatingBallAutoEdgeHide;
+        ChkDualSideWings.IsChecked = _settings.EnableDualSideTouchWings;
         ChkShowStatusBadge.IsChecked = _settings.ShowStatusBadge;
         SyncSnapButtons();
         ChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
@@ -104,6 +111,16 @@ public partial class SettingsWindow : Window
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
         ChkConfirmDeleteSticker.IsChecked = _settings.ConfirmBeforeDeleteSticker;
+
+        // PPT & Automation
+        ChkPptAutoSwitchPen.IsChecked = _settings.PptAutoSwitchPenOnShow;
+        ChkPptShowFlipBtns.IsChecked = _settings.PptShowSideFlipButtons;
+        PptFlipOffsetSlider.Value = Math.Clamp(_settings.PptFlipButtonOffsetY, -260.0, 260.0);
+        ChkClearConfirm.IsChecked = _settings.EnableClearConfirm;
+        ClearConfirmMinSlider.Value = Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 50);
+        ChkAutoMemOpt.IsChecked = _settings.AutoMemoryOptimize;
+        AutoMemThresholdSlider.Value = Math.Clamp(_settings.AutoMemoryThresholdMb, 220, 1200);
+        ChkRunAtStartup.IsChecked = _settings.RunAtWindowsStartup;
 
         // Home Quick Toggles
         SyncHomeQuickToggles();
@@ -148,7 +165,30 @@ public partial class SettingsWindow : Window
 
         DockScaleText.Text = $"{Math.Round(_settings.DockScaleFactor * 100)}%";
         DockOpacityText.Text = $"{Math.Round(_settings.DockOpacity * 100)}%";
+        DockCornerRadiusText.Text = $"{Math.Round(_settings.DockCornerRadius)} px";
         PalmThresholdText.Text = $"{Math.Round(_settings.PalmThresholdPx)} px";
+        EndpointSnapDistText.Text = $"{Math.Round(_settings.EndpointSnapDistancePx)} px";
+        PptFlipOffsetText.Text = $"{Math.Round(_settings.PptFlipButtonOffsetY)} px";
+        ClearConfirmMinText.Text = $"{_settings.ClearConfirmMinStrokes} 条";
+        AutoMemThresholdText.Text = $"{_settings.AutoMemoryThresholdMb} MB";
+
+        string themeName = _settings.ToolbarTheme switch
+        {
+            ToolbarTheme.ObsidianGlass => "深空暗黑",
+            ToolbarTheme.SeewoCyan => "希沃冰珀",
+            ToolbarTheme.ObsidianGold => "曜石鎏金",
+            ToolbarTheme.MacFrosted => "极简胶囊",
+            ToolbarTheme.ChalkboardEmerald => "黑板翠绿",
+            ToolbarTheme.WarmPaper => "暖纸米白",
+            ToolbarTheme.NordicBlue => "北欧冰蓝",
+            ToolbarTheme.SakuraBlush => "樱花粉雾",
+            ToolbarTheme.MidnightViolet => "星夜深紫",
+            _ => "清透浅色"
+        };
+        HomePillTheme.Text = $"主题：{themeName}";
+        HomePillSnap.Text = _settings.EnableEndpointSnap ? "端点磁吸：已开" : "端点磁吸：关";
+        var sysMem = Services.MemoryOptimizerService.GetSystemMemoryInfo();
+        HomePillMemory.Text = sysMem.TotalMb > 0 ? $"系统内存：{sysMem.LoadPercent}%" : "系统内存：正常";
 
         string startLabel = _settings.StartupMode switch
         {
@@ -215,6 +255,7 @@ public partial class SettingsWindow : Window
         NavLaser.IsChecked = tag == "Laser";
         NavWhiteboard.IsChecked = tag == "Whiteboard";
         NavInteraction.IsChecked = tag == "Interaction";
+        NavAutomation.IsChecked = tag == "Automation";
         NavAbout.IsChecked = tag == "About";
 
         PanelHome.Visibility = tag == "Home" ? Visibility.Visible : Visibility.Collapsed;
@@ -223,15 +264,17 @@ public partial class SettingsWindow : Window
         PanelLaser.Visibility = tag == "Laser" ? Visibility.Visible : Visibility.Collapsed;
         PanelWhiteboard.Visibility = tag == "Whiteboard" ? Visibility.Visible : Visibility.Collapsed;
         PanelInteraction.Visibility = tag == "Interaction" ? Visibility.Visible : Visibility.Collapsed;
+        PanelAutomation.Visibility = tag == "Automation" ? Visibility.Visible : Visibility.Collapsed;
         PanelAbout.Visibility = tag == "About" ? Visibility.Visible : Visibility.Collapsed;
 
         (PageHeaderTitle.Text, PageHeaderSubtitle.Text) = tag switch
         {
             "Pen" => ("画笔与去抖", "精细调节类希沃笔锋曲线、拉普拉斯去抖、荧光笔与橡皮擦"),
-            "Shape" => ("智能图形识别", "画完停顿自动规整几何图形，支持普通画笔与激光笔"),
+            "Shape" => ("智能图形识别", "画完停顿自动规整几何图形、圆弧与平滑曲线，支持端点磁吸"),
             "Laser" => ("激光笔", "调节外光晕强度与范围、光束粗细及拖尾淡出时长"),
             "Whiteboard" => ("教学白板", "白板底色、五种纸张底纹、双指漫游及照片/传屏自适应"),
-            "Interaction" => ("外观与交互", "启动默认模式、4 套主题样式、底栏缩放、手掌擦除与 PPT 联动"),
+            "Interaction" => ("外观与主题", "10 套全局主题、极简纯图标胶囊、底栏圆角与双侧触控翼栏"),
+            "Automation" => ("PPT 与自动化", "PPT 放映自动化、清屏防误触、内存自动清理、开机自启与配置迁移"),
             "About" => ("快捷键与关于", "课堂快捷操作指南与配置管理"),
             _ => ("主页概览", "所有更改即时生效并自动保存")
         };
@@ -271,7 +314,9 @@ public partial class SettingsWindow : Window
             NavigateTo("Shape");
         else if (q.Contains("激光") || q.Contains("拖尾") || q.Contains("光晕"))
             NavigateTo("Laser");
-        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("缩放") || q.Contains("透明") || q.Contains("吸附") || q.Contains("手掌") || q.Contains("ppt") || q.Contains("wps") || q.Contains("多人"))
+        else if (q.Contains("ppt") || q.Contains("wps") || q.Contains("自启") || q.Contains("开机") || q.Contains("内存") || q.Contains("清屏") || q.Contains("导出") || q.Contains("导入") || q.Contains("自动"))
+            NavigateTo("Automation");
+        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("缩放") || q.Contains("透明") || q.Contains("吸附") || q.Contains("手掌") || q.Contains("多人") || q.Contains("圆角") || q.Contains("图标") || q.Contains("翼栏"))
             NavigateTo("Interaction");
         else if (q.Contains("快捷") || q.Contains("关于") || q.Contains("重置"))
             NavigateTo("About");
@@ -376,6 +421,7 @@ public partial class SettingsWindow : Window
         _isReady = false;
         _settings.ShapeRecognition.Enabled = ChkShapeRecog.IsChecked == true;
         _settings.ShapeRecognition.SnapAxis = ChkShapeSnapAxis.IsChecked == true;
+        _settings.EnableEndpointSnap = ChkEndpointSnap.IsChecked == true;
         HomeChkShapeRecog.IsChecked = _settings.ShapeRecognition.Enabled;
         _isReady = true;
         NotifyChanged();
@@ -386,6 +432,7 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _settings.ShapeRecognition.HoldDelayMs = (int)Math.Round(HoldDelaySlider.Value);
         _settings.ShapeRecognition.Sensitivity = ShapeSensSlider.Value;
+        _settings.EndpointSnapDistancePx = EndpointSnapDistSlider.Value;
         NotifyChanged();
     }
 
@@ -532,6 +579,8 @@ public partial class SettingsWindow : Window
     {
         ThemeArtistryBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ArtistryLight;
         ThemeObsidianBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ObsidianGlass;
+        ThemeSeewoCyanBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.SeewoCyan;
+        ThemeObsidianGoldBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ObsidianGold;
         ThemeMacBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.MacFrosted;
         ThemeEmeraldBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.ChalkboardEmerald;
         ThemeWarmPaperBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.WarmPaper;
@@ -555,6 +604,7 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _settings.DockScaleFactor = DockScaleSlider.Value;
         _settings.DockOpacity = DockOpacitySlider.Value;
+        _settings.DockCornerRadius = DockCornerRadiusSlider.Value;
         NotifyChanged();
     }
 
@@ -603,11 +653,105 @@ public partial class SettingsWindow : Window
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
         _settings.ConfirmBeforeDeleteSticker = ChkConfirmDeleteSticker.IsChecked == true;
         _settings.ShowStatusBadge = ChkShowStatusBadge.IsChecked == true;
+        _settings.ShowDockButtonLabels = ChkShowDockLabels.IsChecked == true;
+        _settings.DimDockInCursorMode = ChkDimDockCursor.IsChecked == true;
+        _settings.FloatingBallAutoEdgeHide = ChkFloatingBallAutoHide.IsChecked == true;
+        _settings.EnableDualSideTouchWings = ChkDualSideWings.IsChecked == true;
         HomeChkPalm.IsChecked = _settings.EnablePalmEraser;
         HomeChkMultiUser.IsChecked = _settings.EnableMultiUserInk;
         HomeChkPpt.IsChecked = _settings.EnablePptSync;
         _isReady = true;
         NotifyChanged();
+    }
+
+    private void Automation_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _settings.PptAutoSwitchPenOnShow = ChkPptAutoSwitchPen.IsChecked == true;
+        _settings.PptShowSideFlipButtons = ChkPptShowFlipBtns.IsChecked == true;
+        _settings.EnableClearConfirm = ChkClearConfirm.IsChecked == true;
+        _settings.AutoMemoryOptimize = ChkAutoMemOpt.IsChecked == true;
+        NotifyChanged();
+    }
+
+    private void AutomationSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        _settings.PptFlipButtonOffsetY = PptFlipOffsetSlider.Value;
+        _settings.ClearConfirmMinStrokes = (int)Math.Round(ClearConfirmMinSlider.Value);
+        _settings.AutoMemoryThresholdMb = (int)Math.Round(AutoMemThresholdSlider.Value);
+        NotifyChanged();
+    }
+
+    private void ChkRunAtStartup_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        bool want = ChkRunAtStartup.IsChecked == true;
+        if (Services.SettingsPersistence.ApplyWindowsStartup(want))
+        {
+            _settings.RunAtWindowsStartup = want;
+            NotifyChanged();
+        }
+        else
+        {
+            _isReady = false;
+            ChkRunAtStartup.IsChecked = _settings.RunAtWindowsStartup;
+            _isReady = true;
+            MessageBox.Show(this, "无法写入 Windows 自启动项，请检查安全软件拦截状态。", "开机自启", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void BtnExportConfig_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出 SeewoInkBoard 配置文件",
+            Filter = "JSON 配置文件 (*.json)|*.json",
+            FileName = $"SeewoInkBoard_Profile_{DateTime.Now:yyyyMMdd}.json"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            Services.SettingsPersistence.ExportToFile(_settings, dlg.FileName);
+            MessageBox.Show(this, $"已成功导出配置至：\n{dlg.FileName}", "导出配置", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    private void BtnImportConfig_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "导入 SeewoInkBoard 配置文件",
+            Filter = "JSON 配置文件 (*.json)|*.json"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            if (Services.SettingsPersistence.ImportInto(_settings, dlg.FileName))
+            {
+                _isReady = false;
+                LoadFromSettings();
+                _isReady = true;
+                RefreshPreview();
+                NotifyChanged();
+                MessageBox.Show(this, "配置导入成功，已立即生效！", "导入配置", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            else
+            {
+                MessageBox.Show(this, "配置文件格式无效或无法读取。", "导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private void BtnOpenConfigDir_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+            {
+                FileName = Services.SettingsPersistence.GetConfigDirectory(),
+                UseShellExecute = true
+            });
+        }
+        catch { }
     }
 
     private void BtnClosePincoNow_Click(object sender, RoutedEventArgs e)

@@ -30,6 +30,9 @@
         <SolidColorBrush x:Key="SidebarBgBrush" Color="#A5F1F5F9"/>
         <SolidColorBrush x:Key="InputBgBrush" Color="#FFFFFFFF"/>
         <SolidColorBrush x:Key="PillBgBrush" Color="#140F172A"/>
+        <SolidColorBrush x:Key="ButtonHoverBrush" Color="#140F172A"/>
+        <SolidColorBrush x:Key="DockHighlightRimBrush" Color="#AAFFFFFF"/>
+        <sys:Double x:Key="AmbientShadowOpacity" xmlns:sys="clr-namespace:System;assembly=mscorlib">0.18</sys:Double>
 
         <!-- Floating Dock Dynamic Aliases -->
         <LinearGradientBrush x:Key="IcaDockBgBrush" StartPoint="0,0" EndPoint="0,1">
@@ -301,8 +304,8 @@
             <Setter Property="Background" Value="{DynamicResource CardBgBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="12"/>
-            <Setter Property="Padding" Value="16,13"/>
+            <Setter Property="CornerRadius" Value="14"/>
+            <Setter Property="Padding" Value="16,14"/>
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
 
@@ -319,7 +322,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="13" Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -350,10 +353,10 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="11" Padding="{TemplateBinding Padding}">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="13" Padding="{TemplateBinding Padding}">
                             <Grid>
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                <Border x:Name="ActiveBar" Width="20" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-2" Visibility="Collapsed"/>
+                                <Border x:Name="ActiveBar" Width="18" Height="3.2" CornerRadius="1.6" Background="{DynamicResource IcaAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-1" Visibility="Collapsed"/>
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>

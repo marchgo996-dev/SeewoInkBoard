@@ -529,8 +529,69 @@ public partial class MainWindow : Window
         double scale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
         DockScale.ScaleX = scale;
         DockScale.ScaleY = scale;
-        MainDock.Opacity = Math.Clamp(_settings.DockOpacity, 0.65, 1.0);
         StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
+
+        double corner = Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
+        DockCapsule1.CornerRadius = new CornerRadius(corner);
+        DockCapsule2.CornerRadius = new CornerRadius(corner);
+        ApplyDockLabelMode();
+        ApplyDockDimming(isHovered: false);
+        ApplyPptFlipButtonLayout();
+        UpdateTouchWingsVisibility();
+
+        _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
+        _memoryOptimizer.AutoThresholdMb = _settings.AutoMemoryThresholdMb;
+    }
+
+    private void ApplyDockLabelMode()
+    {
+        bool showLabels = _settings.ShowDockButtonLabels;
+        Visibility labelVis = showLabels ? Visibility.Visible : Visibility.Collapsed;
+        double btnH = showLabels ? 48.0 : 42.0;
+        double btnW = showLabels ? 48.0 : 44.0;
+
+        foreach (var panel in new[] { DockCapsule1Panel, DockCapsule2Panel })
+        {
+            foreach (var child in panel.Children)
+            {
+                if (child is ButtonBase btn)
+                {
+                    btn.Height = btnH;
+                    btn.Width = btnW;
+                    if (btn.Content is StackPanel sp)
+                    {
+                        foreach (var item in sp.Children)
+                        {
+                            if (item is TextBlock tb)
+                                tb.Visibility = labelVis;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void ApplyDockDimming(bool isHovered)
+    {
+        double baseOp = Math.Clamp(_settings.DockOpacity, 0.65, 1.0);
+        double target = (_settings.DimDockInCursorMode && InkCanvas.ToolMode == ToolMode.Cursor && !isHovered)
+            ? Math.Max(0.42, baseOp * 0.56)
+            : baseOp;
+        MainDock.BeginAnimation(OpacityProperty, new DoubleAnimation(target, TimeSpan.FromMilliseconds(160)));
+    }
+
+    private void MainDock_MouseEnter(object sender, MouseEventArgs e) => ApplyDockDimming(isHovered: true);
+    private void MainDock_MouseLeave(object sender, MouseEventArgs e) => ApplyDockDimming(isHovered: false);
+
+    private void ApplyPptFlipButtonLayout()
+    {
+        double offsetY = Math.Clamp(_settings.PptFlipButtonOffsetY, -260.0, 260.0);
+        PptLeftFlipOffset.Y = offsetY;
+        PptRightFlipOffset.Y = offsetY;
+        bool showFlip = _isPptActive && _settings.PptShowSideFlipButtons && FloatingBall.Visibility != Visibility.Visible;
+        Visibility vis = showFlip ? Visibility.Visible : Visibility.Collapsed;
+        PptLeftFlipBtn.Visibility = vis;
+        PptRightFlipBtn.Visibility = vis;
     }
 
     private void ApplyMediaFitMode()
@@ -548,18 +609,12 @@ public partial class MainWindow : Window
         ThemeManager.Apply(theme);
         _phoneCastServer.ActiveTheme = theme;
 
-        if (theme == ToolbarTheme.MacFrosted)
-        {
-            DockCapsule1.CornerRadius = new CornerRadius(26);
-            DockCapsule2.CornerRadius = new CornerRadius(26);
-            DockCapsule2.Margin = new Thickness(6, 0, 0, 0);
-        }
-        else
-        {
-            DockCapsule1.CornerRadius = new CornerRadius(16);
-            DockCapsule2.CornerRadius = new CornerRadius(16);
-            DockCapsule2.Margin = new Thickness(9, 0, 0, 0);
-        }
+        double corner = theme == ToolbarTheme.MacFrosted
+            ? Math.Max(24.0, Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0))
+            : Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
+        DockCapsule1.CornerRadius = new CornerRadius(corner);
+        DockCapsule2.CornerRadius = new CornerRadius(corner);
+        DockCapsule2.Margin = theme == ToolbarTheme.MacFrosted ? new Thickness(6, 0, 0, 0) : new Thickness(9, 0, 0, 0);
 
         // 切换主题后同步更新连续页卡阴影对比度
         if (_hasPdfLoaded && _isPdfScrollMode)
@@ -816,6 +871,7 @@ public partial class MainWindow : Window
 
         StickerOverlayCanvas.IsHitTestVisible = mode is ToolMode.Lasso or ToolMode.Cursor;
         UpdateStatusBadge();
+        ApplyDockDimming(isHovered: false);
     }
 
     private void SetWhiteboardMode(bool enabled)
@@ -980,18 +1036,21 @@ public partial class MainWindow : Window
 
         Visibility pptVis = _isPptActive ? Visibility.Visible : Visibility.Collapsed;
         PptControlsPanel.Visibility = pptVis;
-        PptLeftFlipBtn.Visibility = pptVis;
-        PptRightFlipBtn.Visibility = pptVis;
+        ApplyPptFlipButtonLayout();
 
         if (_isPptActive)
         {
             if (_isWhiteboardMode)
                 SetWhiteboardMode(false);
             InkCanvas.SetPage(GetOrCreatePptPage(_currentPptSlide));
+            if (_settings.PptAutoSwitchPenOnShow && InkCanvas.ToolMode == ToolMode.Cursor)
+                ApplyToolMode(ToolMode.Pen);
         }
         else if (!_isWhiteboardMode)
         {
             InkCanvas.SetPage(_screenPage);
+            if (_settings.PptAutoSwitchPenOnShow && InkCanvas.ToolMode != ToolMode.Cursor)
+                ApplyToolMode(ToolMode.Cursor);
         }
 
         UpdateToolbarState();
@@ -1108,6 +1167,17 @@ public partial class MainWindow : Window
     private void BtnClear_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
+        int count = InkCanvas.CurrentPage.Strokes.Count;
+        if (_settings.EnableClearConfirm && count >= Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 100))
+        {
+            var res = MessageBox.Show(this,
+                $"当前页面共有 {count} 条笔迹，确定要一键清屏吗？（清屏后仍可按撤销恢复）",
+                "清屏防误触确认",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (res != MessageBoxResult.Yes)
+                return;
+        }
         InkCanvas.ClearCurrentPage();
     }
 
@@ -1629,10 +1699,23 @@ public partial class MainWindow : Window
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             FloatingBall.BeginAnimation(Canvas.LeftProperty, snapAnim);
+            if (_settings.FloatingBallAutoEdgeHide)
+                FloatingBall.BeginAnimation(OpacityProperty, new DoubleAnimation(0.58, TimeSpan.FromMilliseconds(220)));
             return;
         }
 
         ExpandFromFloatingBall();
+    }
+
+    private void FloatingBall_MouseEnter(object sender, MouseEventArgs e)
+    {
+        FloatingBall.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+    }
+
+    private void FloatingBall_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (_settings.FloatingBallAutoEdgeHide && !_isDraggingFloatingBall)
+            FloatingBall.BeginAnimation(OpacityProperty, new DoubleAnimation(0.58, TimeSpan.FromMilliseconds(220)));
     }
 
     private void ExpandFromFloatingBall()

@@ -265,6 +265,9 @@
                 Style="{StaticResource PptEdgeButtonStyle}"
                 Click="BtnPptPrev_Click"
                 ToolTip="PPT 上一页（自动保存本页笔迹）">
+            <Button.RenderTransform>
+                <TranslateTransform x:Name="PptLeftFlipOffset" Y="0"/>
+            </Button.RenderTransform>
             <ic:SymbolIcon Symbol="ChevronLeft" FontSize="22"/>
         </Button>
 
@@ -276,6 +279,9 @@
                 Style="{StaticResource PptEdgeButtonStyle}"
                 Click="BtnPptNext_Click"
                 ToolTip="PPT 下一页（自动保存本页笔迹）">
+            <Button.RenderTransform>
+                <TranslateTransform x:Name="PptRightFlipOffset" Y="0"/>
+            </Button.RenderTransform>
             <ic:SymbolIcon Symbol="ChevronRight" FontSize="22"/>
         </Button>
 
@@ -971,17 +977,17 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 主悬浮底栏（多样式可切换：清透浅色 / 深空磨砂暗黑 / 极简灵动胶囊 / 护眼黑板绿） -->
-                <StackPanel x:Name="MainDock" Orientation="Horizontal" HorizontalAlignment="Center">
+                <!-- 主悬浮底栏（10 套主题 + 可调圆角 + 极简纯图标/标准模式 + 鼠标模式自动淡隐） -->
+                <StackPanel x:Name="MainDock" Orientation="Horizontal" HorizontalAlignment="Center" MouseEnter="MainDock_MouseEnter" MouseLeave="MainDock_MouseLeave">
                     <!-- 浮岛 1：核心书写与批注胶囊 -->
                     <Border x:Name="DockCapsule1"
                             Background="{DynamicResource IcaDockBgBrush}"
                             BorderBrush="{DynamicResource IcaDockBorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="16"
+                            CornerRadius="18"
                             Padding="7,5">
                         <Border.Effect>
-                            <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" Opacity="0.28"/>
+                            <DropShadowEffect x:Name="DockCapsule1Shadow" Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
                         <StackPanel x:Name="DockCapsule1Panel" Orientation="Horizontal" VerticalAlignment="Center">
                             <Border x:Name="DockDragHandle"
@@ -1237,7 +1243,9 @@
                     ToolTip="轻点展开工具栏 / 按住可拖动并自动贴边"
                     MouseLeftButtonDown="FloatingBall_MouseDown"
                     MouseMove="FloatingBall_MouseMove"
-                    MouseLeftButtonUp="FloatingBall_MouseUp">
+                    MouseLeftButtonUp="FloatingBall_MouseUp"
+                    MouseEnter="FloatingBall_MouseEnter"
+                    MouseLeave="FloatingBall_MouseLeave">
                 <Border.RenderTransform>
                     <ScaleTransform x:Name="BallScale" ScaleX="1" ScaleY="1"/>
                 </Border.RenderTransform>
