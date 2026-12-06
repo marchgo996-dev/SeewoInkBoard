@@ -202,9 +202,9 @@ public partial class MainWindow
             Height = cardSize.Height,
             Stretch = Stretch.Uniform
         };
-        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.Linear);
 
-        // 当纸张颜色与周边主题背景色相近时，自动增强投影与柔和描边，保证页面边界清晰分明
+        // 当纸张颜色与周边主题背景色相近时，增强柔和描边保证页面边界清晰分明（避免每页套 DropShadowEffect 导致缩放重绘卡顿）
         Color paperColor = pageBgColor ?? Colors.White;
         Color backdropColor = TryFindResource("MediaBackdropBrush") is SolidColorBrush mb ? mb.Color : Color.FromRgb(241, 245, 249);
         double dr = paperColor.R - backdropColor.R;
@@ -215,8 +215,13 @@ public partial class MainWindow
 
         double backdropLuma = 0.299 * backdropColor.R + 0.587 * backdropColor.G + 0.114 * backdropColor.B;
         Color borderColor = isSimilarToBg
-            ? (backdropLuma > 135 ? Color.FromArgb(95, 15, 23, 42) : Color.FromArgb(105, 255, 255, 255))
-            : Color.FromArgb(40, 100, 116, 139);
+            ? (backdropLuma > 135 ? Color.FromArgb(90, 15, 23, 42) : Color.FromArgb(100, 255, 255, 255))
+            : Color.FromArgb(46, 100, 116, 139);
+
+        var paperBrush = new SolidColorBrush(paperColor);
+        paperBrush.Freeze();
+        var borderBrush = new SolidColorBrush(borderColor);
+        borderBrush.Freeze();
 
         var card = new Border
         {
@@ -224,19 +229,11 @@ public partial class MainWindow
             Height = cardSize.Height,
             HorizontalAlignment = HorizontalAlignment.Center,
             Margin = new Thickness(0, 0, 0, 18),
-            CornerRadius = new CornerRadius(10),
-            Background = new SolidColorBrush(paperColor),
-            BorderBrush = new SolidColorBrush(borderColor),
-            BorderThickness = new Thickness(isSimilarToBg ? 1.2 : 1.0),
-            ClipToBounds = true,
-            Child = img,
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                Color = Colors.Black,
-                BlurRadius = isSimilarToBg ? 28 : 18,
-                ShadowDepth = isSimilarToBg ? 6 : 4,
-                Opacity = isSimilarToBg ? 0.44 : 0.24
-            }
+            CornerRadius = new CornerRadius(6),
+            Background = paperBrush,
+            BorderBrush = borderBrush,
+            BorderThickness = new Thickness(isSimilarToBg ? 1.5 : 1.0),
+            Child = img
         };
         PdfScrollPagesPanel.Children.Add(card);
     }
@@ -263,8 +260,12 @@ public partial class MainWindow
                 found = i;
             }
         }
-        _pdfCurrentPageIndex = Math.Clamp(found, 0, _pdfPageBitmaps.Count - 1);
-        UpdatePdfIndicator();
+        int nextIdx = Math.Clamp(found, 0, _pdfPageBitmaps.Count - 1);
+        if (nextIdx != _pdfCurrentPageIndex)
+        {
+            _pdfCurrentPageIndex = nextIdx;
+            UpdatePdfIndicator();
+        }
     }
 
     private void UpdatePdfIndicator()

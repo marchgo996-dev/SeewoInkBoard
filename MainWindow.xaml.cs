@@ -260,13 +260,17 @@ public partial class MainWindow : Window
                 if (_hasPdfLoaded)
                 {
                     _pdfZoom = z;
-                    BtnPdfZoomReset.Content = $"{Math.Round(z * 100)}%";
+                    string zoomText = $"{Math.Round(z * 100)}%";
+                    if (!Equals(BtnPdfZoomReset.Content, zoomText))
+                        BtnPdfZoomReset.Content = zoomText;
                     UpdatePdfCurrentPageFromScroll(offset.Y / Math.Max(0.2, z));
                 }
                 else if (_isA4ScrollMode)
                 {
                     _a4Zoom = z;
-                    BtnA4ZoomReset.Content = $"{Math.Round(z * 100)}%";
+                    string zoomText = $"{Math.Round(z * 100)}%";
+                    if (!Equals(BtnA4ZoomReset.Content, zoomText))
+                        BtnA4ZoomReset.Content = zoomText;
                     UpdateA4CurrentPageFromScroll(offset.Y / Math.Max(0.2, z));
                 }
             }
@@ -277,7 +281,9 @@ public partial class MainWindow : Window
                 PdfSingleScaleTransform.ScaleY = z;
                 PdfSinglePanTransform.X = offset.X;
                 PdfSinglePanTransform.Y = offset.Y;
-                BtnPdfZoomReset.Content = $"{Math.Round(z * 100)}%";
+                string zoomText = $"{Math.Round(z * 100)}%";
+                if (!Equals(BtnPdfZoomReset.Content, zoomText))
+                    BtnPdfZoomReset.Content = zoomText;
             }
         };
 
