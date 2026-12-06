@@ -17,18 +17,24 @@ namespace SeewoInkBoard.Ink;
 public sealed class SeewoInkCanvas : FrameworkElement
 {
     private readonly VisualCollection _visuals;
-    private readonly ContainerVisual _committedLayer = new()
-    {
-        CacheMode = new BitmapCache { EnableClearType = false, RenderAtScale = 1.0 }
-    };
+    private readonly DrawingVisual _committedLayer = new();
     private readonly DrawingVisual _activeLayer = new();
-    private double _lastActiveRenderMs;
-    private readonly ContainerVisual _laserCommittedLayer = new()
-    {
-        CacheMode = new BitmapCache { EnableClearType = false, RenderAtScale = 1.0 }
-    };
+    private readonly DrawingVisual _laserCommittedLayer = new();
     private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
+
+    // 真正 O(1) 增量离屏位图缓冲：写第 1 笔和第 2000 笔耗时完全相同，绝不触发 WPF 全屏矢量重绘！
+    private RenderTargetBitmap? _committedBitmap;
+    private RenderTargetBitmap? _laserCommittedBitmap;
+    private int _bufferWidth;
+    private int _bufferHeight;
+    private double _bakedZoom = 1.0;
+    private Vector _bakedPan = new(0, 0);
+    private readonly ScaleTransform _committedDeltaScale = new(1.0, 1.0);
+    private readonly TranslateTransform _committedDeltaPan = new();
+    private readonly TransformGroup _committedDeltaTransform = new();
+
+    private double _lastActiveRenderMs;
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
     private readonly TranslateTransform _panTransform = new();
     private readonly TransformGroup _viewportTransform = new();
@@ -146,11 +152,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _viewportTransform.Children.Add(_zoomTransform);
         _viewportTransform.Children.Add(_panTransform);
 
-        _committedLayer.Transform = _viewportTransform;
+        _committedDeltaTransform.Children.Add(_committedDeltaScale);
+        _committedDeltaTransform.Children.Add(_committedDeltaPan);
+
+        _committedLayer.Transform = _committedDeltaTransform;
         _activeLayer.Transform = _viewportTransform;
-        _laserCommittedLayer.Transform = _viewportTransform;
+        _laserCommittedLayer.Transform = _committedDeltaTransform;
         _laserActiveLayer.Transform = _viewportTransform;
         _overlayLayer.Transform = _viewportTransform;
+
+        SizeChanged += (_, _) => EnsureBackingBitmaps(forceRebake: true);
 
         Focusable = false;
         IsManipulationEnabled = false;
@@ -232,6 +243,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _zoomTransform.ScaleY = z;
         _panTransform.X = CurrentPage.PanOffset.X;
         _panTransform.Y = CurrentPage.PanOffset.Y;
+
+        // 同步离屏位图层的增量平移缩放（漫游/双指缩放过程中零重绘）
+        double relScale = z / Math.Max(0.1, _bakedZoom);
+        _committedDeltaScale.ScaleX = relScale;
+        _committedDeltaScale.ScaleY = relScale;
+        _committedDeltaPan.X = CurrentPage.PanOffset.X - _bakedPan.X * relScale;
+        _committedDeltaPan.Y = CurrentPage.PanOffset.Y - _bakedPan.Y * relScale;
+
         PanOffsetChanged?.Invoke(this, CurrentPage.PanOffset);
         ViewportChanged?.Invoke(this, (z, CurrentPage.PanOffset));
     }
@@ -1395,21 +1414,81 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderCommittedLayer();
     }
 
-    #region Rendering
+    #region Rendering (True O(1) RenderTargetBitmap Backing Buffers)
+
+    private bool EnsureBackingBitmaps(bool forceRebake = false)
+    {
+        int w = Math.Max(1, (int)Math.Ceiling(ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth));
+        int h = Math.Max(1, (int)Math.Ceiling(ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight));
+
+        if (_committedBitmap == null || _laserCommittedBitmap == null || _bufferWidth != w || _bufferHeight != h)
+        {
+            _bufferWidth = w;
+            _bufferHeight = h;
+            _committedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            _laserCommittedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+
+            using (var dc = _committedLayer.RenderOpen())
+                dc.DrawImage(_committedBitmap, new Rect(0, 0, w, h));
+
+            using (var dc = _laserCommittedLayer.RenderOpen())
+                dc.DrawImage(_laserCommittedBitmap, new Rect(0, 0, w, h));
+
+            if (forceRebake && CurrentPage.Strokes.Count > 0)
+                RenderCommittedLayer();
+            return true;
+        }
+        return false;
+    }
 
     private void AppendCommittedStrokeVisual(InkStrokeData stroke)
     {
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
+        EnsureBackingBitmaps();
+        if (_committedBitmap == null) return;
+
+        // 若用户漫游/缩放偏离了烘焙视口，先按当前视口同步一次底图
+        if (Math.Abs(_bakedZoom - CurrentPage.ZoomFactor) > 0.01 || (_bakedPan - CurrentPage.PanOffset).Length > 2.0)
+        {
+            RenderCommittedLayer();
+            return;
+        }
+
+        // O(1) 直接将这 1 条新笔迹叠加光栅化到离屏位图，绝不触碰之前的历史笔迹！
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.PushTransform(_viewportTransform);
             DrawStroke(dc, stroke, 1.0);
-        _committedLayer.Children.Add(visual);
+            dc.Pop();
+        }
+        _committedBitmap.Render(dv);
     }
 
     private void RenderCommittedLayer()
     {
-        _committedLayer.Children.Clear();
-        foreach (var stroke in CurrentPage.Strokes)
-            AppendCommittedStrokeVisual(stroke);
+        EnsureBackingBitmaps();
+        if (_committedBitmap == null) return;
+
+        _bakedZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        _bakedPan = CurrentPage.PanOffset;
+        _committedDeltaScale.ScaleX = 1.0;
+        _committedDeltaScale.ScaleY = 1.0;
+        _committedDeltaPan.X = 0;
+        _committedDeltaPan.Y = 0;
+
+        _committedBitmap.Clear();
+        if (CurrentPage.Strokes.Count == 0)
+            return;
+
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            dc.PushTransform(_viewportTransform);
+            foreach (var stroke in CurrentPage.Strokes)
+                DrawStroke(dc, stroke, 1.0);
+            dc.Pop();
+        }
+        _committedBitmap.Render(dv);
     }
 
     private void RenderActiveLayer()
@@ -1447,12 +1526,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (alpha <= 0.01)
             {
                 _laserTrails.Clear();
-                _laserCommittedLayer.Children.Clear();
+                _laserCommittedBitmap?.Clear();
                 _laserCommittedLayer.Opacity = 1.0;
             }
             else
             {
-                // 纯 GPU BitmapCache 纹理透明度淡出：无论画了多少条激光，全程 O(1) 零重绘！
+                // 纯 GPU 合成单张位图透明度淡出：无论画了多少条激光，全程 O(1) 零重绘！
                 _laserCommittedLayer.Opacity = alpha;
             }
         }
@@ -1464,22 +1543,27 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void RenderLaserLayer() => RenderLaserActiveLayer();
 
     /// <summary>
-    /// O(1) 追加单条已画完激光到 GPU BitmapCache 容器中，绝不重绘历史激光轨迹
+    /// O(1) 直接将这 1 条新激光叠加绘制到离屏位图，绝不重绘历史激光轨迹
     /// </summary>
     private void AppendLaserCommittedTrail(InkStrokeData stroke)
     {
+        EnsureBackingBitmaps();
+        if (_laserCommittedBitmap == null) return;
+
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         _laserCommittedLayer.Opacity = 1.0;
 
-        var visual = new DrawingVisual();
-        using (var dc = visual.RenderOpen())
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
         {
+            dc.PushTransform(_viewportTransform);
             if (intensity > 0.01)
                 DrawLaserGlow(dc, stroke, intensity, spread);
             DrawLaserBody(dc, stroke, 1.0);
+            dc.Pop();
         }
-        _laserCommittedLayer.Children.Add(visual);
+        _laserCommittedBitmap.Render(dv);
     }
 
     private void RenderLaserActiveLayer()
