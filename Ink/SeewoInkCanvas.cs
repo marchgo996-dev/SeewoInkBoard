@@ -101,6 +101,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     // 套索选择状态（支持自由套索、方形套索与 9 点缩放旋转手柄）
     private readonly List<Point> _lassoLoop = new();
+    private readonly List<Point> _committedLassoLoop = new();
     private readonly List<InkStrokeData> _selectedStrokes = new();
     private Rect _selectionBounds = Rect.Empty;
     private Point _rectLassoStart;
@@ -428,11 +429,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void ClearSelection()
     {
-        if (_selectedStrokes.Count == 0 && _lassoLoop.Count == 0 && _lastLassoRect.IsEmpty && _rectLassoCurrent.IsEmpty)
+        if (_selectedStrokes.Count == 0 && _lassoLoop.Count == 0 && _committedLassoLoop.Count == 0 && _lastLassoRect.IsEmpty && _rectLassoCurrent.IsEmpty)
             return;
 
         _selectedStrokes.Clear();
         _lassoLoop.Clear();
+        _committedLassoLoop.Clear();
         _selectionBounds = Rect.Empty;
         _rectLassoCurrent = Rect.Empty;
         _lastLassoRect = Rect.Empty;
@@ -1128,7 +1130,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
-        if (!_isErasing && !_isPalmErasing && !_isLaserDotActive)
+        // 仅清理悬停橡皮光标，绝不能在鼠标移向底部操作条时误清已选中的套索区域！
+        if (!_isErasing && !_isPalmErasing && !_isLaserDotActive && !HasSelection && !_isLassoSelecting)
             ClearVisual(_overlayLayer);
     }
 
@@ -1413,6 +1416,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             {
                 foreach (var s in _selectedStrokes)
                     SeewoStrokeAlgorithm.TransformStroke(s, m);
+                for (int i = 0; i < _committedLassoLoop.Count; i++)
+                    _committedLassoLoop[i] = m.Transform(_committedLassoLoop[i]);
                 RecomputeSelectionBounds();
                 _lastLassoRect = _selectionBounds;
                 RenderCommittedLayer();
@@ -1433,6 +1438,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
                 foreach (var s in _selectedStrokes)
                     SeewoStrokeAlgorithm.TranslateStroke(s, delta);
+                for (int i = 0; i < _committedLassoLoop.Count; i++)
+                    _committedLassoLoop[i] += delta;
                 if (!_lastLassoRect.IsEmpty)
                     _lastLassoRect.Offset(delta);
                 _lastSelectionDragPos = pos;
@@ -1560,6 +1567,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             _isLassoSelecting = false;
             _selectedStrokes.Clear();
+            _committedLassoLoop.Clear();
             _lastLassoRect = Rect.Empty;
 
             if (IsRectLasso)
@@ -1581,7 +1589,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 foreach (var pt in _lassoLoop)
                     loopBounds.Union(pt);
                 if (loopBounds.Width >= 14 && loopBounds.Height >= 14)
+                {
                     _lastLassoRect = loopBounds;
+                    _committedLassoLoop.AddRange(_lassoLoop);
+                }
 
                 foreach (var s in CurrentPage.Strokes)
                 {
@@ -2395,7 +2406,23 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Rect box = !_selectionBounds.IsEmpty ? _selectionBounds : _lastLassoRect;
         if (!box.IsEmpty && (_selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty))
         {
-            dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
+            // 自由套索画完保留真实自由闭合轮廓，不强行转为方形；仅方形套索才绘矩形框
+            if (!IsRectLasso && _committedLassoLoop.Count >= 3)
+            {
+                var sg = new StreamGeometry();
+                using (var ctx = sg.Open())
+                {
+                    ctx.BeginFigure(_committedLassoLoop[0], isFilled: true, isClosed: true);
+                    for (int i = 1; i < _committedLassoLoop.Count; i++)
+                        ctx.LineTo(_committedLassoLoop[i], isStroked: true, isSmoothJoin: true);
+                }
+                sg.Freeze();
+                dc.DrawGeometry(_lassoBoxFillBrush, _lassoBoxPen, sg);
+            }
+            else
+            {
+                dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
+            }
 
             // 选中多条笔迹或自由笔迹时绘制经典 9 点控制手柄（8 个缩放点 + 顶部 1 个旋转点）
             if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)

@@ -3,157 +3,158 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
         Title="闪卡复习"
-        Width="720"
-        Height="560"
         WindowStyle="None"
-        AllowsTransparency="True"
-        Background="Transparent"
-        WindowStartupLocation="CenterOwner"
+        WindowState="Maximized"
+        ResizeMode="NoResize"
+        Background="{DynamicResource PanelBgBrush}"
         Topmost="True"
+        ShowInTaskbar="False"
         KeyDown="Window_KeyDown">
 
-    <Border Background="{DynamicResource PanelBgBrush}"
-            BorderBrush="{DynamicResource DockBorderBrush}"
-            BorderThickness="1"
-            CornerRadius="20"
-            Margin="12">
-        <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="6" Opacity="0.38"/>
-        </Border.Effect>
+    <Grid Background="{DynamicResource PanelBgBrush}" Margin="36,24,36,28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
 
-        <Grid Margin="20,16">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
-
-            <!-- 标题栏（支持拖动） -->
-            <DockPanel Grid.Row="0" Margin="0,0,0,12" MouseLeftButtonDown="Header_MouseDown" Background="Transparent">
-                <Button DockPanel.Dock="Right" Style="{StaticResource ToolButtonStyle}" Click="BtnClose_Click" ToolTip="关闭">
-                    <ic:SymbolIcon Symbol="Dismiss" FontSize="15"/>
+        <!-- 顶部极简栏：标题、卡组切换、新建/编辑/删除与退出 -->
+        <DockPanel Grid.Row="0" Margin="0,0,0,22">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="新建卡片" Style="{StaticResource PillButtonStyle}" Padding="14,7" FontSize="13" Margin="4,0,0,0" Click="BtnAddCard_Click"/>
+                <Button x:Name="BtnEditCard" Content="编辑" Style="{StaticResource PillButtonStyle}" Padding="14,7" FontSize="13" Margin="6,0,0,0" Click="BtnEditCard_Click"/>
+                <Button x:Name="BtnDeleteCard" Content="删除" Style="{StaticResource PillButtonStyle}" Padding="14,7" FontSize="13" Margin="6,0,0,0" Foreground="#FFEF4444" Click="BtnDeleteCard_Click"/>
+                <Rectangle Width="1" Height="20" Fill="{DynamicResource CardBorderBrush}" Margin="12,0"/>
+                <Button Style="{StaticResource PillButtonStyle}" Padding="14,7" FontSize="13" Click="BtnClose_Click" ToolTip="退出闪卡 (Esc)">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <ic:SymbolIcon Symbol="Dismiss" FontSize="14" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                        <TextBlock Text="退出闪卡" VerticalAlignment="Center"/>
+                    </StackPanel>
                 </Button>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <ic:SymbolIcon Symbol="Flash" FontSize="18" Foreground="{DynamicResource AccentBrush}" Margin="0,0,8,0"/>
-                    <TextBlock Text="闪卡复习" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="MasteryStatsText" Text="已掌握 0 / 0" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="14,1,0,0"/>
-                </StackPanel>
-            </DockPanel>
+            </StackPanel>
 
-            <!-- 卡组选择与操作栏 -->
-            <DockPanel Grid.Row="1" Margin="0,0,0,14">
-                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                    <Button Content="新建卡片" Style="{StaticResource PillButtonStyle}" Padding="10,5" Margin="4,0,0,0" Click="BtnAddCard_Click"/>
-                    <Button x:Name="BtnEditCard" Content="编辑" Style="{StaticResource PillButtonStyle}" Padding="10,5" Margin="4,0,0,0" Click="BtnEditCard_Click"/>
-                    <Button x:Name="BtnDeleteCard" Content="删除" Style="{StaticResource PillButtonStyle}" Padding="10,5" Margin="4,0,0,0" Foreground="#FFEF4444" Click="BtnDeleteCard_Click"/>
-                </StackPanel>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <ic:SymbolIcon Symbol="Flash" FontSize="22" Foreground="{DynamicResource AccentBrush}" Margin="0,0,10,0"/>
+                <TextBlock Text="闪卡白板" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock x:Name="MasteryStatsText" Text="已掌握 0 / 0" Foreground="{DynamicResource TextMutedBrush}" FontSize="13" VerticalAlignment="Center" Margin="16,2,20,0"/>
 
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <ComboBox x:Name="DeckCombo" Width="170" Height="30" VerticalContentAlignment="Center" SelectionChanged="DeckCombo_SelectionChanged"/>
-                    <TextBox x:Name="NewDeckBox" Width="116" Height="30" Margin="8,0,4,0" Padding="8,4" VerticalContentAlignment="Center"
-                             Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
-                             BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" ToolTip="输入新卡组名称"/>
-                    <Button Content="新建卡组" Style="{StaticResource PillButtonStyle}" Padding="9,5" Click="BtnNewDeck_Click"/>
-                </StackPanel>
-            </DockPanel>
+                <ComboBox x:Name="DeckCombo" Width="190" Height="34" FontSize="13" VerticalContentAlignment="Center" SelectionChanged="DeckCombo_SelectionChanged"/>
+                <TextBox x:Name="NewDeckBox" Width="136" Height="34" Margin="8,0,6,0" Padding="10,4" FontSize="13" VerticalContentAlignment="Center"
+                         Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                         BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" ToolTip="输入新卡组名称"/>
+                <Button Content="新建卡组" Style="{StaticResource PillButtonStyle}" Padding="12,7" FontSize="13" Click="BtnNewDeck_Click"/>
+            </StackPanel>
+        </DockPanel>
 
-            <!-- 卡片展示 / 编辑区 -->
-            <Grid Grid.Row="2">
-                <!-- 复习卡片视图 -->
-                <Border x:Name="StudyCardBorder"
-                        Background="{DynamicResource InputBgBrush}"
-                        BorderBrush="{DynamicResource CardBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="16"
-                        Padding="28,24"
-                        Cursor="Hand"
-                        RenderTransformOrigin="0.5,0.5"
-                        MouseLeftButtonDown="StudyCard_Click">
-                    <Border.RenderTransform>
-                        <ScaleTransform x:Name="CardFlipScale" ScaleX="1" ScaleY="1"/>
-                    </Border.RenderTransform>
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+        <!-- 中央全屏大卡片展示 / 编辑区 -->
+        <Grid Grid.Row="1" MaxWidth="1180" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" Margin="0,4,0,20">
+            <!-- 复习卡片视图 -->
+            <Border x:Name="StudyCardBorder"
+                    Background="{DynamicResource CardBgBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1.2"
+                    CornerRadius="26"
+                    Padding="48,36"
+                    Cursor="Hand"
+                    RenderTransformOrigin="0.5,0.5"
+                    MouseLeftButtonDown="StudyCard_Click">
+                <Border.RenderTransform>
+                    <ScaleTransform x:Name="CardFlipScale" ScaleX="1" ScaleY="1"/>
+                </Border.RenderTransform>
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="36" ShadowDepth="8" Opacity="0.16"/>
+                </Border.Effect>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                        <DockPanel Grid.Row="0">
-                            <Border x:Name="SideTagBorder" Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="8" Padding="10,3" HorizontalAlignment="Left">
-                                <TextBlock x:Name="SideTagText" Text="正面 · 问题" Foreground="{DynamicResource AccentBrush}" FontSize="12" FontWeight="SemiBold"/>
-                            </Border>
-                            <TextBlock x:Name="CardIndexText" Text="1 / 3" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                        </DockPanel>
+                    <DockPanel Grid.Row="0">
+                        <Border x:Name="SideTagBorder" Background="{DynamicResource IcaActiveBgBrush}" CornerRadius="10" Padding="14,5" HorizontalAlignment="Left">
+                            <TextBlock x:Name="SideTagText" Text="正面 · 问题" Foreground="{DynamicResource AccentBrush}" FontSize="14" FontWeight="SemiBold"/>
+                        </Border>
+                        <TextBlock x:Name="CardIndexText" Text="1 / 3" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </DockPanel>
 
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,16">
-                            <TextBlock x:Name="CardContentText"
-                                       Text=""
-                                       Foreground="{DynamicResource TextPrimaryBrush}"
-                                       FontSize="22"
-                                       FontWeight="Medium"
-                                       TextWrapping="Wrap"
-                                       TextAlignment="Center"
-                                       HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       LineHeight="34"/>
-                        </ScrollViewer>
+                    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,24">
+                        <TextBlock x:Name="CardContentText"
+                                   Text=""
+                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                   FontSize="36"
+                                   FontWeight="Medium"
+                                   TextWrapping="Wrap"
+                                   TextAlignment="Center"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   LineHeight="54"/>
+                    </ScrollViewer>
 
-                        <TextBlock Grid.Row="2" x:Name="FlipHintText" Text="点击卡片或按空格键翻转查看答案" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" HorizontalAlignment="Center"/>
-                    </Grid>
-                </Border>
+                    <TextBlock Grid.Row="2" x:Name="FlipHintText" Text="轻触卡片或按空格键翻转查看答案" Foreground="{DynamicResource TextMutedBrush}" FontSize="14" HorizontalAlignment="Center"/>
+                </Grid>
+            </Border>
 
-                <!-- 新建 / 编辑卡片表单 -->
-                <Border x:Name="EditCardPanel"
-                        Visibility="Collapsed"
-                        Background="{DynamicResource InputBgBrush}"
-                        BorderBrush="{DynamicResource CardBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="16"
-                        Padding="20,16">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
+            <!-- 新建 / 编辑卡片表单 -->
+            <Border x:Name="EditCardPanel"
+                    Visibility="Collapsed"
+                    Background="{DynamicResource CardBgBrush}"
+                    BorderBrush="{DynamicResource CardBorderBrush}"
+                    BorderThickness="1.2"
+                    CornerRadius="26"
+                    Padding="36,28">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
 
-                        <TextBlock Grid.Row="0" Text="正面（问题 / 概念）" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,0,0,6"/>
-                        <TextBox Grid.Row="1" x:Name="EditFrontBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                 Padding="10,8" FontSize="14" Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
-                                 BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"/>
+                    <TextBlock Grid.Row="0" Text="正面（问题 / 概念）" Foreground="{DynamicResource TextMutedBrush}" FontSize="14" Margin="0,0,0,8"/>
+                    <TextBox Grid.Row="1" x:Name="EditFrontBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             Padding="14,12" FontSize="18" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"/>
 
-                        <TextBlock Grid.Row="2" Text="背面（答案 / 解析）" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" Margin="0,12,0,6"/>
-                        <TextBox Grid.Row="3" x:Name="EditBackBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
-                                 Padding="10,8" FontSize="14" Background="{DynamicResource PanelBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
-                                 BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"/>
+                    <TextBlock Grid.Row="2" Text="背面（答案 / 解析）" Foreground="{DynamicResource TextMutedBrush}" FontSize="14" Margin="0,18,0,8"/>
+                    <TextBox Grid.Row="3" x:Name="EditBackBox" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             Padding="14,12" FontSize="18" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                             BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"/>
 
-                        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,14,0,0">
-                            <Button Content="取消" Style="{StaticResource PillButtonStyle}" Padding="14,6" Margin="0,0,8,0" Click="BtnCancelEdit_Click"/>
-                            <Button Content="保存卡片" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="16,6" Click="BtnSaveCard_Click"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </Grid>
-
-            <!-- 底部导航与掌握度评定栏 -->
-            <DockPanel Grid.Row="3" Margin="0,14,0,0">
-                <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                    <Button Content="上一张" Style="{StaticResource PillButtonStyle}" Padding="12,6" Margin="0,0,6,0" Click="BtnPrevCard_Click"/>
-                    <Button Content="翻转" Style="{StaticResource PillButtonStyle}" Padding="12,6" Margin="0,0,6,0" Click="BtnFlipCard_Click"/>
-                    <Button Content="下一张" Style="{StaticResource PillButtonStyle}" Padding="12,6" Click="BtnNextCard_Click"/>
-                </StackPanel>
-
-                <StackPanel x:Name="RatingPanel" DockPanel.Dock="Right" Orientation="Horizontal">
-                    <TextBlock Text="记忆评分：" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,6,0"/>
-                    <Button Content="难" Style="{StaticResource PillButtonStyle}" Background="#2EEF4444" Foreground="#FFEF4444" Padding="14,6" Margin="0,0,6,0" Tag="1" Click="BtnRate_Click"/>
-                    <Button Content="一般" Style="{StaticResource PillButtonStyle}" Background="#2EF59E0B" Foreground="#FFD97706" Padding="14,6" Margin="0,0,6,0" Tag="2" Click="BtnRate_Click"/>
-                    <Button Content="简单" Style="{StaticResource PillButtonStyle}" Background="#2E22C55E" Foreground="#FF16A34A" Padding="14,6" Tag="3" Click="BtnRate_Click"/>
-                </StackPanel>
-            </DockPanel>
+                    <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
+                        <Button Content="取消" Style="{StaticResource PillButtonStyle}" Padding="20,10" FontSize="14" Margin="0,0,10,0" Click="BtnCancelEdit_Click"/>
+                        <Button Content="保存卡片" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="24,10" FontSize="14" Click="BtnSaveCard_Click"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
         </Grid>
-    </Border>
+
+        <!-- 底部大屏易触达悬浮控制胶囊（导航 + 记忆评分） -->
+        <Border Grid.Row="2"
+                HorizontalAlignment="Center"
+                Background="{DynamicResource IcaDockBgBrush}"
+                BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="18"
+                Padding="14,8">
+            <Border.Effect>
+                <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Button Content="上一张" Style="{StaticResource PillButtonStyle}" Padding="18,10" FontSize="14" Margin="0,0,8,0" Click="BtnPrevCard_Click"/>
+                <Button Content="翻转卡片" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="22,10" FontSize="14" FontWeight="SemiBold" Margin="0,0,8,0" Click="BtnFlipCard_Click"/>
+                <Button Content="下一张" Style="{StaticResource PillButtonStyle}" Padding="18,10" FontSize="14" Click="BtnNextCard_Click"/>
+
+                <Rectangle Width="1" Height="26" Fill="{DynamicResource IcaDividerBrush}" Margin="16,0"/>
+
+                <StackPanel x:Name="RatingPanel" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="记忆度：" Foreground="{DynamicResource TextMutedBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button Content="难" Style="{StaticResource PillButtonStyle}" Padding="18,10" FontSize="14" Margin="0,0,6,0" Tag="1" Click="BtnRate_Click"/>
+                    <Button Content="一般" Style="{StaticResource PillButtonStyle}" Padding="18,10" FontSize="14" Margin="0,0,6,0" Tag="2" Click="BtnRate_Click"/>
+                    <Button Content="已掌握" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="20,10" FontSize="14" Tag="3" Click="BtnRate_Click"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Grid>
 </Window>
