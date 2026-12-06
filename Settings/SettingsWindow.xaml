@@ -421,7 +421,7 @@
                                         </Grid.RowDefinitions>
 
                                         <TextBlock Grid.Row="0" Grid.Column="0" Text="默认画笔粗细" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="DefaultPenThicknessSlider" Grid.Row="0" Grid.Column="1" Minimum="2.0" Maximum="26.0" ValueChanged="BrushSlider_Changed"/>
+                                        <Slider x:Name="DefaultPenThicknessSlider" Grid.Row="0" Grid.Column="1" Minimum="0.3" Maximum="26.0" SmallChange="0.1" ValueChanged="BrushSlider_Changed"/>
                                         <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="DefaultPenThicknessText" Text="6.5 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>

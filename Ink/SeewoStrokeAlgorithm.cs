@@ -24,20 +24,20 @@ public static class SeewoStrokeAlgorithm
         if (style == PenStyle.Highlighter)
             return Math.Max(baseSize * 1.4, 10.0);
         if (style == PenStyle.Ballpoint)
-            return Math.Max(0.8, baseR);
+            return Math.Max(0.15, baseR);
 
         if (Math.Abs(hardwarePressure - 0.5) > 0.02 && hardwarePressure > 0)
         {
             double p = Math.Clamp(hardwarePressure, 0.05, 1.0);
             double ratio = cfg.MinWidthRatio + (cfg.MaxWidthRatio - cfg.MinWidthRatio) * Math.Pow(p, cfg.CurveGamma);
-            return Math.Max(0.65, baseR * ratio);
+            return Math.Max(0.15, baseR * ratio);
         }
 
         if (!cfg.EnableVelocityPressure)
-            return Math.Max(0.8, baseR);
+            return Math.Max(0.15, baseR);
 
-        double minR = Math.Max(0.65, baseR * cfg.MinWidthRatio);
-        double maxR = baseR * cfg.MaxWidthRatio;
+        double minR = Math.Max(0.15, baseR * cfg.MinWidthRatio);
+        double maxR = Math.Max(0.15, baseR * cfg.MaxWidthRatio);
         double vNorm = Math.Clamp(velocity * cfg.VelocitySensitivity, 0.0, 2.8) / 2.8;
         return minR + (maxR - minR) * Math.Pow(1.0 - vNorm, cfg.CurveGamma);
     }
@@ -1744,7 +1744,7 @@ public static class SeewoStrokeAlgorithm
 
         double det = Math.Abs(matrix.M11 * matrix.M22 - matrix.M12 * matrix.M21);
         double avgScale = Math.Sqrt(Math.Max(0.01, det));
-        stroke.BaseThickness = Math.Clamp(stroke.BaseThickness * avgScale, 1.5, 96.0);
+        stroke.BaseThickness = Math.Clamp(stroke.BaseThickness * avgScale, 0.3, 96.0);
 
         for (int i = 0; i < stroke.RawPoints.Count; i++)
             stroke.RawPoints[i] = stroke.RawPoints[i] with
@@ -1819,7 +1819,7 @@ public static class SeewoStrokeAlgorithm
     {
         var preview = new InkStrokeData
         {
-            BaseThickness = Math.Clamp(baseThickness, 4.0, 15.0),
+            BaseThickness = Math.Clamp(baseThickness, 0.5, 15.0),
             PenStyle = PenStyle.SeewoCalligraphy,
             CurveConfig = cfg.Clone()
         };

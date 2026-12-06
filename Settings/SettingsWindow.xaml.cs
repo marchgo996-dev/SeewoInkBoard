@@ -46,7 +46,7 @@ public partial class SettingsWindow : Window
         OutlineSmoothSlider.Value = b.OutlineSmoothPasses;
         ChkVelocityPressure.IsChecked = b.EnableVelocityPressure;
         ChkInkGlow.IsChecked = _settings.EnableInkGlow;
-        DefaultPenThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 2.0, 26.0);
+        DefaultPenThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 0.3, 26.0);
         HighlighterOpacitySlider.Value = Math.Clamp(_settings.HighlighterOpacity, 0.18, 0.85);
         EndTaperStrengthSlider.Value = b.EndTaperStrength;
         EndTaperLenSlider.Value = b.EndTaperLengthRatio;

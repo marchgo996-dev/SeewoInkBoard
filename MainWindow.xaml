@@ -390,7 +390,7 @@
                                 </ToggleButton>
                             </StackPanel>
                             <TextBlock x:Name="ThicknessValueText" Text="6.5px" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" VerticalAlignment="Center" DockPanel.Dock="Right" Width="38" TextAlignment="Right"/>
-                            <Slider x:Name="ThicknessSlider" Minimum="2" Maximum="26" Value="6.5" ValueChanged="ThicknessSlider_ValueChanged"/>
+                            <Slider x:Name="ThicknessSlider" Minimum="0.3" Maximum="26" SmallChange="0.1" Value="6.5" ValueChanged="ThicknessSlider_ValueChanged"/>
                         </DockPanel>
 
                         <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>

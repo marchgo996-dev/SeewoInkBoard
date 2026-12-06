@@ -418,7 +418,7 @@ public partial class MainWindow : Window
         catch { }
 
         _isUiReady = false;
-        ThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 2.0, 26.0);
+        ThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 0.3, 26.0);
         ThicknessValueText.Text = $"{ThicknessSlider.Value:0.0}px";
         _isUiReady = true;
         InkCanvas.PenThickness = ThicknessSlider.Value;
@@ -745,7 +745,7 @@ public partial class MainWindow : Window
             else
             {
                 _isUiReady = false;
-                ThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 2.0, 26.0);
+                ThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 0.3, 26.0);
                 ThicknessValueText.Text = $"{ThicknessSlider.Value:0.0}px";
                 InkCanvas.PenThickness = ThicknessSlider.Value;
                 _isUiReady = true;
@@ -1981,7 +1981,7 @@ public partial class MainWindow : Window
     private void RefreshPenPopoverPreview()
     {
         PenPopoverPreviewPath.Data = SeewoStrokeAlgorithm.BuildCurvePreviewGeometry(
-            _settings.Brush, 340, 72, Math.Clamp(InkCanvas.PenThickness * 1.1, 4.5, 13.0));
+            _settings.Brush, 340, 72, Math.Clamp(InkCanvas.PenThickness * 1.1, 0.5, 13.0));
 
         Color c = InkCanvas.PenColor;
         byte alpha = InkCanvas.PenStyle switch
