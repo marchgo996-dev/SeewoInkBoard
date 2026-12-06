@@ -212,7 +212,7 @@ public sealed class MathExpressionEvaluator
         double xMax,
         double yMin,
         double yMax,
-        Rect clipRect,
+        Rect? clipRect = null,
         int samples = 720)
     {
         var sg = new StreamGeometry();
@@ -222,11 +222,19 @@ public sealed class MathExpressionEvaluator
             return sg;
         }
 
-        // 将用户指定的 X/Y 取值范围同时转换为裁剪边界（并与可视区域求交）
-        double minSx = Math.Max(clipRect.Left, origin.X + xMin * pxPerUnit);
-        double maxSx = Math.Min(clipRect.Right, origin.X + xMax * pxPerUnit);
-        double topSy = Math.Max(clipRect.Top, origin.Y - yMax * pxPerUnit);
-        double botSy = Math.Min(clipRect.Bottom, origin.Y - yMin * pxPerUnit);
+        // 按用户指定的 X/Y 取值范围计算实际绘制边界（画布模式不设人工上限；仅预览框传入 clipRect 防止溢出边框）
+        double minSx = origin.X + xMin * pxPerUnit;
+        double maxSx = origin.X + xMax * pxPerUnit;
+        double topSy = origin.Y - yMax * pxPerUnit;
+        double botSy = origin.Y - yMin * pxPerUnit;
+
+        if (clipRect is { } clip)
+        {
+            minSx = Math.Max(clip.Left, minSx);
+            maxSx = Math.Min(clip.Right, maxSx);
+            topSy = Math.Max(clip.Top, topSy);
+            botSy = Math.Min(clip.Bottom, botSy);
+        }
 
         if (maxSx <= minSx || botSy <= topSy)
         {
@@ -234,7 +242,7 @@ public sealed class MathExpressionEvaluator
             return sg;
         }
 
-        // 仅采样位于 [xMin, xMax] 且落在可视范围内的 x 区间
+        // 仅采样位于 [xMin, xMax] 且落在允许边界内的 x 区间
         double sampleXMin = Math.Max(xMin, (minSx - origin.X) / pxPerUnit);
         double sampleXMax = Math.Min(xMax, (maxSx - origin.X) / pxPerUnit);
         double xSpan = Math.Max(sampleXMax - sampleXMin, 1e-4);

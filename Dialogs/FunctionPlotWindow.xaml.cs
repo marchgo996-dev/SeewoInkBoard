@@ -164,31 +164,40 @@ public partial class FunctionPlotWindow : Window
         Point origin = new(canvasPlotRect.Left + canvasPlotRect.Width * 0.5, canvasPlotRect.Top + canvasPlotRect.Height * 0.5);
         double pxPerUnit = Math.Min(canvasPlotRect.Width / 20.0, canvasPlotRect.Height / 12.0);
 
+        // 坐标轴按用户输入的 X/Y 范围自由延展（不设上限），同时保持固定等比单位刻度
+        double axesLeft = Math.Min(canvasPlotRect.Left, origin.X + XMin * pxPerUnit - 18);
+        double axesRight = Math.Max(canvasPlotRect.Right, origin.X + XMax * pxPerUnit + 18);
+        double axesTop = Math.Min(canvasPlotRect.Top, origin.Y - YMax * pxPerUnit - 18);
+        double axesBottom = Math.Max(canvasPlotRect.Bottom, origin.Y - YMin * pxPerUnit + 18);
+        Rect axesRect = new(axesLeft, axesTop, Math.Max(40, axesRight - axesLeft), Math.Max(40, axesBottom - axesTop));
+        double oxRatio = Math.Clamp((origin.X - axesRect.Left) / axesRect.Width, 0.0, 1.0);
+        double oyRatio = Math.Clamp((origin.Y - axesRect.Top) / axesRect.Height, 0.0, 1.0);
+
         if (IncludeAxes)
         {
-            var axesGeo = BuildCleanAxesAtOrigin(canvasPlotRect, origin, 12);
+            var axesGeo = BuildCleanAxesAtOrigin(axesRect, origin, 12);
             result.Add(new InkStrokeData
             {
                 Color = _axesColor,
                 BaseThickness = Math.Max(2.2, _curveThickness * 0.42),
                 PenStyle = PenStyle.Ballpoint,
                 ShapeMode = ToolMode.ShapeAxes,
-                ShapeStart = canvasPlotRect.TopLeft,
-                ShapeEnd = canvasPlotRect.BottomRight,
+                ShapeStart = axesRect.TopLeft,
+                ShapeEnd = axesRect.BottomRight,
                 ShowCircleCenterO = true,
-                AxesOriginRatioX = 0.5,
-                AxesOriginRatioY = 0.5,
-                AxesXMin = -10,
-                AxesXMax = 10,
-                AxesYMin = -6,
-                AxesYMax = 6,
+                AxesOriginRatioX = oxRatio,
+                AxesOriginRatioY = oyRatio,
+                AxesXMin = XMin,
+                AxesXMax = XMax,
+                AxesYMin = YMin,
+                AxesYMax = YMax,
                 CachedGeometry = axesGeo,
                 Bounds = axesGeo.Bounds,
                 IsFinalized = true
             });
         }
 
-        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, canvasPlotRect, 750);
+        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, clipRect: null, samples: 900);
         var bounds = curveGeo.Bounds;
         bounds.Inflate(_curveThickness + 6, _curveThickness + 6);
         result.Add(new InkStrokeData
@@ -197,10 +206,10 @@ public partial class FunctionPlotWindow : Window
             BaseThickness = Math.Max(3.0, _curveThickness * 0.72),
             PenStyle = PenStyle.Ballpoint,
             ShapeMode = ToolMode.CustomFunction,
-            ShapeStart = canvasPlotRect.TopLeft,
-            ShapeEnd = canvasPlotRect.BottomRight,
-            AxesOriginRatioX = 0.5,
-            AxesOriginRatioY = 0.5,
+            ShapeStart = axesRect.TopLeft,
+            ShapeEnd = axesRect.BottomRight,
+            AxesOriginRatioX = oxRatio,
+            AxesOriginRatioY = oyRatio,
             AxesXMin = XMin,
             AxesXMax = XMax,
             AxesYMin = YMin,
@@ -214,7 +223,7 @@ public partial class FunctionPlotWindow : Window
     }
 
     /// <summary>
-    /// 直接按目标坐标系的固定单位比例与原点位置绘制函数曲线，严格使用用户输入的 X/Y 取值范围裁剪，合并进同一坐标系
+    /// 直接按目标坐标系的固定单位比例与原点位置绘制函数曲线，严格使用用户输入的 X/Y 取值范围（无人工上限）
     /// </summary>
     public InkStrokeData? BuildMergedFunctionStroke(InkStrokeData targetAxes)
     {
@@ -228,9 +237,11 @@ public partial class FunctionPlotWindow : Window
             return null;
 
         Point origin = SeewoInkCanvas.GetAxesOriginPoint(targetAxes);
-        double pxPerUnit = Math.Min(targetRect.Width / 20.0, targetRect.Height / 12.0);
+        double refSpanX = targetAxes.AxesXMax > targetAxes.AxesXMin ? Math.Max(20.0, targetAxes.AxesXMax - targetAxes.AxesXMin) : 20.0;
+        double refSpanY = targetAxes.AxesYMax > targetAxes.AxesYMin ? Math.Max(12.0, targetAxes.AxesYMax - targetAxes.AxesYMin) : 12.0;
+        double pxPerUnit = Math.Min(targetRect.Width / refSpanX, targetRect.Height / refSpanY);
 
-        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, targetRect, 750);
+        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, clipRect: null, samples: 900);
         var bounds = curveGeo.Bounds;
         bounds.Inflate(_curveThickness + 6, _curveThickness + 6);
         return new InkStrokeData
