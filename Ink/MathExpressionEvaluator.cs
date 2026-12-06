@@ -201,6 +201,137 @@ public sealed class MathExpressionEvaluator
     /// 在指定画布矩形内采样生成函数曲线 StreamGeometry：
     /// 采用精确上下边界交点裁剪（彻底修复限高拍扁/提前截断问题），并自动断开渐近线间断点（如 1/x、tan(x)）
     /// </summary>
+    /// <summary>
+    /// 按固定单位像素比例 (pxPerUnit) 锚定原点绘制函数：修改 X/Y 取值范围仅裁剪定义域/值域，绝不拉伸变形函数图像！
+    /// </summary>
+    public static StreamGeometry BuildFunctionGeometryFixedScale(
+        MathExpressionEvaluator evaluator,
+        Point origin,
+        double pxPerUnit,
+        double xMin,
+        double xMax,
+        double yMin,
+        double yMax,
+        Rect clipRect,
+        int samples = 720)
+    {
+        var sg = new StreamGeometry();
+        if (pxPerUnit <= 0.1 || xMax <= xMin || yMax <= yMin)
+        {
+            sg.Freeze();
+            return sg;
+        }
+
+        // 将用户指定的 X/Y 取值范围同时转换为裁剪边界（并与可视区域求交）
+        double minSx = Math.Max(clipRect.Left, origin.X + xMin * pxPerUnit);
+        double maxSx = Math.Min(clipRect.Right, origin.X + xMax * pxPerUnit);
+        double topSy = Math.Max(clipRect.Top, origin.Y - yMax * pxPerUnit);
+        double botSy = Math.Min(clipRect.Bottom, origin.Y - yMin * pxPerUnit);
+
+        if (maxSx <= minSx || botSy <= topSy)
+        {
+            sg.Freeze();
+            return sg;
+        }
+
+        // 仅采样位于 [xMin, xMax] 且落在可视范围内的 x 区间
+        double sampleXMin = Math.Max(xMin, (minSx - origin.X) / pxPerUnit);
+        double sampleXMax = Math.Min(xMax, (maxSx - origin.X) / pxPerUnit);
+        double xSpan = Math.Max(sampleXMax - sampleXMin, 1e-4);
+
+        using (var ctx = sg.Open())
+        {
+            bool hasPrev = false;
+            bool inFigure = false;
+            double prevX = 0, prevY = 0;
+            bool prevInside = false;
+
+            for (int i = 0; i <= samples; i++)
+            {
+                double t = (double)i / samples;
+                double x = sampleXMin + xSpan * t;
+                double y;
+                try
+                {
+                    y = evaluator.Evaluate(x);
+                }
+                catch
+                {
+                    hasPrev = false; inFigure = false;
+                    continue;
+                }
+
+                if (double.IsNaN(y) || double.IsInfinity(y))
+                {
+                    hasPrev = false; inFigure = false;
+                    continue;
+                }
+
+                double sx = origin.X + x * pxPerUnit;
+                double sy = origin.Y - y * pxPerUnit;
+                bool inside = sy >= topSy && sy <= botSy;
+
+                if (hasPrev)
+                {
+                    bool jump = Math.Abs(sy - prevY) > (botSy - topSy) * 0.95 &&
+                                ((prevY < topSy && sy > botSy) || (prevY > botSy && sy < topSy) || (prevInside && inside));
+                    if (jump)
+                    {
+                        inFigure = false;
+                        prevX = sx; prevY = sy; prevInside = inside;
+                        continue;
+                    }
+
+                    if (prevInside && inside)
+                    {
+                        if (!inFigure)
+                        {
+                            ctx.BeginFigure(new Point(prevX, prevY), false, false);
+                            inFigure = true;
+                        }
+                        ctx.LineTo(new Point(sx, sy), true, true);
+                    }
+                    else if (prevInside && !inside)
+                    {
+                        double edgeY = sy < topSy ? topSy : botSy;
+                        double ratio = (edgeY - prevY) / (sy - prevY);
+                        double crossX = prevX + (sx - prevX) * ratio;
+                        if (!inFigure)
+                            ctx.BeginFigure(new Point(prevX, prevY), false, false);
+                        ctx.LineTo(new Point(crossX, edgeY), true, true);
+                        inFigure = false;
+                    }
+                    else if (!prevInside && inside)
+                    {
+                        double edgeY = prevY < topSy ? topSy : botSy;
+                        double ratio = (edgeY - prevY) / (sy - prevY);
+                        double crossX = prevX + (sx - prevX) * ratio;
+                        ctx.BeginFigure(new Point(crossX, edgeY), false, false);
+                        ctx.LineTo(new Point(sx, sy), true, true);
+                        inFigure = true;
+                    }
+                    else
+                    {
+                        inFigure = false;
+                    }
+                }
+                else if (inside)
+                {
+                    ctx.BeginFigure(new Point(sx, sy), false, false);
+                    inFigure = true;
+                }
+
+                prevX = sx;
+                prevY = sy;
+                prevInside = inside;
+                hasPrev = true;
+            }
+        }
+
+        sg.Freeze();
+        return sg;
+    }
+
     public static StreamGeometry BuildFunctionGeometry(
         MathExpressionEvaluator evaluator,
         Rect targetRect,

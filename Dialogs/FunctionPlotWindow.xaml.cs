@@ -104,13 +104,15 @@ public partial class FunctionPlotWindow : Window
             BtnPlot.IsEnabled = true;
 
             Rect rect = new(14, 12, 430, 162);
+            Point origin = new(rect.Left + rect.Width * 0.5, rect.Top + rect.Height * 0.5);
+            double pxPerUnit = Math.Min(rect.Width / 20.0, rect.Height / 12.0);
             PreviewAxesPath.Visibility = IncludeAxes ? Visibility.Visible : Visibility.Collapsed;
             if (IncludeAxes)
             {
-                PreviewAxesPath.Data = BuildCleanAxesForRange(rect, XMin, XMax, YMin, YMax, 8);
+                PreviewAxesPath.Data = BuildCleanAxesAtOrigin(rect, origin, 8);
             }
 
-            PreviewCurvePath.Data = MathExpressionEvaluator.BuildFunctionGeometry(eval, rect, XMin, XMax, YMin, YMax, 420);
+            PreviewCurvePath.Data = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(eval, origin, pxPerUnit, XMin, XMax, YMin, YMax, rect, 420);
         }
         catch (Exception ex)
         {
@@ -127,14 +129,13 @@ public partial class FunctionPlotWindow : Window
         PreviewCurvePath.Data = Geometry.Empty;
     }
 
-    public static StreamGeometry BuildCleanAxesForRange(Rect rect, double xMin, double xMax, double yMin, double yMax, double arrowLen)
+    public static StreamGeometry BuildCleanAxesAtOrigin(Rect rect, Point origin, double arrowLen)
     {
         var sg = new StreamGeometry();
         using var ctx = sg.Open();
 
-        // 计算原点在画布上的位置（若 0 不在范围内则贴边）
-        double ox = rect.Left + Math.Clamp((0 - xMin) / (xMax - xMin), 0.05, 0.95) * rect.Width;
-        double oy = rect.Bottom - Math.Clamp((0 - yMin) / (yMax - yMin), 0.05, 0.95) * rect.Height;
+        double ox = Math.Clamp(origin.X, rect.Left + 8, rect.Right - 8);
+        double oy = Math.Clamp(origin.Y, rect.Top + 8, rect.Bottom - 8);
 
         // X 轴（无刻度）
         ctx.BeginFigure(new Point(rect.Left, oy), false, false);
@@ -160,12 +161,12 @@ public partial class FunctionPlotWindow : Window
         if (CompiledEvaluator == null)
             return result;
 
-        double oxRatio = Math.Clamp((0 - XMin) / Math.Max(1e-6, XMax - XMin), 0.0, 1.0);
-        double oyRatio = Math.Clamp((YMax - 0) / Math.Max(1e-6, YMax - YMin), 0.0, 1.0);
+        Point origin = new(canvasPlotRect.Left + canvasPlotRect.Width * 0.5, canvasPlotRect.Top + canvasPlotRect.Height * 0.5);
+        double pxPerUnit = Math.Min(canvasPlotRect.Width / 20.0, canvasPlotRect.Height / 12.0);
 
         if (IncludeAxes)
         {
-            var axesGeo = BuildCleanAxesForRange(canvasPlotRect, XMin, XMax, YMin, YMax, 12);
+            var axesGeo = BuildCleanAxesAtOrigin(canvasPlotRect, origin, 12);
             result.Add(new InkStrokeData
             {
                 Color = _axesColor,
@@ -175,19 +176,19 @@ public partial class FunctionPlotWindow : Window
                 ShapeStart = canvasPlotRect.TopLeft,
                 ShapeEnd = canvasPlotRect.BottomRight,
                 ShowCircleCenterO = true,
-                AxesOriginRatioX = oxRatio,
-                AxesOriginRatioY = oyRatio,
-                AxesXMin = XMin,
-                AxesXMax = XMax,
-                AxesYMin = YMin,
-                AxesYMax = YMax,
+                AxesOriginRatioX = 0.5,
+                AxesOriginRatioY = 0.5,
+                AxesXMin = -10,
+                AxesXMax = 10,
+                AxesYMin = -6,
+                AxesYMax = 6,
                 CachedGeometry = axesGeo,
                 Bounds = axesGeo.Bounds,
                 IsFinalized = true
             });
         }
 
-        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometry(CompiledEvaluator, canvasPlotRect, XMin, XMax, YMin, YMax, 750);
+        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, canvasPlotRect, 750);
         var bounds = curveGeo.Bounds;
         bounds.Inflate(_curveThickness + 6, _curveThickness + 6);
         result.Add(new InkStrokeData
@@ -198,8 +199,8 @@ public partial class FunctionPlotWindow : Window
             ShapeMode = ToolMode.CustomFunction,
             ShapeStart = canvasPlotRect.TopLeft,
             ShapeEnd = canvasPlotRect.BottomRight,
-            AxesOriginRatioX = oxRatio,
-            AxesOriginRatioY = oyRatio,
+            AxesOriginRatioX = 0.5,
+            AxesOriginRatioY = 0.5,
             AxesXMin = XMin,
             AxesXMax = XMax,
             AxesYMin = YMin,
@@ -213,7 +214,7 @@ public partial class FunctionPlotWindow : Window
     }
 
     /// <summary>
-    /// 直接按目标坐标系的范围与原点位置绘制函数曲线，合并进同一坐标系（不重复绘制坐标轴）
+    /// 直接按目标坐标系的固定单位比例与原点位置绘制函数曲线，严格使用用户输入的 X/Y 取值范围裁剪，合并进同一坐标系
     /// </summary>
     public InkStrokeData? BuildMergedFunctionStroke(InkStrokeData targetAxes)
     {
@@ -226,12 +227,10 @@ public partial class FunctionPlotWindow : Window
         if (targetRect.Width < 20 || targetRect.Height < 20)
             return null;
 
-        double xMin = targetAxes.AxesXMax > targetAxes.AxesXMin ? targetAxes.AxesXMin : XMin;
-        double xMax = targetAxes.AxesXMax > targetAxes.AxesXMin ? targetAxes.AxesXMax : XMax;
-        double yMin = targetAxes.AxesYMax > targetAxes.AxesYMin ? targetAxes.AxesYMin : YMin;
-        double yMax = targetAxes.AxesYMax > targetAxes.AxesYMin ? targetAxes.AxesYMax : YMax;
+        Point origin = SeewoInkCanvas.GetAxesOriginPoint(targetAxes);
+        double pxPerUnit = Math.Min(targetRect.Width / 20.0, targetRect.Height / 12.0);
 
-        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometry(CompiledEvaluator, targetRect, xMin, xMax, yMin, yMax, 750);
+        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, targetRect, 750);
         var bounds = curveGeo.Bounds;
         bounds.Inflate(_curveThickness + 6, _curveThickness + 6);
         return new InkStrokeData
@@ -244,10 +243,10 @@ public partial class FunctionPlotWindow : Window
             ShapeEnd = targetRect.BottomRight,
             AxesOriginRatioX = targetAxes.AxesOriginRatioX,
             AxesOriginRatioY = targetAxes.AxesOriginRatioY,
-            AxesXMin = xMin,
-            AxesXMax = xMax,
-            AxesYMin = yMin,
-            AxesYMax = yMax,
+            AxesXMin = XMin,
+            AxesXMax = XMax,
+            AxesYMin = YMin,
+            AxesYMax = YMax,
             CachedGeometry = curveGeo,
             Bounds = bounds,
             IsFinalized = true
