@@ -1319,9 +1319,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 CreatedAtMs = now,
                 FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
             });
-            // 上限 16 条并发激光，确保大量激光同时书写依然丝滑不掉帧
-            if (_laserTrails.Count > 16)
-                _laserTrails.RemoveRange(0, _laserTrails.Count - 16);
             if (!_laserTimer.IsEnabled)
                 _laserTimer.Start();
             RenderLaserLayer();
