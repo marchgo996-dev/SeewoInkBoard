@@ -19,7 +19,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly VisualCollection _visuals;
     private readonly DrawingVisual _committedLayer = new();
     private readonly DrawingVisual _activeLayer = new();
-    private readonly DrawingVisual _laserCommittedLayer = new();
+    private readonly ContainerVisual _laserCommittedLayer = new()
+    {
+        CacheMode = new BitmapCache { EnableClearType = false, RenderAtScale = 1.0 }
+    };
     private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
@@ -1312,7 +1315,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 FadeDurationMs = _laserGroupFadeDurationMs
             });
             ClearVisual(_laserActiveLayer);
-            RenderLaserCommittedLayer();
+            AppendLaserCommittedTrail(finished);
             if (!_laserTimer.IsEnabled)
                 _laserTimer.Start();
             return;
@@ -1428,12 +1431,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (alpha <= 0.01)
             {
                 _laserTrails.Clear();
-                ClearVisual(_laserCommittedLayer);
+                _laserCommittedLayer.Children.Clear();
                 _laserCommittedLayer.Opacity = 1.0;
             }
             else
             {
-                // 纯 GPU 合成透明度淡出：无论画了多少条激光，淡出过程零矢量重绘、零内存分配！
+                // 纯 GPU BitmapCache 纹理透明度淡出：无论画了多少条激光，全程 O(1) 零重绘！
                 _laserCommittedLayer.Opacity = alpha;
             }
         }
@@ -1444,20 +1447,23 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void RenderLaserLayer() => RenderLaserActiveLayer();
 
-    private void RenderLaserCommittedLayer()
+    /// <summary>
+    /// O(1) 追加单条已画完激光到 GPU BitmapCache 容器中，绝不重绘历史激光轨迹
+    /// </summary>
+    private void AppendLaserCommittedTrail(InkStrokeData stroke)
     {
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         _laserCommittedLayer.Opacity = 1.0;
 
-        using var dc = _laserCommittedLayer.RenderOpen();
-        if (intensity > 0.01)
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
         {
-            foreach (var trail in _laserTrails)
-                DrawLaserGlow(dc, trail.Stroke, intensity, spread);
+            if (intensity > 0.01)
+                DrawLaserGlow(dc, stroke, intensity, spread);
+            DrawLaserBody(dc, stroke, 1.0);
         }
-        foreach (var trail in _laserTrails)
-            DrawLaserBody(dc, trail.Stroke, 1.0);
+        _laserCommittedLayer.Children.Add(visual);
     }
 
     private void RenderLaserActiveLayer()
@@ -1501,26 +1507,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Color c = stroke.Color;
         double baseW = Math.Max(3.0, stroke.BaseThickness);
 
-        // 纯矢量双层柔光外晕（零全屏 BlurEffect 开销，多条并发依然 60fps 丝滑）
-        byte aOuter = (byte)Math.Clamp(62 * opacityScale, 0, 255);
-        var outerBrush = new SolidColorBrush(Color.FromArgb(aOuter, c.R, c.G, c.B));
-        outerBrush.Freeze();
-        var outerPen = new Pen(outerBrush, baseW * (1.8 + spread * 0.95))
+        // 单层轻量化矢量柔光外晕（配合 BitmapCache，书写与淡出全程 O(1) 满帧）
+        byte aHalo = (byte)Math.Clamp(92 * opacityScale, 0, 255);
+        var haloBrush = new SolidColorBrush(Color.FromArgb(aHalo, c.R, c.G, c.B));
+        haloBrush.Freeze();
+        var haloPen = new Pen(haloBrush, baseW * (1.65 + spread * 0.72))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
-        outerPen.Freeze();
-        dc.DrawGeometry(null, outerPen, geo);
-
-        byte aInner = (byte)Math.Clamp(115 * opacityScale, 0, 255);
-        var innerBrush = new SolidColorBrush(Color.FromArgb(aInner, c.R, c.G, c.B));
-        innerBrush.Freeze();
-        var innerPen = new Pen(innerBrush, baseW * (1.15 + spread * 0.42))
-        {
-            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
-        };
-        innerPen.Freeze();
-        dc.DrawGeometry(null, innerPen, geo);
+        haloPen.Freeze();
+        dc.DrawGeometry(null, haloPen, geo);
     }
 
     private static Geometry? EnsureLaserCoreGeometry(InkStrokeData stroke)
