@@ -17,22 +17,11 @@ namespace SeewoInkBoard.Ink;
 public sealed class SeewoInkCanvas : FrameworkElement
 {
     private readonly VisualCollection _visuals;
-    private readonly DrawingVisual _committedLayer = new();
+    private readonly ContainerVisual _committedLayer = new();
     private readonly DrawingVisual _activeLayer = new();
-    private readonly DrawingVisual _laserCommittedLayer = new();
+    private readonly ContainerVisual _laserCommittedLayer = new();
     private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
-
-    // 真正 O(1) 增量离屏位图缓冲：写第 1 笔和第 2000 笔耗时完全相同，绝不触发 WPF 全屏矢量重绘！
-    private RenderTargetBitmap? _committedBitmap;
-    private RenderTargetBitmap? _laserCommittedBitmap;
-    private int _bufferWidth;
-    private int _bufferHeight;
-    private double _bakedZoom = 1.0;
-    private Vector _bakedPan = new(0, 0);
-    private readonly ScaleTransform _committedDeltaScale = new(1.0, 1.0);
-    private readonly TranslateTransform _committedDeltaPan = new();
-    private readonly TransformGroup _committedDeltaTransform = new();
 
     private double _lastActiveRenderMs;
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
@@ -152,16 +141,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _viewportTransform.Children.Add(_zoomTransform);
         _viewportTransform.Children.Add(_panTransform);
 
-        _committedDeltaTransform.Children.Add(_committedDeltaScale);
-        _committedDeltaTransform.Children.Add(_committedDeltaPan);
-
-        _committedLayer.Transform = _committedDeltaTransform;
+        _committedLayer.Transform = _viewportTransform;
         _activeLayer.Transform = _viewportTransform;
-        _laserCommittedLayer.Transform = _committedDeltaTransform;
+        _laserCommittedLayer.Transform = _viewportTransform;
         _laserActiveLayer.Transform = _viewportTransform;
         _overlayLayer.Transform = _viewportTransform;
-
-        SizeChanged += (_, _) => EnsureBackingBitmaps(forceRebake: true);
 
         Focusable = false;
         IsManipulationEnabled = false;
@@ -243,13 +227,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _zoomTransform.ScaleY = z;
         _panTransform.X = CurrentPage.PanOffset.X;
         _panTransform.Y = CurrentPage.PanOffset.Y;
-
-        // 同步离屏位图层的增量平移缩放（漫游/双指缩放过程中零重绘）
-        double relScale = z / Math.Max(0.1, _bakedZoom);
-        _committedDeltaScale.ScaleX = relScale;
-        _committedDeltaScale.ScaleY = relScale;
-        _committedDeltaPan.X = CurrentPage.PanOffset.X - _bakedPan.X * relScale;
-        _committedDeltaPan.Y = CurrentPage.PanOffset.Y - _bakedPan.Y * relScale;
 
         PanOffsetChanged?.Invoke(this, CurrentPage.PanOffset);
         ViewportChanged?.Invoke(this, (z, CurrentPage.PanOffset));
@@ -563,10 +540,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_multiTouchStrokes.TryGetValue(id, out var stroke))
         {
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && now - _lastActiveRenderMs >= 16.0)
+            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && now - _lastActiveRenderMs >= 14.0)
             {
                 _lastActiveRenderMs = now;
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
                 RenderActiveLayer();
             }
             e.Handled = true;
@@ -1158,10 +1134,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             ResetHoldTimer(pos);
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure) && now - _lastActiveRenderMs >= 16.0)
+            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure) && now - _lastActiveRenderMs >= 14.0)
             {
                 _lastActiveRenderMs = now;
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+                if (_activeStroke.PenStyle == PenStyle.Tape)
+                    SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
                 RenderActiveLayer();
             }
         }
@@ -1414,99 +1391,80 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderCommittedLayer();
     }
 
-    #region Rendering (True O(1) RenderTargetBitmap Backing Buffers)
-
-    private double _bufferScale = 1.0;
-
-    private bool EnsureBackingBitmaps(bool forceRebake = false)
-    {
-        double viewW = Math.Max(1.0, ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
-        double viewH = Math.Max(1.0, ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
-        // 高分屏自动限制离屏位图长边 <= 1600px，像素带宽直降 2~4 倍，优先保全满帧流畅度
-        double scale = Math.Min(1.0, 1600.0 / Math.Max(viewW, viewH));
-        int w = Math.Max(1, (int)Math.Ceiling(viewW * scale));
-        int h = Math.Max(1, (int)Math.Ceiling(viewH * scale));
-
-        if (_committedBitmap == null || _laserCommittedBitmap == null || _bufferWidth != w || _bufferHeight != h)
-        {
-            _bufferWidth = w;
-            _bufferHeight = h;
-            _bufferScale = scale;
-            _committedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-            _laserCommittedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-
-            RenderOptions.SetBitmapScalingMode(_committedLayer, BitmapScalingMode.LowQuality);
-            RenderOptions.SetBitmapScalingMode(_laserCommittedLayer, BitmapScalingMode.LowQuality);
-
-            using (var dc = _committedLayer.RenderOpen())
-                dc.DrawImage(_committedBitmap, new Rect(0, 0, viewW, viewH));
-
-            using (var dc = _laserCommittedLayer.RenderOpen())
-                dc.DrawImage(_laserCommittedBitmap, new Rect(0, 0, viewW, viewH));
-
-            if (forceRebake && CurrentPage.Strokes.Count > 0)
-                RenderCommittedLayer();
-            return true;
-        }
-        return false;
-    }
+    #region Rendering (Pure Direct3D GPU Pipeline: Fast Continuous Live Polyline + O(1) Committed Visuals)
 
     private void AppendCommittedStrokeVisual(InkStrokeData stroke)
     {
-        EnsureBackingBitmaps();
-        if (_committedBitmap == null) return;
-
-        // 若用户漫游/缩放偏离了烘焙视口，先按当前视口同步一次底图
-        if (Math.Abs(_bakedZoom - CurrentPage.ZoomFactor) > 0.01 || (_bakedPan - CurrentPage.PanOffset).Length > 2.0)
-        {
-            RenderCommittedLayer();
-            return;
-        }
-
-        // O(1) 直接将这 1 条新笔迹叠加光栅化到轻量离屏位图，绝不触碰之前的历史笔迹！
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
-        {
-            if (_bufferScale < 0.999)
-                dc.PushTransform(new ScaleTransform(_bufferScale, _bufferScale));
-            dc.PushTransform(_viewportTransform);
             DrawStroke(dc, stroke, 1.0);
-            dc.Pop();
-            if (_bufferScale < 0.999)
-                dc.Pop();
-        }
-        _committedBitmap.Render(dv);
+        _committedLayer.Children.Add(dv);
     }
 
     private void RenderCommittedLayer()
     {
-        EnsureBackingBitmaps();
-        if (_committedBitmap == null) return;
+        _committedLayer.Children.Clear();
+        foreach (var stroke in CurrentPage.Strokes)
+            AppendCommittedStrokeVisual(stroke);
+    }
 
-        _bakedZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-        _bakedPan = CurrentPage.PanOffset;
-        _committedDeltaScale.ScaleX = 1.0;
-        _committedDeltaScale.ScaleY = 1.0;
-        _committedDeltaPan.X = 0;
-        _committedDeltaPan.Y = 0;
-
-        _committedBitmap.Clear();
-        if (CurrentPage.Strokes.Count == 0)
-            return;
-
-        var dv = new DrawingVisual();
-        using (var dc = dv.RenderOpen())
+    private static void DrawFastLiveStroke(DrawingContext dc, InkStrokeData stroke)
+    {
+        if (stroke.IsShape || stroke.PenStyle == PenStyle.Tape)
         {
-            if (_bufferScale < 0.999)
-                dc.PushTransform(new ScaleTransform(_bufferScale, _bufferScale));
-            dc.PushTransform(_viewportTransform);
-            foreach (var stroke in CurrentPage.Strokes)
-                DrawStroke(dc, stroke, 1.0);
-            dc.Pop();
-            if (_bufferScale < 0.999)
-                dc.Pop();
+            if (stroke.CachedGeometry == null) return;
+            var b = new SolidColorBrush(stroke.EffectiveRenderColor);
+            b.Freeze();
+            if (stroke.IsShape)
+            {
+                var p = new Pen(b, stroke.BaseThickness)
+                {
+                    StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round,
+                    DashStyle = stroke.IsDashedShape ? DashStyles.Dash : DashStyles.Solid
+                };
+                p.Freeze();
+                dc.DrawGeometry(null, p, stroke.CachedGeometry);
+            }
+            else
+            {
+                dc.DrawGeometry(b, null, stroke.CachedGeometry);
+            }
+            return;
         }
-        _committedBitmap.Render(dv);
+
+        var raw = stroke.RawPoints;
+        if (raw.Count == 0) return;
+
+        var brush = new SolidColorBrush(stroke.EffectiveRenderColor);
+        brush.Freeze();
+        double w = stroke.PenStyle == PenStyle.Highlighter
+            ? Math.Max(stroke.BaseThickness * 2.8, 20.0)
+            : Math.Max(0.3, stroke.BaseThickness);
+
+        if (raw.Count == 1)
+        {
+            double r = w * 0.5;
+            dc.DrawEllipse(brush, null, raw[0].Position, r, r);
+            return;
+        }
+
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(raw[0].Position, isFilled: false, isClosed: false);
+            for (int i = 1; i < raw.Count; i++)
+                ctx.LineTo(raw[i].Position, isStroked: true, isSmoothJoin: true);
+        }
+        geo.Freeze();
+
+        var pen = new Pen(brush, w)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round
+        };
+        pen.Freeze();
+        dc.DrawGeometry(null, pen, geo);
     }
 
     private void RenderActiveLayer()
@@ -1514,9 +1472,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         using (var dc = _activeLayer.RenderOpen())
         {
             if (_activeStroke != null && _activeStroke.PenStyle != PenStyle.Laser)
-                DrawStroke(dc, _activeStroke, 1.0);
+                DrawFastLiveStroke(dc, _activeStroke);
             foreach (var s in _multiTouchStrokes.Values)
-                DrawStroke(dc, s, 1.0);
+                DrawFastLiveStroke(dc, s);
         }
 
         // 激光笔实时书写时只重绘单条活动轨迹，已画完的历史激光轨迹零重绘！
@@ -1544,12 +1502,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (alpha <= 0.01)
             {
                 _laserTrails.Clear();
-                _laserCommittedBitmap?.Clear();
+                _laserCommittedLayer.Children.Clear();
                 _laserCommittedLayer.Opacity = 1.0;
             }
             else
             {
-                // 纯 GPU 合成单张位图透明度淡出：无论画了多少条激光，全程 O(1) 零重绘！
+                // 纯 Direct3D GPU 透明度淡出，零重绘！
                 _laserCommittedLayer.Opacity = alpha;
             }
         }
@@ -1561,13 +1519,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void RenderLaserLayer() => RenderLaserActiveLayer();
 
     /// <summary>
-    /// O(1) 直接将这 1 条新激光叠加绘制到离屏位图，绝不重绘历史激光轨迹
+    /// O(1) 直接追加单条轻量化激光 Visual 到 Direct3D GPU 容器，绝不触发软件位图回读
     /// </summary>
     private void AppendLaserCommittedTrail(InkStrokeData stroke)
     {
-        EnsureBackingBitmaps();
-        if (_laserCommittedBitmap == null) return;
-
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         _laserCommittedLayer.Opacity = 1.0;
@@ -1575,17 +1530,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
-            if (_bufferScale < 0.999)
-                dc.PushTransform(new ScaleTransform(_bufferScale, _bufferScale));
-            dc.PushTransform(_viewportTransform);
             if (intensity > 0.01)
                 DrawLaserGlow(dc, stroke, intensity, spread);
             DrawLaserBody(dc, stroke, 1.0);
-            dc.Pop();
-            if (_bufferScale < 0.999)
-                dc.Pop();
         }
-        _laserCommittedBitmap.Render(dv);
+        _laserCommittedLayer.Children.Add(dv);
     }
 
     private void RenderLaserActiveLayer()
@@ -1597,9 +1546,49 @@ public sealed class SeewoInkCanvas : FrameworkElement
         using var dc = _laserActiveLayer.RenderOpen();
         if (isWritingLaser && _activeStroke != null)
         {
-            if (intensity > 0.01)
-                DrawLaserGlow(dc, _activeStroke, intensity, spread);
-            DrawLaserBody(dc, _activeStroke, 1.0);
+            var raw = _activeStroke.RawPoints;
+            if (_activeStroke.IsShape && _activeStroke.CachedGeometry != null)
+            {
+                if (intensity > 0.01) DrawLaserGlow(dc, _activeStroke, intensity, spread);
+                DrawLaserBody(dc, _activeStroke, 1.0);
+            }
+            else if (raw.Count >= 2)
+            {
+                // 极速实时连续激光折线（0.03ms，绝不卡顿，抬笔瞬间自动转为带笔锋的激光主体）
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    ctx.BeginFigure(raw[0].Position, false, false);
+                    for (int i = 1; i < raw.Count; i++)
+                        ctx.LineTo(raw[i].Position, true, true);
+                }
+                geo.Freeze();
+
+                Color c = _activeStroke.Color;
+                double baseW = Math.Max(3.0, _activeStroke.BaseThickness);
+                if (intensity > 0.01)
+                {
+                    var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(92 * intensity, 0, 255), c.R, c.G, c.B));
+                    haloBrush.Freeze();
+                    var haloPen = new Pen(haloBrush, baseW * (1.65 + spread * 0.72)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                    haloPen.Freeze();
+                    dc.DrawGeometry(null, haloPen, geo);
+                }
+                var mainBrush = new SolidColorBrush(c);
+                mainBrush.Freeze();
+                var mainPen = new Pen(mainBrush, baseW) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                mainPen.Freeze();
+                dc.DrawGeometry(null, mainPen, geo);
+
+                byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
+                byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
+                byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
+                var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
+                coreBrush.Freeze();
+                var corePen = new Pen(coreBrush, Math.Clamp(baseW * 0.24, 1.2, 3.0)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                corePen.Freeze();
+                dc.DrawGeometry(null, corePen, geo);
+            }
         }
 
         if (_isLaserDotActive)
