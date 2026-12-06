@@ -25,9 +25,17 @@ public static class StickerLibraryService
 
     public static void EnsureInitialized()
     {
+        bool isFirstInit = !Directory.Exists(RootDir);
         Directory.CreateDirectory(RootDir);
-        foreach (string folder in DefaultFolders)
-            Directory.CreateDirectory(Path.Combine(RootDir, folder));
+        if (isFirstInit)
+        {
+            foreach (string folder in DefaultFolders)
+                Directory.CreateDirectory(Path.Combine(RootDir, folder));
+        }
+        else if (Directory.GetDirectories(RootDir).Length == 0)
+        {
+            Directory.CreateDirectory(Path.Combine(RootDir, DefaultFolders[0]));
+        }
     }
 
     public static List<string> GetFolders()
@@ -52,6 +60,59 @@ public static class StickerLibraryService
         string dir = Path.Combine(RootDir, safe);
         Directory.CreateDirectory(dir);
         return safe;
+    }
+
+    public static string? RenameFolder(string oldName, string newRawName)
+    {
+        EnsureInitialized();
+        string safeOld = SanitizeName(oldName);
+        string safeNew = SanitizeName(newRawName);
+        if (string.IsNullOrWhiteSpace(safeOld) || string.IsNullOrWhiteSpace(safeNew))
+            return null;
+
+        if (string.Equals(safeOld, safeNew, StringComparison.OrdinalIgnoreCase))
+            return safeOld;
+
+        string oldDir = Path.Combine(RootDir, safeOld);
+        string newDir = Path.Combine(RootDir, safeNew);
+        if (!Directory.Exists(oldDir) || Directory.Exists(newDir))
+            return null;
+
+        try
+        {
+            Directory.Move(oldDir, newDir);
+            return safeNew;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public static bool DeleteFolder(string folderName)
+    {
+        EnsureInitialized();
+        var folders = GetFolders();
+        if (folders.Count <= 1)
+            return false;
+
+        string safe = SanitizeName(folderName);
+        if (string.IsNullOrWhiteSpace(safe))
+            return false;
+
+        string dir = Path.Combine(RootDir, safe);
+        if (!Directory.Exists(dir))
+            return false;
+
+        try
+        {
+            Directory.Delete(dir, recursive: true);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public static List<StickerItem> GetStickers(string folderName)

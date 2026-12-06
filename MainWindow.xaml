@@ -123,51 +123,24 @@
             </Canvas>
         </Grid>
 
-        <!-- Layer 1.5: 全屏顶部垂落式板中板（位于墨迹层下方，完全共用主画布与底部主工具栏！） -->
+        <!-- Layer 1.5: 全屏顶部垂落式板中板（默认全屏、无多余横栏，完全共用主画布与底部主工具栏） -->
         <Border x:Name="MiniBoardCurtain"
                 Visibility="Collapsed"
                 VerticalAlignment="Top"
                 HorizontalAlignment="Stretch"
                 Margin="0"
-                Height="760"
+                Height="1080"
                 Background="#FF1D3C34"
                 BorderBrush="{DynamicResource DockBorderBrush}"
-                BorderThickness="0,0,0,1.5"
-                CornerRadius="0,0,18,18"
+                BorderThickness="0"
+                CornerRadius="0"
                 RenderTransformOrigin="0.5,0">
             <Border.RenderTransform>
-                <TranslateTransform x:Name="MiniBoardSlideTransform" Y="-800"/>
+                <TranslateTransform x:Name="MiniBoardSlideTransform" Y="-1100"/>
             </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Opacity="0.38"/>
+                <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Opacity="0.34"/>
             </Border.Effect>
-            <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="28"/>
-                </Grid.RowDefinitions>
-
-                <!-- 底部垂落拉手（拖动调节高度，右侧快捷切底色/收起） -->
-                <Border Grid.Row="1"
-                        Background="{DynamicResource DockBgBrush}"
-                        BorderBrush="{DynamicResource CardBorderBrush}"
-                        BorderThickness="0,1,0,0"
-                        CornerRadius="0,0,17,17"
-                        Cursor="SizeNS"
-                        ToolTip="按住上下拖动调节板中板垂落高度"
-                        MouseLeftButtonDown="MiniBoardHandle_MouseDown"
-                        MouseMove="MiniBoardHandle_MouseMove"
-                        MouseLeftButtonUp="MiniBoardHandle_MouseUp">
-                    <Grid Margin="14,0">
-                        <TextBlock Text="板中板（共用底部工具栏）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" HorizontalAlignment="Left" IsHitTestVisible="False"/>
-                        <Border Width="52" Height="4" CornerRadius="2" Background="{DynamicResource TextMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False"/>
-                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                            <Button Content="切底色" Style="{StaticResource PillButtonStyle}" Padding="8,2" FontSize="11" Margin="0,0,6,0" Click="BtnMiniBoardBg_Click"/>
-                            <Button Content="收起" Style="{StaticResource PillButtonStyle}" Padding="10,2" FontSize="11" Click="BtnMiniBoardRetract_Click"/>
-                        </StackPanel>
-                    </Grid>
-                </Border>
-            </Grid>
         </Border>
 
         <!-- Layer 2: 希沃笔锋高性能墨迹画布 -->
@@ -185,6 +158,50 @@
 
         <!-- Layer 2.3: 触屏交互几何教具层（教学直尺 + 180° 量角器，靠边自动磁吸画直线/圆弧） -->
         <ink:GeometryToolsOverlay x:Name="GeometryOverlay"/>
+
+        <!-- Layer 2.4: 板中板极简悬浮拉耳（位于墨迹层之上，点一下收起 / 按住上下拖动调节高低） -->
+        <Border x:Name="MiniBoardPullTab"
+                Visibility="Collapsed"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Height="26"
+                CornerRadius="13"
+                Padding="12,0,8,0"
+                Background="{DynamicResource DockBgBrush}"
+                BorderBrush="{DynamicResource DockBorderBrush}"
+                BorderThickness="1"
+                Cursor="SizeNS"
+                ToolTip="单击收起板中板 · 按住上下拖动调节高度"
+                MouseLeftButtonDown="MiniBoardHandle_MouseDown"
+                MouseMove="MiniBoardHandle_MouseMove"
+                MouseLeftButtonUp="MiniBoardHandle_MouseUp">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="MiniBoardPullTabTransform" Y="0"/>
+            </Border.RenderTransform>
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="14" ShadowDepth="2" Opacity="0.28"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="34" Height="4" CornerRadius="2" Background="{DynamicResource TextMutedBrush}" Opacity="0.65" VerticalAlignment="Center" IsHitTestVisible="False"/>
+                <Button x:Name="BtnMiniBoardBgDot"
+                        Width="14" Height="14"
+                        Margin="10,0,0,0"
+                        Padding="0"
+                        Cursor="Hand"
+                        ToolTip="切换板中板底色"
+                        PreviewMouseLeftButtonDown="BtnMiniBoardBgDot_PreviewMouseDown"
+                        Click="BtnMiniBoardBg_Click">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Ellipse x:Name="Dot" Width="12" Height="12" Fill="{TemplateBinding Background}" Stroke="{DynamicResource DockBorderBrush}" StrokeThickness="1.2"/>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <Button.Background>
+                        <SolidColorBrush x:Name="MiniBoardBgDotBrush" Color="#FF1D3C34"/>
+                    </Button.Background>
+                </Button>
+            </StackPanel>
+        </Border>
 
         <!-- Layer 2.5: 课堂聚光灯 2.0（支持单指移动、双指捏合缩放、圆形/阅读条切换与暗度调节） -->
         <Grid x:Name="SpotlightLayer"
@@ -835,13 +852,42 @@
                                 <Button x:Name="BtnStickerEditDone" Content="完成" Visibility="Collapsed" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="10,3" FontSize="11" Margin="0,0,4,0" Click="BtnStickerEditDone_Click"/>
                                 <Button Content="清空画布贴纸" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Click="BtnClearCanvasStickers_Click"/>
                             </StackPanel>
-                            <TextBlock Text="贴纸库（点击放置，长按晃动红叉删除）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center"/>
+                            <TextBlock Text="贴纸库（长按贴纸夹改名/删除 · 长按贴纸删除）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center"/>
                         </DockPanel>
 
                         <!-- 贴纸夹标签栏 -->
                         <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly" Margin="0,0,0,8">
                             <StackPanel x:Name="StickerFoldersPanel" Orientation="Horizontal"/>
                         </ScrollViewer>
+
+                        <!-- 长按贴纸夹后展开的内联改名 / 删除条 -->
+                        <Border x:Name="StickerFolderEditBar"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource InputBgBrush}"
+                                BorderBrush="{DynamicResource AccentBrush}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="8,6"
+                                Margin="0,0,0,8">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="6,0,0,0">
+                                    <Button Content="改名" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="9,3" FontSize="11" Margin="0,0,4,0" Click="BtnRenameStickerFolderConfirm_Click"/>
+                                    <Button x:Name="BtnDeleteStickerFolder" Content="删除" Style="{StaticResource PillButtonStyle}" Background="#24EF4444" Foreground="#FFEF4444" Padding="9,3" FontSize="11" Margin="0,0,4,0" Click="BtnDeleteStickerFolder_Click"/>
+                                    <Button Content="✕" Style="{StaticResource ToolButtonStyle}" Padding="5,2" FontSize="11" Click="BtnCancelStickerFolderEdit_Click" ToolTip="取消"/>
+                                </StackPanel>
+                                <TextBox x:Name="RenameStickerFolderBox"
+                                         Height="26"
+                                         Padding="7,2"
+                                         FontSize="12"
+                                         VerticalContentAlignment="Center"
+                                         Background="{DynamicResource PanelBgBrush}"
+                                         Foreground="{DynamicResource TextPrimaryBrush}"
+                                         BorderBrush="{DynamicResource CardBorderBrush}"
+                                         BorderThickness="1"
+                                         KeyDown="RenameStickerFolderBox_KeyDown"
+                                         ToolTip="修改贴纸夹名称，按回车保存"/>
+                            </DockPanel>
+                        </Border>
 
                         <!-- 新建贴纸夹 -->
                         <DockPanel Margin="0,0,0,8">

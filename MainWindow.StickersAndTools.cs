@@ -33,14 +33,18 @@ public partial class MainWindow
         _isMiniBoardOpen = true;
         _pageBeforeMiniBoard = InkCanvas.CurrentPage;
         double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
-        double h = Math.Max(360, screenH - 104);
-        MiniBoardCurtain.Height = h;
+        MiniBoardCurtain.Height = screenH;
+        MiniBoardCurtain.CornerRadius = new CornerRadius(0);
+        MiniBoardCurtain.BorderThickness = new Thickness(0);
         MiniBoardCurtain.Visibility = Visibility.Visible;
         InkCanvas.SetPage(_miniBoardPage);
         if (InkCanvas.ToolMode == ToolMode.Cursor)
             ApplyToolMode(ToolMode.Pen);
 
         Color bg = _miniBoardColors[_miniBoardBgIndex];
+        MiniBoardCurtain.Background = new SolidColorBrush(bg);
+        MiniBoardBgDotBrush.Color = bg;
+
         double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
         if (luma < 90 && InkCanvas.PenColor == Color.FromRgb(17, 24, 39))
         {
@@ -50,19 +54,23 @@ public partial class MainWindow
         }
 
         MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
-        MiniBoardSlideTransform.Y = -h - 20;
-        var anim = new DoubleAnimation(-h - 20, 0, TimeSpan.FromMilliseconds(260))
+        MiniBoardSlideTransform.Y = -screenH - 20;
+        var anim = new DoubleAnimation(-screenH - 20, 0, TimeSpan.FromMilliseconds(260))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
         MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, anim);
+
+        MiniBoardPullTab.Visibility = Visibility.Visible;
+        UpdateMiniBoardPullTabPosition(screenH, screenH);
         UpdateToolbarState();
     }
 
     private void RetractMiniBoard()
     {
         _isMiniBoardOpen = false;
-        double h = MiniBoardCurtain.Height > 0 ? MiniBoardCurtain.Height : 720;
+        MiniBoardPullTab.Visibility = Visibility.Collapsed;
+        double h = MiniBoardCurtain.Height > 0 ? MiniBoardCurtain.Height : SystemParameters.PrimaryScreenHeight;
         var restorePage = _pageBeforeMiniBoard ?? (_isWhiteboardMode ? _boardPages[_currentBoardPageIndex] : _screenPage);
         InkCanvas.SetPage(restorePage);
         _pageBeforeMiniBoard = null;
@@ -80,13 +88,29 @@ public partial class MainWindow
         UpdateToolbarState();
     }
 
-    private void BtnMiniBoardRetract_Click(object sender, RoutedEventArgs e) => RetractMiniBoard();
+    private void UpdateMiniBoardPullTabPosition(double curtainHeight, double screenH)
+    {
+        bool isFullScreen = curtainHeight >= screenH - 12;
+        MiniBoardCurtain.CornerRadius = isFullScreen ? new CornerRadius(0) : new CornerRadius(0, 0, 18, 18);
+        MiniBoardCurtain.BorderThickness = isFullScreen ? new Thickness(0) : new Thickness(0, 0, 0, 1.2);
+        double maxTabTop = Math.Max(40, screenH - 104);
+        double tabTop = isFullScreen ? maxTabTop : Math.Clamp(curtainHeight - 13, 12, maxTabTop);
+        MiniBoardPullTabTransform.Y = tabTop;
+    }
+
+    private void BtnMiniBoardBgDot_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        // 阻止点击色点时触发拉耳拖动或收起
+        e.Handled = false;
+    }
 
     private void BtnMiniBoardBg_Click(object sender, RoutedEventArgs e)
     {
+        e.Handled = true;
         _miniBoardBgIndex = (_miniBoardBgIndex + 1) % _miniBoardColors.Length;
         Color bg = _miniBoardColors[_miniBoardBgIndex];
         MiniBoardCurtain.Background = new SolidColorBrush(bg);
+        MiniBoardBgDotBrush.Color = bg;
 
         double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
         if (luma > 165 && InkCanvas.PenColor == Colors.White)
@@ -106,9 +130,24 @@ public partial class MainWindow
     private void MiniBoardHandle_MouseDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left) return;
+        // 如果点在切底色圆点按钮上，交由按钮 Click 处理
+        if (e.OriginalSource is DependencyObject src)
+        {
+            DependencyObject? cur = src;
+            while (cur != null && cur != MiniBoardPullTab)
+            {
+                if (cur == BtnMiniBoardBgDot) return;
+                cur = VisualTreeHelper.GetParent(cur);
+            }
+        }
+
         _isDraggingMiniBoardHandle = true;
+        _miniBoardHandleMoved = false;
         _miniBoardDragStartY = e.GetPosition(RootGrid).Y;
-        _miniBoardStartHeight = MiniBoardCurtain.Height;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        _miniBoardStartHeight = MiniBoardCurtain.Height >= screenH - 12
+            ? Math.Min(screenH, _miniBoardDragStartY + 13)
+            : MiniBoardCurtain.Height;
         ((UIElement)sender).CaptureMouse();
         e.Handled = true;
     }
@@ -117,8 +156,18 @@ public partial class MainWindow
     {
         if (!_isDraggingMiniBoardHandle) return;
         double curY = e.GetPosition(RootGrid).Y;
-        double maxH = Math.Max(360, (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) - 96);
-        MiniBoardCurtain.Height = Math.Clamp(_miniBoardStartHeight + (curY - _miniBoardDragStartY), 240, maxH);
+        double delta = curY - _miniBoardDragStartY;
+        if (!_miniBoardHandleMoved && Math.Abs(delta) < 6)
+            return;
+
+        _miniBoardHandleMoved = true;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double targetH = Math.Clamp(_miniBoardStartHeight + delta, 80, screenH);
+        if (curY >= screenH - 108)
+            targetH = screenH;
+
+        MiniBoardCurtain.Height = targetH;
+        UpdateMiniBoardPullTabPosition(targetH, screenH);
         e.Handled = true;
     }
 
@@ -128,6 +177,23 @@ public partial class MainWindow
         _isDraggingMiniBoardHandle = false;
         ((UIElement)sender).ReleaseMouseCapture();
         e.Handled = true;
+
+        if (!_miniBoardHandleMoved)
+        {
+            RetractMiniBoard();
+            return;
+        }
+
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        if (MiniBoardCurtain.Height <= 140)
+        {
+            RetractMiniBoard();
+        }
+        else if (MiniBoardCurtain.Height >= screenH - 96)
+        {
+            MiniBoardCurtain.Height = screenH;
+            UpdateMiniBoardPullTabPosition(screenH, screenH);
+        }
     }
 
     private void BtnOpenToolbarEditor_Click(object sender, RoutedEventArgs e)
@@ -482,6 +548,9 @@ public partial class MainWindow
         if (!folders.Contains(_activeStickerFolder) && folders.Count > 0)
             _activeStickerFolder = folders[0];
 
+        if (!string.IsNullOrWhiteSpace(_editingStickerFolder) && !folders.Contains(_editingStickerFolder))
+            CloseStickerFolderEditBar();
+
         StickerFoldersPanel.Children.Clear();
         foreach (string folder in folders)
         {
@@ -493,11 +562,52 @@ public partial class MainWindow
                 Style = (Style)FindResource("ToolToggleStyle"),
                 Padding = new Thickness(10, 4, 10, 4),
                 Margin = new Thickness(0, 0, 6, 0),
-                FontSize = 11.5
+                FontSize = 11.5,
+                ToolTip = "点击切换 · 长按或右键可改名/删除贴纸夹"
             };
             string captured = folder;
+            var folderHoldTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+            bool folderHoldFired = false;
+            Point folderPressPos = default;
+
+            folderHoldTimer.Tick += (_, _) =>
+            {
+                folderHoldTimer.Stop();
+                folderHoldFired = true;
+                BeginEditStickerFolder(captured);
+            };
+
+            tab.PreviewMouseLeftButtonDown += (_, me) =>
+            {
+                folderHoldFired = false;
+                folderPressPos = me.GetPosition(tab);
+                folderHoldTimer.Start();
+            };
+            tab.PreviewMouseMove += (_, me) =>
+            {
+                if (!folderHoldTimer.IsEnabled) return;
+                Point cur = me.GetPosition(tab);
+                if (Math.Abs(cur.X - folderPressPos.X) > 10 || Math.Abs(cur.Y - folderPressPos.Y) > 10)
+                    folderHoldTimer.Stop();
+            };
+            tab.PreviewMouseLeftButtonUp += (_, _) => folderHoldTimer.Stop();
+            tab.MouseLeave += (_, _) => folderHoldTimer.Stop();
+            tab.MouseRightButtonUp += (_, re) =>
+            {
+                folderHoldTimer.Stop();
+                BeginEditStickerFolder(captured);
+                re.Handled = true;
+            };
             tab.Click += (_, _) =>
             {
+                folderHoldTimer.Stop();
+                if (folderHoldFired)
+                {
+                    folderHoldFired = false;
+                    tab.IsChecked = string.Equals(captured, _activeStickerFolder, StringComparison.OrdinalIgnoreCase);
+                    return;
+                }
+                CloseStickerFolderEditBar();
                 _activeStickerFolder = captured;
                 _isStickerLibEditMode = false;
                 RefreshStickerPopover();
@@ -608,10 +718,114 @@ public partial class MainWindow
             ShowToast("请输入有效的贴纸夹名称");
             return;
         }
+        CloseStickerFolderEditBar();
         _activeStickerFolder = created;
         NewStickerFolderBox.Text = string.Empty;
         RefreshStickerPopover();
         ShowToast($"已创建贴纸夹「{created}」");
+    }
+
+    private void BeginEditStickerFolder(string folder)
+    {
+        _editingStickerFolder = folder;
+        _activeStickerFolder = folder;
+        StickerFolderEditBar.Visibility = Visibility.Visible;
+        RenameStickerFolderBox.Text = folder;
+        BtnDeleteStickerFolder.IsEnabled = StickerLibraryService.GetFolders().Count > 1;
+        RenameStickerFolderBox.Focus();
+        RenameStickerFolderBox.SelectAll();
+    }
+
+    private void CloseStickerFolderEditBar()
+    {
+        _editingStickerFolder = null;
+        if (StickerFolderEditBar != null)
+            StickerFolderEditBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void BtnCancelStickerFolderEdit_Click(object sender, RoutedEventArgs e)
+    {
+        CloseStickerFolderEditBar();
+    }
+
+    private void RenameStickerFolderBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            CommitRenameStickerFolder();
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            CloseStickerFolderEditBar();
+        }
+    }
+
+    private void BtnRenameStickerFolderConfirm_Click(object sender, RoutedEventArgs e)
+    {
+        CommitRenameStickerFolder();
+    }
+
+    private void CommitRenameStickerFolder()
+    {
+        if (string.IsNullOrWhiteSpace(_editingStickerFolder))
+            return;
+
+        string oldName = _editingStickerFolder;
+        string rawNew = RenameStickerFolderBox.Text.Trim();
+        if (string.IsNullOrWhiteSpace(rawNew))
+        {
+            ShowToast("贴纸夹名称不能为空");
+            return;
+        }
+
+        string? renamed = StickerLibraryService.RenameFolder(oldName, rawNew);
+        if (string.IsNullOrWhiteSpace(renamed))
+        {
+            ShowToast("改名失败：名称无效或已存在同名贴纸夹");
+            return;
+        }
+
+        _activeStickerFolder = renamed;
+        CloseStickerFolderEditBar();
+        RefreshStickerPopover();
+        ShowToast($"已重命名为「{renamed}」");
+    }
+
+    private void BtnDeleteStickerFolder_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_editingStickerFolder))
+            return;
+
+        string target = _editingStickerFolder;
+        var folders = StickerLibraryService.GetFolders();
+        if (folders.Count <= 1)
+        {
+            ShowToast("至少保留一个贴纸夹");
+            return;
+        }
+
+        int count = StickerLibraryService.GetStickers(target).Count;
+        string msg = count > 0
+            ? $"确定要删除贴纸夹「{target}」及其中的 {count} 张贴纸吗？"
+            : $"确定要删除贴纸夹「{target}」吗？";
+        if (!ConfirmDeleteSticker(msg))
+            return;
+
+        if (StickerLibraryService.DeleteFolder(target))
+        {
+            CloseStickerFolderEditBar();
+            var remaining = StickerLibraryService.GetFolders();
+            if (remaining.Count > 0)
+                _activeStickerFolder = remaining[0];
+            RefreshStickerPopover();
+            ShowToast($"已删除贴纸夹「{target}」");
+        }
+        else
+        {
+            ShowToast("删除贴纸夹失败");
+        }
     }
 
     private void PlaceStickerOnCanvas(string filePath)

@@ -38,6 +38,7 @@ public partial class MainWindow : Window
 
     // 贴纸库与画布贴纸状态
     private string _activeStickerFolder = "常用贴纸";
+    private string? _editingStickerFolder;
     private bool _isStickerLibEditMode;
     private FrameworkElement? _draggingSticker;
     private Point _stickerDragStart;
@@ -87,6 +88,7 @@ public partial class MainWindow : Window
     private WhiteboardPage? _pageBeforeMiniBoard;
     private bool _isMiniBoardOpen;
     private bool _isDraggingMiniBoardHandle;
+    private bool _miniBoardHandleMoved;
     private double _miniBoardDragStartY;
     private double _miniBoardStartHeight;
     private int _miniBoardBgIndex;
