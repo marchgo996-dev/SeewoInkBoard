@@ -68,6 +68,11 @@ public partial class MainWindow : Window
     private readonly List<BitmapSource> _pdfPageBitmaps = new();
     private readonly Dictionary<int, WhiteboardPage> _pdfSingleInkPages = new();
     private readonly WhiteboardPage _pdfScrollInkPage = new();
+    private readonly HashSet<int> _pdfManualStarredPages = new();
+    private readonly HashSet<int> _pdfAutoStarredPages = new();
+    private readonly Dictionary<int, List<string>> _pdfPageTags = new();
+    private int _pdfSidebarFilter; // 0=全部, 1=★星标, 2=已标签
+    private bool _isPdfSidebarOpen;
     private bool _isA4ScrollMode;
     private readonly List<BitmapSource> _a4SheetBitmaps = new();
     private readonly List<Color> _a4SheetColors = new();
@@ -182,7 +187,12 @@ public partial class MainWindow : Window
 
         InkCanvas.Settings = _settings;
         InkCanvas.SetPage(_screenPage);
-        InkCanvas.StateChanged += (_, _) => UpdateToolbarState();
+        InkCanvas.StateChanged += (_, _) =>
+        {
+            UpdateToolbarState();
+            if (_hasPdfLoaded)
+                SyncPdfAutoStarsFromInk();
+        };
         InkCanvas.PalmEraserStateChanged += (_, active) =>
         {
             _isPalmActive = active;
@@ -908,6 +918,7 @@ public partial class MainWindow : Window
         }
         PageControlsPanel.Visibility = enabled && !_hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
         PdfControlBar.Visibility = enabled && _hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
+        PdfSidebar.Visibility = enabled && _hasPdfLoaded && _isPdfSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
         bool showCamBar = enabled && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));
         bool wasCamBar = CameraControlBar.Visibility == Visibility.Visible;
@@ -1600,6 +1611,7 @@ public partial class MainWindow : Window
         PptRightFlipBtn.Visibility = Visibility.Collapsed;
         LeftTouchWing.Visibility = Visibility.Collapsed;
         RightTouchWing.Visibility = Visibility.Collapsed;
+        PdfSidebar.Visibility = Visibility.Collapsed;
         LassoActionBar.Visibility = Visibility.Collapsed;
         _phoneCastWindow?.Hide();
 

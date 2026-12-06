@@ -2519,6 +2519,73 @@ public static class SeewoStrokeAlgorithm
 
     #endregion
 
+    /// <summary>
+    /// 检测一条笔迹是否为五角星标记（支持几何工具画出的五角星，也支持手绘一笔五角星 ☆/★）
+    /// </summary>
+    public static bool IsFivePointedStarStroke(InkStrokeData stroke)
+    {
+        if (stroke.ShapeMode == ToolMode.ShapeStar)
+            return true;
+
+        // 手绘一笔五角星（五芒星）识别：4~6 个尖锐锐角顶点（转角 >= 108°）+ 至少 2 处非相邻线段相交
+        if (stroke.IsShape || stroke.RawPoints.Count < 10 || stroke.Bounds.IsEmpty)
+            return false;
+
+        double w = stroke.Bounds.Width;
+        double h = stroke.Bounds.Height;
+        double diag = Math.Sqrt(w * w + h * h);
+        if (diag < 20.0 || Math.Max(w, h) / Math.Max(1.0, Math.Min(w, h)) > 2.4)
+            return false;
+
+        var rawPts = stroke.RawPoints.Select(p => p.Position).ToList();
+        var poly = SimplifyRdp(rawPts, diag * 0.085);
+        if (poly.Count is < 5 or > 8)
+            return false;
+
+        int sharpTips = 0;
+        for (int i = 1; i < poly.Count - 1; i++)
+        {
+            Vector v1 = poly[i] - poly[i - 1];
+            Vector v2 = poly[i + 1] - poly[i];
+            if (v1.Length < diag * 0.14 || v2.Length < diag * 0.14)
+                continue;
+            v1.Normalize();
+            v2.Normalize();
+            double turnDeg = Math.Acos(Math.Clamp(Vector.Multiply(v1, v2), -1.0, 1.0)) * 180.0 / Math.PI;
+            if (turnDeg >= 108.0)
+                sharpTips++;
+        }
+
+        if (sharpTips < 4)
+            return false;
+
+        int intersections = 0;
+        int segCount = poly.Count - 1;
+        for (int i = 0; i < segCount; i++)
+        {
+            for (int j = i + 2; j < segCount; j++)
+            {
+                if (i == 0 && j == segCount - 1 && Distance(poly[0], poly[^1]) < diag * 0.18)
+                    continue;
+                if (SegmentsProperlyIntersect(poly[i], poly[i + 1], poly[j], poly[j + 1]))
+                    intersections++;
+            }
+        }
+
+        return intersections >= 2;
+    }
+
+    private static bool SegmentsProperlyIntersect(Point a1, Point a2, Point b1, Point b2)
+    {
+        static double Cross(Point o, Point a, Point b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        double d1 = Cross(a1, a2, b1);
+        double d2 = Cross(a1, a2, b2);
+        double d3 = Cross(b1, b2, a1);
+        double d4 = Cross(b1, b2, a2);
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+               ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+    }
+
     private static Point Midpoint(Point a, Point b) => new((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5);
 
     private static double Distance(Point a, Point b)
