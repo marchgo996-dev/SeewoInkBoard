@@ -102,6 +102,7 @@ public partial class SettingsWindow : Window
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
+        ChkConfirmDeleteSticker.IsChecked = _settings.ConfirmBeforeDeleteSticker;
 
         // Home Quick Toggles
         SyncHomeQuickToggles();
@@ -292,6 +293,7 @@ public partial class SettingsWindow : Window
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
+        ChkConfirmDeleteSticker.IsChecked = _settings.ConfirmBeforeDeleteSticker;
         _isReady = true;
         NotifyChanged();
     }
@@ -599,6 +601,7 @@ public partial class SettingsWindow : Window
         _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
+        _settings.ConfirmBeforeDeleteSticker = ChkConfirmDeleteSticker.IsChecked == true;
         _settings.ShowStatusBadge = ChkShowStatusBadge.IsChecked == true;
         HomeChkPalm.IsChecked = _settings.EnablePalmEraser;
         HomeChkMultiUser.IsChecked = _settings.EnableMultiUserInk;

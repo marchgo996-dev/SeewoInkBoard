@@ -38,6 +38,7 @@ public partial class MainWindow : Window
 
     // 贴纸库与画布贴纸状态
     private string _activeStickerFolder = "常用贴纸";
+    private bool _isStickerLibEditMode;
     private FrameworkElement? _draggingSticker;
     private Point _stickerDragStart;
     private double _stickerStartLeft;
@@ -1382,14 +1383,82 @@ public partial class MainWindow : Window
         CloseAllPopovers();
         if (show)
         {
+            _isStickerLibEditMode = false;
             RefreshStickerPopover();
             ShowPopoverAnimated(StickerPopover);
         }
         BtnStickersDock.IsChecked = show;
     }
 
+    private void BtnStickerEditDone_Click(object sender, RoutedEventArgs e)
+    {
+        _isStickerLibEditMode = false;
+        RefreshStickerPopover();
+    }
+
+    private bool ConfirmDeleteSticker(string message)
+    {
+        if (!_settings.ConfirmBeforeDeleteSticker)
+            return true;
+        return MessageBox.Show(this, message, "删除贴纸", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+    }
+
+    private static void StartJiggleAnimation(RotateTransform rt)
+    {
+        var anim = new DoubleAnimation(-2.3, 2.3, TimeSpan.FromMilliseconds(115))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        rt.BeginAnimation(RotateTransform.AngleProperty, anim);
+    }
+
+    private static void StopJiggleAnimation(RotateTransform rt)
+    {
+        rt.BeginAnimation(RotateTransform.AngleProperty, null);
+        rt.Angle = 0;
+    }
+
+    private static Border CreateRedCloseBadge(Action onClick)
+    {
+        var badge = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new CornerRadius(11),
+            Background = new SolidColorBrush(Color.FromRgb(239, 68, 68)),
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(1.6),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -7, -7, 0),
+            Cursor = Cursors.Hand,
+            ToolTip = "点击删除贴纸",
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2, Opacity = 0.35 },
+            Child = new TextBlock
+            {
+                Text = "×",
+                Foreground = Brushes.White,
+                FontSize = 14,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, -1, 0, 0)
+            }
+        };
+        badge.MouseLeftButtonDown += (_, args) => { args.Handled = true; };
+        badge.MouseLeftButtonUp += (_, args) =>
+        {
+            args.Handled = true;
+            onClick();
+        };
+        return badge;
+    }
+
     private void RefreshStickerPopover()
     {
+        BtnStickerEditDone.Visibility = _isStickerLibEditMode ? Visibility.Visible : Visibility.Collapsed;
+
         var folders = StickerLibraryService.GetFolders();
         if (!folders.Contains(_activeStickerFolder) && folders.Count > 0)
             _activeStickerFolder = folders[0];
@@ -1411,6 +1480,7 @@ public partial class MainWindow : Window
             tab.Click += (_, _) =>
             {
                 _activeStickerFolder = captured;
+                _isStickerLibEditMode = false;
                 RefreshStickerPopover();
             };
             StickerFoldersPanel.Children.Add(tab);
@@ -1425,37 +1495,89 @@ public partial class MainWindow : Window
             var thumbBmp = StickerLibraryService.LoadBitmap(item.FilePath, 140);
             if (thumbBmp == null) continue;
 
-            var card = new Border
+            var rot = new RotateTransform(0);
+            var wrapper = new Grid
             {
                 Width = 84,
                 Height = 84,
-                Margin = new Thickness(4),
+                Margin = new Thickness(6),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = rot
+            };
+
+            var card = new Border
+            {
                 Padding = new Thickness(6),
                 CornerRadius = new CornerRadius(10),
                 Background = (Brush)FindResource("PanelBgBrush"),
                 BorderBrush = (Brush)FindResource("CardBorderBrush"),
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
-                ToolTip = "左键放置到画布 / 右键删除贴纸",
+                ToolTip = _isStickerLibEditMode ? "点击右上角红叉删除" : "单击放置到画布 / 长按进入删除模式",
                 Child = new Image
                 {
                     Source = thumbBmp,
                     Stretch = Stretch.Uniform
                 }
             };
+            wrapper.Children.Add(card);
+
             string path = item.FilePath;
+            var holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+            bool holdFired = false;
+            holdTimer.Tick += (_, _) =>
+            {
+                holdTimer.Stop();
+                holdFired = true;
+                if (!_isStickerLibEditMode)
+                {
+                    _isStickerLibEditMode = true;
+                    RefreshStickerPopover();
+                }
+            };
+
+            card.MouseLeftButtonDown += (_, _) =>
+            {
+                holdFired = false;
+                if (!_isStickerLibEditMode)
+                    holdTimer.Start();
+            };
+            card.MouseLeave += (_, _) => holdTimer.Stop();
             card.MouseLeftButtonUp += (_, _) =>
             {
+                holdTimer.Stop();
+                if (holdFired || _isStickerLibEditMode)
+                    return;
                 PlaceStickerOnCanvas(path);
                 HidePopoverAnimated(StickerPopover);
+                BtnStickersDock.IsChecked = false;
             };
             card.MouseRightButtonUp += (_, _) =>
             {
-                StickerLibraryService.DeleteSticker(path);
-                RefreshStickerPopover();
-                ShowToast("已删除贴纸");
+                if (ConfirmDeleteSticker("确定要删除这张贴纸吗？"))
+                {
+                    StickerLibraryService.DeleteSticker(path);
+                    RefreshStickerPopover();
+                    ShowToast("已删除贴纸");
+                }
             };
-            StickerThumbPanel.Children.Add(card);
+
+            if (_isStickerLibEditMode)
+            {
+                var closeBadge = CreateRedCloseBadge(() =>
+                {
+                    if (ConfirmDeleteSticker("确定要从贴纸夹中永久删除这张贴纸吗？"))
+                    {
+                        StickerLibraryService.DeleteSticker(path);
+                        RefreshStickerPopover();
+                        ShowToast("已删除贴纸");
+                    }
+                });
+                wrapper.Children.Add(closeBadge);
+                StartJiggleAnimation(rot);
+            }
+
+            StickerThumbPanel.Children.Add(wrapper);
         }
     }
 
@@ -1502,16 +1624,23 @@ public partial class MainWindow : Window
             h = Math.Max(32, h * fit);
         }
 
-        var stickerBorder = new Border
+        var rot = new RotateTransform(0);
+        var hostGrid = new Grid
         {
             Width = w,
             Height = h,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = rot
+        };
+
+        var stickerBorder = new Border
+        {
             Background = Brushes.Transparent,
             BorderBrush = withFrame ? new SolidColorBrush(Color.FromArgb(140, 56, 189, 248)) : null,
             BorderThickness = withFrame ? new Thickness(1.2) : new Thickness(0),
             CornerRadius = withFrame ? new CornerRadius(6) : new CornerRadius(0),
             Cursor = Cursors.SizeAll,
-            ToolTip = "拖动移动 / 右键删除",
+            ToolTip = "拖动移动 / 长按出现晃动红叉删除",
             Effect = withFrame
                 ? new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 4, Opacity = 0.30 }
                 : null,
@@ -1521,29 +1650,65 @@ public partial class MainWindow : Window
                 Stretch = Stretch.Uniform
             }
         };
+        hostGrid.Children.Add(stickerBorder);
+
+        var closeBadge = CreateRedCloseBadge(() =>
+        {
+            if (ConfirmDeleteSticker("确定要删除画布上的这张贴纸吗？"))
+            {
+                StickerOverlayCanvas.Children.Remove(hostGrid);
+                ShowToast("已删除贴纸");
+            }
+        });
+        closeBadge.Visibility = Visibility.Collapsed;
+        hostGrid.Children.Add(closeBadge);
+
+        var holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        bool isJiggling = false;
+        holdTimer.Tick += (_, _) =>
+        {
+            holdTimer.Stop();
+            isJiggling = true;
+            _draggingSticker = null;
+            stickerBorder.ReleaseMouseCapture();
+            closeBadge.Visibility = Visibility.Visible;
+            StartJiggleAnimation(rot);
+        };
 
         stickerBorder.MouseLeftButtonDown += (s, args) =>
         {
-            _draggingSticker = stickerBorder;
+            if (isJiggling)
+            {
+                isJiggling = false;
+                closeBadge.Visibility = Visibility.Collapsed;
+                StopJiggleAnimation(rot);
+            }
+            _draggingSticker = hostGrid;
             _stickerDragStart = args.GetPosition(StickerOverlayCanvas);
-            _stickerStartLeft = Canvas.GetLeft(stickerBorder);
-            _stickerStartTop = Canvas.GetTop(stickerBorder);
+            _stickerStartLeft = Canvas.GetLeft(hostGrid);
+            _stickerStartTop = Canvas.GetTop(hostGrid);
+            holdTimer.Start();
             stickerBorder.CaptureMouse();
             args.Handled = true;
         };
         stickerBorder.MouseMove += (s, args) =>
         {
-            if (_draggingSticker == stickerBorder && args.LeftButton == MouseButtonState.Pressed)
+            if (_draggingSticker == hostGrid && args.LeftButton == MouseButtonState.Pressed)
             {
                 Point cur = args.GetPosition(StickerOverlayCanvas);
-                Canvas.SetLeft(stickerBorder, _stickerStartLeft + (cur.X - _stickerDragStart.X));
-                Canvas.SetTop(stickerBorder, _stickerStartTop + (cur.Y - _stickerDragStart.Y));
+                double dx = cur.X - _stickerDragStart.X;
+                double dy = cur.Y - _stickerDragStart.Y;
+                if (dx * dx + dy * dy > 36.0)
+                    holdTimer.Stop();
+                Canvas.SetLeft(hostGrid, _stickerStartLeft + dx);
+                Canvas.SetTop(hostGrid, _stickerStartTop + dy);
                 args.Handled = true;
             }
         };
         stickerBorder.MouseLeftButtonUp += (s, args) =>
         {
-            if (_draggingSticker == stickerBorder)
+            holdTimer.Stop();
+            if (_draggingSticker == hostGrid)
             {
                 _draggingSticker = null;
                 stickerBorder.ReleaseMouseCapture();
@@ -1552,15 +1717,17 @@ public partial class MainWindow : Window
         };
         stickerBorder.MouseRightButtonUp += (s, args) =>
         {
-            StickerOverlayCanvas.Children.Remove(stickerBorder);
+            holdTimer.Stop();
+            if (ConfirmDeleteSticker("确定要删除画布上的这张贴纸吗？"))
+                StickerOverlayCanvas.Children.Remove(hostGrid);
             args.Handled = true;
         };
 
         double left = (screenW - w) * 0.5 - StickerPanTransform.X + offsetDelta;
         double top = (screenH - h) * 0.45 - StickerPanTransform.Y + offsetDelta;
-        Canvas.SetLeft(stickerBorder, left);
-        Canvas.SetTop(stickerBorder, top);
-        StickerOverlayCanvas.Children.Add(stickerBorder);
+        Canvas.SetLeft(hostGrid, left);
+        Canvas.SetTop(hostGrid, top);
+        StickerOverlayCanvas.Children.Add(hostGrid);
     }
 
     private void BtnClearCanvasStickers_Click(object sender, RoutedEventArgs e)

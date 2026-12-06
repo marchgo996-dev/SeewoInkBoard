@@ -894,7 +894,7 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
                                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                                             <Button Content="立即接管" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11.5" Margin="0,0,10,0" Click="BtnClosePincoNow_Click"/>
                                             <CheckBox x:Name="ChkAutoClosePinco" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
@@ -902,6 +902,14 @@
                                         <StackPanel>
                                             <TextBlock Text="每次启动将希沃品课批注接管为本工具" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
                                             <TextBlock Text="开启后每次启动自动后台监听：在希沃品课点开批注时，自动隐藏品课自带批注并切换为本工具批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkConfirmDeleteSticker" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="删除贴纸前提示确认" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="长按贴纸出现晃动红叉后点击删除时弹窗确认，关闭则直接删除" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

@@ -284,6 +284,8 @@ public sealed class AppSettings
     public int AutoMemoryThresholdMb { get; set; } = 480;
     /// <summary>工具栏自定义隐藏的按钮键名列表</summary>
     public List<string> HiddenDockTools { get; set; } = new();
+    /// <summary>删除贴纸前是否弹窗提示确认（默认开启）</summary>
+    public bool ConfirmBeforeDeleteSticker { get; set; } = true;
     public bool EnablePalmEraser { get; set; } = true;
     public double PalmThresholdPx { get; set; } = 40.0;
     public bool EnablePptSync { get; set; } = true;

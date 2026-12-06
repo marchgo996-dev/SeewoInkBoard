@@ -601,8 +601,11 @@
                     </Border.Effect>
                     <StackPanel Width="400">
                         <DockPanel Margin="2,0,2,8">
-                            <Button DockPanel.Dock="Right" Content="清空画布贴纸" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Click="BtnClearCanvasStickers_Click"/>
-                            <TextBlock Text="贴纸库（点击放置到画布，右键可删除）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center"/>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="BtnStickerEditDone" Content="完成" Visibility="Collapsed" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="10,3" FontSize="11" Margin="0,0,4,0" Click="BtnStickerEditDone_Click"/>
+                                <Button Content="清空画布贴纸" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Click="BtnClearCanvasStickers_Click"/>
+                            </StackPanel>
+                            <TextBlock Text="贴纸库（点击放置，长按晃动红叉删除）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center"/>
                         </DockPanel>
 
                         <!-- 贴纸夹标签栏 -->
