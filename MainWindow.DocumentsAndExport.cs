@@ -53,6 +53,8 @@ public partial class MainWindow
             }
 
             _hasPdfLoaded = true;
+            _isA4ScrollMode = false;
+            A4ControlBar.Visibility = Visibility.Collapsed;
             _isPdfScrollMode = _settings.PdfDefaultScrollMode;
             _pdfCurrentPageIndex = 0;
             _pdfZoom = 1.0;
@@ -74,9 +76,8 @@ public partial class MainWindow
                 if (bmp != null) _pdfPageBitmaps.Add(bmp);
             }
 
-            PdfFileNameText.Text = $"📄 {_pdfService.FileName}";
-            BtnPdfScrollMode.IsChecked = _isPdfScrollMode;
-            BtnPdfScrollMode.Content = _isPdfScrollMode ? "📜 连续滚动" : "📄 单页翻页";
+            PdfFileNameText.Text = _pdfService.FileName;
+            BtnPdfScrollMode.Content = _isPdfScrollMode ? "连续滚动" : "单页翻页";
             BtnPdfZoomReset.Content = "100%";
             MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
 
@@ -125,11 +126,11 @@ public partial class MainWindow
         if (!_hasPdfLoaded || _pdfPageBitmaps.Count == 0)
             return;
 
+        A4ControlBar.Visibility = Visibility.Collapsed;
         PdfControlBar.Visibility = _isWhiteboardMode ? Visibility.Visible : Visibility.Collapsed;
         PdfSidebar.Visibility = (_isWhiteboardMode && _isPdfSidebarOpen) ? Visibility.Visible : Visibility.Collapsed;
-        BtnPdfSidebar.IsChecked = _isPdfSidebarOpen;
-        BtnPdfScrollMode.IsChecked = _isPdfScrollMode;
-        BtnPdfScrollMode.Content = _isPdfScrollMode ? "📜 连续滚动" : "📄 单页翻页";
+        UpdatePdfSidebarButtonStyle();
+        BtnPdfScrollMode.Content = _isPdfScrollMode ? "连续滚动" : "单页翻页";
 
         if (_isPdfScrollMode)
         {
@@ -269,18 +270,32 @@ public partial class MainWindow
     {
         int total = Math.Max(_pdfService?.PageCount ?? 0, _pdfPageBitmaps.Count);
         PdfPageIndicatorText.Text = $"{_pdfCurrentPageIndex + 1} / {Math.Max(1, total)}";
-        PdfSidebarCurrentPageTitle.Text = $"给第 {_pdfCurrentPageIndex + 1} 页打标签：";
+        PdfSidebarCurrentPageTitle.Text = $"第 {_pdfCurrentPageIndex + 1} 页标签";
 
         int starCount = _pdfManualStarredPages.Union(_pdfAutoStarredPages).Count();
-        BtnPdfSidebar.Content = starCount > 0 ? $"🏷 目录 ★{starCount}" : "🏷 目录";
+        PdfSidebarSummaryText.Text = starCount > 0 ? $"{total} 页 · {starCount} 星标" : $"{total} 页";
+        PdfSidebarBtnText.Text = starCount > 0 ? $"目录 · {starCount}" : "目录";
+        UpdatePdfSidebarButtonStyle();
         if (_isPdfSidebarOpen)
             RefreshPdfSidebar();
     }
 
+    private void UpdatePdfSidebarButtonStyle()
+    {
+        if (BtnPdfSidebar == null) return;
+        BtnPdfSidebar.Background = _isPdfSidebarOpen
+            ? (TryFindResource("IcaActiveBgBrush") as Brush ?? Brushes.Transparent)
+            : Brushes.Transparent;
+        BtnPdfSidebar.Foreground = _isPdfSidebarOpen
+            ? (TryFindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue)
+            : (TryFindResource("TextPrimaryBrush") as Brush ?? Brushes.Black);
+    }
+
     private void BtnPdfSidebar_Click(object sender, RoutedEventArgs e)
     {
-        _isPdfSidebarOpen = BtnPdfSidebar.IsChecked == true;
+        _isPdfSidebarOpen = !_isPdfSidebarOpen;
         PdfSidebar.Visibility = (_hasPdfLoaded && _isWhiteboardMode && _isPdfSidebarOpen) ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePdfSidebarButtonStyle();
         if (_isPdfSidebarOpen)
         {
             SyncPdfAutoStarsFromInk(silent: true);
@@ -291,19 +306,37 @@ public partial class MainWindow
     private void BtnClosePdfSidebar_Click(object sender, RoutedEventArgs e)
     {
         _isPdfSidebarOpen = false;
-        BtnPdfSidebar.IsChecked = false;
         PdfSidebar.Visibility = Visibility.Collapsed;
+        UpdatePdfSidebarButtonStyle();
     }
 
     private void PdfSidebarFilter_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is ToggleButton btn && btn.Tag is string s && int.TryParse(s, out int mode))
+        if (sender is Button btn && btn.Tag is string s && int.TryParse(s, out int mode))
         {
             _pdfSidebarFilter = mode;
-            BtnPdfFilterAll.IsChecked = mode == 0;
-            BtnPdfFilterStar.IsChecked = mode == 1;
-            BtnPdfFilterTagged.IsChecked = mode == 2;
+            var activeBg = TryFindResource("CardBgBrush") as Brush ?? Brushes.White;
+            var primaryFg = TryFindResource("TextPrimaryBrush") as Brush ?? Brushes.Black;
+            var mutedFg = TryFindResource("TextMutedBrush") as Brush ?? Brushes.Gray;
+
+            Button[] tabs = [BtnPdfFilterAll, BtnPdfFilterStar, BtnPdfFilterTagged];
+            for (int i = 0; i < tabs.Length; i++)
+            {
+                bool active = i == mode;
+                tabs[i].Background = active ? activeBg : Brushes.Transparent;
+                tabs[i].Foreground = active ? primaryFg : mutedFg;
+                tabs[i].FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            }
             RefreshPdfSidebar();
+        }
+    }
+
+    private void PdfCustomTagBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            BtnPdfAddCustomTag_Click(sender, e);
+            e.Handled = true;
         }
     }
 
@@ -427,6 +460,15 @@ public partial class MainWindow
         }
     }
 
+    private static Color GetPdfTagDotColor(string tag) => tag switch
+    {
+        "重点" => Color.FromRgb(239, 68, 68),
+        "易错" => Color.FromRgb(245, 158, 11),
+        "例题" => Color.FromRgb(59, 130, 246),
+        "作业" => Color.FromRgb(16, 185, 129),
+        _ => Color.FromRgb(139, 92, 246)
+    };
+
     private void RefreshPdfSidebar()
     {
         if (!_hasPdfLoaded || PdfSidebarPagesPanel == null)
@@ -434,14 +476,13 @@ public partial class MainWindow
 
         PdfSidebarPagesPanel.Children.Clear();
         var accentBrush = TryFindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue;
-        var cardBg = TryFindResource("CardBgBrush") as Brush ?? Brushes.White;
+        var activeBg = TryFindResource("IcaActiveBgBrush") as Brush ?? Brushes.AliceBlue;
         var cardBorder = TryFindResource("CardBorderBrush") as Brush ?? Brushes.LightGray;
+        var pillBg = TryFindResource("PillBgBrush") as Brush ?? Brushes.WhiteSmoke;
         var textPrimary = TryFindResource("TextPrimaryBrush") as Brush ?? Brushes.Black;
         var textMuted = TryFindResource("TextMutedBrush") as Brush ?? Brushes.Gray;
         var goldBrush = new SolidColorBrush(Color.FromRgb(245, 158, 11));
-        var goldBg = new SolidColorBrush(Color.FromArgb(34, 245, 158, 11));
         goldBrush.Freeze();
-        goldBg.Freeze();
 
         int shown = 0;
         for (int i = 0; i < _pdfPageBitmaps.Count; i++)
@@ -461,25 +502,24 @@ public partial class MainWindow
 
             var card = new Border
             {
-                Background = isStarred ? goldBg : cardBg,
-                BorderBrush = isCurrent ? accentBrush : (isStarred ? goldBrush : cardBorder),
-                BorderThickness = new Thickness(isCurrent ? 1.8 : 1.0),
+                Background = isCurrent ? activeBg : Brushes.Transparent,
+                BorderBrush = isCurrent ? accentBrush : Brushes.Transparent,
+                BorderThickness = new Thickness(isCurrent ? 1.2 : 1.0),
                 CornerRadius = new CornerRadius(12),
-                Padding = new Thickness(7),
-                Margin = new Thickness(0, 0, 0, 7),
-                Cursor = Cursors.Hand,
-                ToolTip = $"点击跳转到第 {pageIdx + 1} 页"
+                Padding = new Thickness(8, 7, 8, 7),
+                Margin = new Thickness(0, 0, 0, 5),
+                Cursor = Cursors.Hand
             };
 
             var row = new Grid();
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(46) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(52) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            // 缩略图
+            // 精致纸张缩略图
             var thumbBorder = new Border
             {
-                Width = 42,
-                Height = 56,
+                Width = 48,
+                Height = 64,
                 CornerRadius = new CornerRadius(6),
                 Background = Brushes.White,
                 BorderBrush = cardBorder,
@@ -489,12 +529,19 @@ public partial class MainWindow
                 {
                     Source = _pdfPageBitmaps[pageIdx],
                     Stretch = Stretch.UniformToFill
+                },
+                Effect = new System.Windows.Media.Effects.DropShadowEffect
+                {
+                    Color = Colors.Black,
+                    BlurRadius = 6,
+                    ShadowDepth = 1,
+                    Opacity = 0.12
                 }
             };
             Grid.SetColumn(thumbBorder, 0);
             row.Children.Add(thumbBorder);
 
-            var info = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            var info = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(info, 1);
 
             var topBar = new DockPanel();
@@ -502,12 +549,13 @@ public partial class MainWindow
             {
                 Content = isStarred ? "★" : "☆",
                 Foreground = isStarred ? goldBrush : textMuted,
+                Opacity = isStarred ? 1.0 : 0.45,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                FontSize = 16,
-                Padding = new Thickness(4, 0, 4, 0),
+                FontSize = 15,
+                Padding = new Thickness(4, 0, 2, 0),
                 Cursor = Cursors.Hand,
-                ToolTip = isAutoStar ? "页面已画五角星号（点击可叠加手动星标）" : "点击标星/取消星标"
+                ToolTip = isAutoStar ? "已识别页面五角星（点击可手动星标）" : "星标此页"
             };
             DockPanel.SetDock(starBtn, Dock.Right);
             starBtn.Click += (_, ev) =>
@@ -521,54 +569,38 @@ public partial class MainWindow
             };
             topBar.Children.Add(starBtn);
 
-            var titleStack = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            titleStack.Children.Add(new TextBlock
+            topBar.Children.Add(new TextBlock
             {
                 Text = $"第 {pageIdx + 1} 页",
                 Foreground = isCurrent ? accentBrush : textPrimary,
-                FontSize = 12.5,
-                FontWeight = isCurrent ? FontWeights.Bold : FontWeights.SemiBold,
+                FontSize = 13,
+                FontWeight = isCurrent ? FontWeights.SemiBold : FontWeights.Medium,
                 VerticalAlignment = VerticalAlignment.Center
             });
-            if (isAutoStar)
-            {
-                titleStack.Children.Add(new Border
-                {
-                    Background = goldBrush,
-                    CornerRadius = new CornerRadius(6),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    Margin = new Thickness(5, 0, 0, 0),
-                    Child = new TextBlock
-                    {
-                        Text = "★星号",
-                        Foreground = Brushes.White,
-                        FontSize = 9.5,
-                        FontWeight = FontWeights.Bold
-                    }
-                });
-            }
-            topBar.Children.Add(titleStack);
             info.Children.Add(topBar);
 
-            // 标签胶囊列表
+            // 仅在存在标签时渲染色点胶囊（零废话占位文字）
             if (hasTags && tags != null)
             {
-                var wrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
+                var wrap = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
                 foreach (var t in tags.ToList())
                 {
                     string tagCopy = t;
+                    var dotBrush = new SolidColorBrush(GetPdfTagDotColor(tagCopy));
+                    dotBrush.Freeze();
+
                     var chip = new Border
                     {
-                        Background = TryFindResource("IcaActiveBgBrush") as Brush ?? Brushes.LightBlue,
+                        Background = pillBg,
                         CornerRadius = new CornerRadius(6),
-                        Padding = new Thickness(6, 2, 5, 2),
-                        Margin = new Thickness(0, 0, 4, 3),
+                        Padding = new Thickness(6, 2.5, 6, 2.5),
+                        Margin = new Thickness(0, 0, 4, 4),
                         Cursor = Cursors.Hand,
-                        ToolTip = "点击移除该标签"
+                        ToolTip = "点击移除标签"
                     };
-                    var chipRow = new StackPanel { Orientation = Orientation.Horizontal };
-                    chipRow.Children.Add(new TextBlock { Text = tagCopy, Foreground = accentBrush, FontSize = 10, FontWeight = FontWeights.SemiBold });
-                    chipRow.Children.Add(new TextBlock { Text = " ×", Foreground = textMuted, FontSize = 10 });
+                    var chipRow = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+                    chipRow.Children.Add(new Ellipse { Width = 5, Height = 5, Fill = dotBrush, Margin = new Thickness(0, 0, 4, 0) });
+                    chipRow.Children.Add(new TextBlock { Text = tagCopy, Foreground = textPrimary, FontSize = 10.5 });
                     chip.Child = chipRow;
                     chip.MouseLeftButtonDown += (_, ev) =>
                     {
@@ -578,16 +610,6 @@ public partial class MainWindow
                     wrap.Children.Add(chip);
                 }
                 info.Children.Add(wrap);
-            }
-            else if (!isStarred)
-            {
-                info.Children.Add(new TextBlock
-                {
-                    Text = "点击跳转 · 可打标签或画★",
-                    Foreground = textMuted,
-                    FontSize = 10,
-                    Margin = new Thickness(0, 4, 0, 0)
-                });
             }
 
             row.Children.Add(info);
@@ -604,14 +626,11 @@ public partial class MainWindow
         {
             PdfSidebarPagesPanel.Children.Add(new TextBlock
             {
-                Text = _pdfSidebarFilter == 1
-                    ? "暂无星标页\n在页面上画五角星（或点 ☆）即可自动收录"
-                    : "暂无已打标签页面\n点击上方快捷标签即可标记当前页",
+                Text = _pdfSidebarFilter == 1 ? "暂无星标页面" : "暂无标签页面",
                 Foreground = textMuted,
-                FontSize = 11.5,
-                TextAlignment = TextAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(8, 28, 8, 0)
+                FontSize = 12,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Margin = new Thickness(0, 32, 0, 0)
             });
         }
     }
@@ -653,11 +672,11 @@ public partial class MainWindow
 
     private void BtnPdfScrollMode_Click(object sender, RoutedEventArgs e)
     {
-        _isPdfScrollMode = BtnPdfScrollMode.IsChecked == true;
+        _isPdfScrollMode = !_isPdfScrollMode;
         _settings.PdfDefaultScrollMode = _isPdfScrollMode;
         SettingsPersistence.Save(_settings);
         ApplyPdfViewMode();
-        ShowToast(_isPdfScrollMode ? "已切换为 PDF 连续滚动模式" : "已切换为 PDF 单页翻页模式（每页独立笔迹）");
+        ShowToast(_isPdfScrollMode ? "已切换为 PDF 连续滚动模式" : "已切换为 PDF 单页翻页模式");
     }
 
     private void BtnPdfZoomIn_Click(object sender, RoutedEventArgs e)
@@ -703,7 +722,7 @@ public partial class MainWindow
         PdfControlBar.Visibility = Visibility.Collapsed;
         PdfSidebar.Visibility = Visibility.Collapsed;
         _isPdfSidebarOpen = false;
-        BtnPdfSidebar.IsChecked = false;
+        UpdatePdfSidebarButtonStyle();
         _pdfManualStarredPages.Clear();
         _pdfAutoStarredPages.Clear();
         _pdfPageTags.Clear();

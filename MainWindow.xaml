@@ -364,58 +364,79 @@
             </StackPanel>
         </Border>
 
-        <!-- Layer 4.6: PDF 讲义侧边栏（页码缩略图、自定义标签、五角星号自动高亮与一键跳回） -->
+        <!-- Layer 4.6: PDF 讲义侧边栏（GoodNotes 风格极简画廊：缩略图、星标与标签） -->
         <Border x:Name="PdfSidebar"
                 Visibility="Collapsed"
                 HorizontalAlignment="Left"
                 VerticalAlignment="Stretch"
-                Width="254"
-                Margin="14,56,0,98"
+                Width="232"
+                Margin="16,52,0,98"
                 Background="{DynamicResource PanelBgBrush}"
                 BorderBrush="{DynamicResource DockBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="18"
-                Padding="12">
+                CornerRadius="20"
+                Padding="14,14,14,12">
             <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="26" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                <DropShadowEffect Color="#0F172A" BlurRadius="30" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
             <DockPanel>
-                <!-- 标题栏 -->
-                <DockPanel DockPanel.Dock="Top" Margin="2,0,0,8">
-                    <Button Content="✕" DockPanel.Dock="Right" Width="28" Height="28" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePdfSidebar_Click" ToolTip="收起 PDF 侧边栏"/>
+                <!-- 极简标题栏 -->
+                <DockPanel DockPanel.Dock="Top" Margin="2,0,0,10">
+                    <Button DockPanel.Dock="Right" Width="28" Height="28" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePdfSidebar_Click" ToolTip="收起侧边栏">
+                        <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
+                    </Button>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <ic:SymbolIcon Symbol="DocumentPdf" FontSize="16" Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                        <TextBlock Text="PDF 目录与标签" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock Text="页面" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PdfSidebarSummaryText" Text="1 页" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="8,1,0,0"/>
                     </StackPanel>
                 </DockPanel>
 
-                <!-- 筛选标签页：全部 / ★ 星标 / 有标签 -->
-                <UniformGrid DockPanel.Dock="Top" Columns="3" Margin="0,0,0,8">
-                    <ToggleButton x:Name="BtnPdfFilterAll" Content="全部" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="4,5" FontSize="11" Tag="0" Click="PdfSidebarFilter_Click"/>
-                    <ToggleButton x:Name="BtnPdfFilterStar" Content="★ 星标" Style="{StaticResource ToolToggleStyle}" Padding="4,5" FontSize="11" Tag="1" Click="PdfSidebarFilter_Click"/>
-                    <ToggleButton x:Name="BtnPdfFilterTagged" Content="已标签" Style="{StaticResource ToolToggleStyle}" Padding="4,5" FontSize="11" Tag="2" Click="PdfSidebarFilter_Click"/>
-                </UniformGrid>
-
-                <!-- 给当前页一键打标签 -->
-                <Border DockPanel.Dock="Top" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="8" Margin="0,0,0,8">
-                    <StackPanel>
-                        <TextBlock x:Name="PdfSidebarCurrentPageTitle" Text="给第 1 页打标签：" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="2,0,0,5"/>
-                        <UniformGrid Columns="4" Margin="0,0,0,6">
-                            <Button Content="+重点" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="10.5" Margin="1.5" Tag="重点" Click="PdfQuickTag_Click"/>
-                            <Button Content="+易错" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="10.5" Margin="1.5" Tag="易错" Click="PdfQuickTag_Click"/>
-                            <Button Content="+例题" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="10.5" Margin="1.5" Tag="例题" Click="PdfQuickTag_Click"/>
-                            <Button Content="+作业" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="10.5" Margin="1.5" Tag="作业" Click="PdfQuickTag_Click"/>
-                        </UniformGrid>
-                        <DockPanel>
-                            <Button DockPanel.Dock="Right" Content="添加" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Margin="5,0,0,0" Click="BtnPdfAddCustomTag_Click"/>
-                            <TextBox x:Name="PdfCustomTagBox" Height="28" Padding="7,3" FontSize="11.5" VerticalContentAlignment="Center"
-                                     Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
-                                     BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" ToolTip="输入自定义标签后点添加"/>
-                        </DockPanel>
-                    </StackPanel>
+                <!-- Apple 风格统一分段筛选条（全部 / 星标 / 标签） -->
+                <Border DockPanel.Dock="Top" Background="{DynamicResource PillBgBrush}" CornerRadius="10" Padding="3" Margin="0,0,0,10">
+                    <UniformGrid Columns="3">
+                        <Button x:Name="BtnPdfFilterAll" Content="全部" Background="{DynamicResource CardBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderThickness="0" Padding="0,5" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand" Tag="0" Click="PdfSidebarFilter_Click">
+                            <Button.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style></Button.Resources>
+                        </Button>
+                        <Button x:Name="BtnPdfFilterStar" Content="星标" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" BorderThickness="0" Padding="0,5" FontSize="11.5" Cursor="Hand" Tag="1" Click="PdfSidebarFilter_Click">
+                            <Button.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style></Button.Resources>
+                        </Button>
+                        <Button x:Name="BtnPdfFilterTagged" Content="标签" Background="Transparent" Foreground="{DynamicResource TextMutedBrush}" BorderThickness="0" Padding="0,5" FontSize="11.5" Cursor="Hand" Tag="2" Click="PdfSidebarFilter_Click">
+                            <Button.Resources><Style TargetType="Border"><Setter Property="CornerRadius" Value="7"/></Style></Button.Resources>
+                        </Button>
+                    </UniformGrid>
                 </Border>
 
-                <!-- 页面列表（支持手指惯性滑动与点击跳回） -->
+                <!-- 底部精简打标区（无套娃卡片，细分隔线过渡） -->
+                <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,9"/>
+                    <DockPanel Margin="2,0,2,6">
+                        <TextBlock x:Name="PdfSidebarCurrentPageTitle" Text="第 1 页标签" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <UniformGrid Columns="4" Margin="-2,0,-2,7">
+                        <Button Style="{StaticResource PillButtonStyle}" Padding="3,5" Margin="2" Tag="重点" Click="PdfQuickTag_Click">
+                            <StackPanel Orientation="Horizontal"><Ellipse Width="5" Height="5" Fill="#FFEF4444" Margin="0,0,4,0"/><TextBlock Text="重点" FontSize="10.5"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource PillButtonStyle}" Padding="3,5" Margin="2" Tag="易错" Click="PdfQuickTag_Click">
+                            <StackPanel Orientation="Horizontal"><Ellipse Width="5" Height="5" Fill="#FFF59E0B" Margin="0,0,4,0"/><TextBlock Text="易错" FontSize="10.5"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource PillButtonStyle}" Padding="3,5" Margin="2" Tag="例题" Click="PdfQuickTag_Click">
+                            <StackPanel Orientation="Horizontal"><Ellipse Width="5" Height="5" Fill="#FF3B82F6" Margin="0,0,4,0"/><TextBlock Text="例题" FontSize="10.5"/></StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource PillButtonStyle}" Padding="3,5" Margin="2" Tag="作业" Click="PdfQuickTag_Click">
+                            <StackPanel Orientation="Horizontal"><Ellipse Width="5" Height="5" Fill="#FF10B981" Margin="0,0,4,0"/><TextBlock Text="作业" FontSize="10.5"/></StackPanel>
+                        </Button>
+                    </UniformGrid>
+                    <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="9" Padding="8,0,4,0">
+                        <DockPanel Height="30">
+                            <Button DockPanel.Dock="Right" Content="添加" Style="{StaticResource ToolButtonStyle}" Padding="8,3" FontSize="11" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Click="BtnPdfAddCustomTag_Click"/>
+                            <TextBox x:Name="PdfCustomTagBox" Background="Transparent" BorderThickness="0" Padding="0,2" FontSize="11.5" VerticalContentAlignment="Center"
+                                     Foreground="{DynamicResource TextPrimaryBrush}" CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                     KeyDown="PdfCustomTagBox_KeyDown" ToolTip="输入自定义标签后按回车添加"/>
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 页面缩略图画廊列表（支持手指惯性滑动与点击跳回） -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                     <StackPanel x:Name="PdfSidebarPagesPanel"/>
                 </ScrollViewer>
@@ -933,7 +954,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- PDF 讲义专属悬浮控制条 -->
+                <!-- PDF 讲义专属悬浮控制条（无 Emoji，克制原生胶囊风） -->
                 <Border x:Name="PdfControlBar"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
@@ -941,24 +962,38 @@
                         Background="{DynamicResource DockBgBrush}"
                         BorderBrush="{DynamicResource DockBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="14"
-                        Padding="10,6">
+                        CornerRadius="16"
+                        Padding="8,5">
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.28"/>
+                        <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <ToggleButton x:Name="BtnPdfSidebar" Content="🏷 目录" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Margin="0,0,6,0" Click="BtnPdfSidebar_Click" ToolTip="打开/收起 PDF 侧边栏（打标签、查看五角星标记页并一键跳回）"/>
-                        <TextBlock x:Name="PdfFileNameText" Text="讲义.pdf" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11" VerticalAlignment="Center" Margin="2,0,8,0" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
-                        <Button Content="◀" Style="{StaticResource ToolButtonStyle}" Padding="7,3" Click="BtnPdfPrev_Click" ToolTip="上一页"/>
-                        <TextBlock x:Name="PdfPageIndicatorText" Text="1 / 1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0"/>
-                        <Button Content="▶" Style="{StaticResource ToolButtonStyle}" Padding="7,3" Click="BtnPdfNext_Click" ToolTip="下一页"/>
-                        <ToggleButton x:Name="BtnPdfScrollMode" Content="连续滚动" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11" Margin="4,0,0,0" Click="BtnPdfScrollMode_Click" ToolTip="切换连续滚动 / 单页翻页"/>
-                        <Button Content="＋加页" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Margin="4,0,0,0" Click="BtnPdfAddPage_Click" ToolTip="在当前 PDF 页后插入新白板/A4模板页"/>
-                        <Button Content="导出PDF" Style="{StaticResource PillButtonStyle}" Padding="8,4" FontSize="11" Margin="3,0,0,0" Click="BtnExportPdf_Click" ToolTip="将批注与新增页面导出为 PDF"/>
-                        <Button Content="－" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnPdfZoomOut_Click" ToolTip="缩小 PDF"/>
-                        <Button x:Name="BtnPdfZoomReset" Content="100%" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="11" Click="BtnPdfZoomReset_Click" ToolTip="重置 PDF 缩放"/>
-                        <Button Content="＋" Style="{StaticResource ToolButtonStyle}" Padding="7,4" Click="BtnPdfZoomIn_Click" ToolTip="放大 PDF"/>
-                        <Button Content="✕" Style="{StaticResource ToolButtonStyle}" Foreground="#FFEF4444" Click="BtnClosePdf_Click" ToolTip="关闭 PDF 讲义"/>
+                        <Button x:Name="BtnPdfSidebar" Style="{StaticResource ToolButtonStyle}" Padding="9,5" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录与标签侧边栏">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ic:SymbolIcon Symbol="SlideLayout" FontSize="14" Margin="0,0,5,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="PdfSidebarBtnText" Text="目录" FontSize="11.5" FontWeight="Medium" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0,6,0"/>
+                        <TextBlock x:Name="PdfFileNameText" Text="讲义.pdf" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="Medium" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
+                        <Button Style="{StaticResource ToolButtonStyle}" Padding="6,4" Click="BtnPdfPrev_Click" ToolTip="上一页">
+                            <ic:SymbolIcon Symbol="ChevronLeft" FontSize="13"/>
+                        </Button>
+                        <TextBlock x:Name="PdfPageIndicatorText" Text="1 / 1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="3,0"/>
+                        <Button Style="{StaticResource ToolButtonStyle}" Padding="6,4" Click="BtnPdfNext_Click" ToolTip="下一页">
+                            <ic:SymbolIcon Symbol="ChevronRight" FontSize="13"/>
+                        </Button>
+                        <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="5,0"/>
+                        <Button x:Name="BtnPdfScrollMode" Content="连续滚动" Style="{StaticResource ToolButtonStyle}" Padding="8,5" FontSize="11.5" Click="BtnPdfScrollMode_Click" ToolTip="切换连续滚动 / 单页翻页"/>
+                        <Button Content="加页" Style="{StaticResource ToolButtonStyle}" Padding="8,5" FontSize="11.5" Click="BtnPdfAddPage_Click" ToolTip="在当前页后插入新页面"/>
+                        <Button Content="导出" Style="{StaticResource ToolButtonStyle}" Padding="8,5" FontSize="11.5" Click="BtnExportPdf_Click" ToolTip="导出带批注的高清 PDF"/>
+                        <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="5,0"/>
+                        <Button Content="−" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="13" Click="BtnPdfZoomOut_Click" ToolTip="缩小 PDF"/>
+                        <Button x:Name="BtnPdfZoomReset" Content="100%" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="11" Click="BtnPdfZoomReset_Click" ToolTip="重置缩放"/>
+                        <Button Content="+" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="13" Click="BtnPdfZoomIn_Click" ToolTip="放大 PDF"/>
+                        <Button Style="{StaticResource ToolButtonStyle}" Padding="7,4" Foreground="#FFEF4444" Click="BtnClosePdf_Click" ToolTip="关闭 PDF">
+                            <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
+                        </Button>
                     </StackPanel>
                 </Border>
 
