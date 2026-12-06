@@ -18,10 +18,15 @@ public sealed class PptSlideState
 public sealed class PptSyncService : IDisposable
 {
     private readonly DispatcherTimer _pollTimer;
+    private int _isPolling;
     private bool _lastActive;
     private int _lastSlideIndex = -1;
     private int _lastTotalSlides;
     private string _lastName = string.Empty;
+
+    private static readonly Guid? PptClsid = ResolveClsid("PowerPoint.Application");
+    private static readonly Guid? KwppClsid = ResolveClsid("KWPP.Application");
+    private static readonly Guid? KwppAltClsid = ResolveClsid("Kwpp.Application");
 
     public bool IsEnabled { get; set; } = true;
     public PptSlideState CurrentState { get; private set; } = new();
@@ -32,9 +37,9 @@ public sealed class PptSyncService : IDisposable
     {
         _pollTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(420)
+            Interval = TimeSpan.FromMilliseconds(900)
         };
-        _pollTimer.Tick += (_, _) => PollPowerPoint();
+        _pollTimer.Tick += (_, _) => _ = PollPowerPointAsync();
     }
 
     public void Start() => _pollTimer.Start();
@@ -98,6 +103,35 @@ public sealed class PptSyncService : IDisposable
         {
             // Ignore transient COM busy errors
         }
+    }
+
+    private async Task PollPowerPointAsync()
+    {
+        if (Interlocked.Exchange(ref _isPolling, 1) == 1)
+            return;
+        try
+        {
+            // 先在后台快速检测是否有放映窗口，无 PPT/WPS 放映时零 COM 调用、零阻塞 UI 线程！
+            bool hasSlideShowWin = await Task.Run(HasAnySlideShowWindow);
+            if (!hasSlideShowWin)
+            {
+                if (_lastActive)
+                    PublishState(new PptSlideState { IsSlideShowActive = false });
+                return;
+            }
+            PollPowerPoint();
+        }
+        finally
+        {
+            Interlocked.Exchange(ref _isPolling, 0);
+        }
+    }
+
+    private static bool HasAnySlideShowWindow()
+    {
+        return FindWindow("screenClass", null) != IntPtr.Zero
+               || FindWindow("KPTSlideShowWindowClass", null) != IntPtr.Zero
+               || FindWindow("WPPSlideShowWindowClass", null) != IntPtr.Zero;
     }
 
     private void PollPowerPoint()
@@ -164,22 +198,28 @@ public sealed class PptSyncService : IDisposable
         StateChanged?.Invoke(this, state);
     }
 
+    private static Guid? ResolveClsid(string progId)
+    {
+        return CLSIDFromProgID(progId, out Guid clsid) >= 0 ? clsid : null;
+    }
+
     private static object? TryGetRunningPptApp()
     {
-        return TryGetActiveObject("PowerPoint.Application")
-               ?? TryGetActiveObject("KWPP.Application")
-               ?? TryGetActiveObject("Kwpp.Application");
+        return TryGetActiveByClsid(PptClsid)
+               ?? TryGetActiveByClsid(KwppClsid)
+               ?? TryGetActiveByClsid(KwppAltClsid);
     }
 
-    private static object? TryGetActiveObject(string progId)
+    private static object? TryGetActiveByClsid(Guid? clsid)
     {
-        int hr = CLSIDFromProgID(progId, out Guid clsid);
-        if (hr < 0)
-            return null;
-
-        hr = GetActiveObject(ref clsid, IntPtr.Zero, out object? obj);
+        if (!clsid.HasValue) return null;
+        Guid g = clsid.Value;
+        int hr = GetActiveObject(ref g, IntPtr.Zero, out object? obj);
         return hr >= 0 ? obj : null;
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern IntPtr FindWindow(string? lpClassName, string? lpWindowName);
 
     [DllImport("ole32.dll", CharSet = CharSet.Unicode)]
     private static extern int CLSIDFromProgID(string lpszProgID, out Guid pclsid);

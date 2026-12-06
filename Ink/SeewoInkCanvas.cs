@@ -23,7 +23,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
 
-    private double _lastActiveRenderMs;
+    // 仿 InkCanvasForClass RealtimeInkFrameScheduler：对齐显示器 VSync（CompositionTarget.Rendering）合批出帧
+    private bool _activeDirty;
+    private bool _isRenderingSubscribed;
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
     private readonly TranslateTransform _panTransform = new();
     private readonly TransformGroup _viewportTransform = new();
@@ -539,12 +541,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_multiTouchStrokes.TryGetValue(id, out var stroke))
         {
-            double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && now - _lastActiveRenderMs >= 14.0)
-            {
-                _lastActiveRenderMs = now;
-                RenderActiveLayer();
-            }
+            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, _clock.Elapsed.TotalMilliseconds, 0.5))
+                RequestActiveFrame();
             e.Handled = true;
         }
     }
@@ -1133,13 +1131,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         else
         {
             ResetHoldTimer(pos);
-            double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure) && now - _lastActiveRenderMs >= 14.0)
+            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure))
             {
-                _lastActiveRenderMs = now;
                 if (_activeStroke.PenStyle == PenStyle.Tape)
                     SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
-                RenderActiveLayer();
+                RequestActiveFrame();
             }
         }
     }
@@ -1408,6 +1404,58 @@ public sealed class SeewoInkCanvas : FrameworkElement
             AppendCommittedStrokeVisual(stroke);
     }
 
+    private void RequestActiveFrame()
+    {
+        _activeDirty = true;
+        if (!_isRenderingSubscribed)
+        {
+            _isRenderingSubscribed = true;
+            CompositionTarget.Rendering += OnCompositionTargetRendering;
+        }
+    }
+
+    private void OnCompositionTargetRendering(object? sender, EventArgs e)
+    {
+        if (_activeDirty)
+        {
+            _activeDirty = false;
+            RenderActiveLayer();
+            return;
+        }
+
+        if (!_isDrawing && _multiTouchStrokes.Count == 0)
+        {
+            _isRenderingSubscribed = false;
+            CompositionTarget.Rendering -= OnCompositionTargetRendering;
+        }
+    }
+
+    private static StreamGeometry BuildSmoothMidpointPolyline(List<InkSamplePoint> raw)
+    {
+        var geo = new StreamGeometry();
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(raw[0].Position, isFilled: false, isClosed: false);
+            if (raw.Count == 2)
+            {
+                ctx.LineTo(raw[1].Position, isStroked: true, isSmoothJoin: true);
+            }
+            else
+            {
+                for (int i = 1; i < raw.Count - 1; i++)
+                {
+                    Point curr = raw[i].Position;
+                    Point next = raw[i + 1].Position;
+                    Point mid = new((curr.X + next.X) * 0.5, (curr.Y + next.Y) * 0.5);
+                    ctx.QuadraticBezierTo(curr, mid, isStroked: true, isSmoothJoin: true);
+                }
+                ctx.LineTo(raw[^1].Position, isStroked: true, isSmoothJoin: true);
+            }
+        }
+        geo.Freeze();
+        return geo;
+    }
+
     private static void DrawFastLiveStroke(DrawingContext dc, InkStrokeData stroke)
     {
         if (stroke.IsShape || stroke.PenStyle == PenStyle.Tape)
@@ -1448,15 +1496,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        var geo = new StreamGeometry();
-        using (var ctx = geo.Open())
-        {
-            ctx.BeginFigure(raw[0].Position, isFilled: false, isClosed: false);
-            for (int i = 1; i < raw.Count; i++)
-                ctx.LineTo(raw[i].Position, isStroked: true, isSmoothJoin: true);
-        }
-        geo.Freeze();
-
+        var geo = BuildSmoothMidpointPolyline(raw);
         var pen = new Pen(brush, w)
         {
             StartLineCap = PenLineCap.Round,
@@ -1554,15 +1594,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
             else if (raw.Count >= 2)
             {
-                // 极速实时连续激光折线（0.03ms，绝不卡顿，抬笔瞬间自动转为带笔锋的激光主体）
-                var geo = new StreamGeometry();
-                using (var ctx = geo.Open())
-                {
-                    ctx.BeginFigure(raw[0].Position, false, false);
-                    for (int i = 1; i < raw.Count; i++)
-                        ctx.LineTo(raw[i].Position, true, true);
-                }
-                geo.Freeze();
+                // 极速丝滑中点二次贝塞尔实时激光（对齐 VSync 出帧，顺滑不折角，抬笔瞬间转为带笔锋主体）
+                var geo = BuildSmoothMidpointPolyline(raw);
 
                 Color c = _activeStroke.Color;
                 double baseW = Math.Max(3.0, _activeStroke.BaseThickness);
