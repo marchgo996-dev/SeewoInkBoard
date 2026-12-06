@@ -59,6 +59,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private readonly List<LaserPenEngine.LaserPenTrail> _laserPenTrails = new();
     private LaserPenEngine.LaserPenTrail? _activeLaserTrail;
+    private double _laserGroupFadeStartMs;
+    private double _laserGroupFadeDurationMs = 1250.0;
+    private double _laserGroupOpacity = 1.0;
     private InkStrokeData? _activeStroke;
     private bool _isDrawing;
     private bool _isLaserDotActive;
@@ -1001,11 +1004,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
         else if (isLaser)
         {
             double now = _clock.Elapsed.TotalMilliseconds;
+            _laserGroupFadeStartMs = now;
+            _laserGroupFadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 450.0, 4000.0);
+            _laserGroupOpacity = 1.0;
             _activeLaserTrail = new LaserPenEngine.LaserPenTrail
             {
                 Color = PenColor,
-                MaxWidth = Math.Max(4.0, PenThickness),
-                DelayMs = Math.Clamp(Settings.Laser.FadeDurationMs, 260.0, 3000.0),
+                MaxWidth = Math.Max(3.6, PenThickness),
                 HaloIntensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0),
                 HaloSpread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0),
                 IsActive = true
@@ -1392,6 +1397,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _activeLaserTrail.IsActive = false;
                 _activeLaserTrail = null;
             }
+            _laserGroupFadeStartMs = _clock.Elapsed.TotalMilliseconds;
+            _laserGroupFadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 450.0, 4000.0);
+            _laserGroupOpacity = 1.0;
+            RenderLaserActiveLayer();
             EnsureRenderingSubscribed();
             return;
         }
@@ -1508,18 +1517,34 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderActiveLayer();
         }
 
-        // SilentTiger/laser-pen 120Hz VSync 彗星拖尾实时衰减与渲染
+        // 教学白板激光笔：书写与连续写字期间保持完整明亮不吃字，停笔后短暂保持再 120Hz VSync 平滑淡出
         if (_laserPenTrails.Count > 0)
         {
             double now = _clock.Elapsed.TotalMilliseconds;
-            for (int i = _laserPenTrails.Count - 1; i >= 0; i--)
+            if (_activeLaserTrail != null)
             {
-                var trail = _laserPenTrails[i];
-                LaserPenEngine.DrainPoints(trail.Points, now, trail.DelayMs);
-                if (!trail.IsActive && trail.Points.Count == 0)
-                    _laserPenTrails.RemoveAt(i);
+                _laserGroupFadeStartMs = now;
+                _laserGroupOpacity = 1.0;
+                RenderLaserActiveLayer();
             }
-            RenderLaserActiveLayer();
+            else
+            {
+                double t = Math.Clamp((now - _laserGroupFadeStartMs) / Math.Max(300.0, _laserGroupFadeDurationMs), 0.0, 1.0);
+                // 前 35% 保持清晰高亮便于学生看清所写内容，后 65% 平滑二次缓出
+                double fadeT = t <= 0.35 ? 0.0 : (t - 0.35) / 0.65;
+                double alpha = Math.Clamp(1.0 - fadeT * fadeT, 0.0, 1.0);
+                if (alpha <= 0.01)
+                {
+                    _laserPenTrails.Clear();
+                    _laserGroupOpacity = 1.0;
+                    ClearVisual(_laserActiveLayer);
+                }
+                else
+                {
+                    _laserGroupOpacity = alpha;
+                    RenderLaserActiveLayer();
+                }
+            }
         }
 
         if (!_activeDirty && !_isDrawing && _multiTouchStrokes.Count == 0 && _laserPenTrails.Count == 0 && !_isLaserDotActive)
@@ -1793,14 +1818,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void RenderLaserActiveLayer()
     {
-        double now = _clock.Elapsed.TotalMilliseconds;
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
 
         using var dc = _laserActiveLayer.RenderOpen();
         for (int i = 0; i < _laserPenTrails.Count; i++)
         {
-            LaserPenEngine.RenderTrail(dc, _laserPenTrails[i], now);
+            LaserPenEngine.RenderTrail(dc, _laserPenTrails[i], _laserGroupOpacity);
         }
 
         if (_isLaserDotActive)

@@ -4,11 +4,10 @@ using System.Windows.Media;
 namespace SeewoInkBoard.Ink;
 
 /// <summary>
-/// 移植自 GitHub 开源项目 SilentTiger/laser-pen (MIT License) 的彗星拖尾激光笔引擎。
-/// 核心特性：
-/// 1. drainPoints 时间窗口实时衰减：书写过程与抬笔后均实时收缩拖尾，形成流畅追随笔尖的彗星光束
-/// 2. calControlPoints 切线张力三次贝塞尔拟合（tension = 0.3）+ 均匀弧长重采样，轨迹丝滑无折角
-/// 3. 弧长驱动笔锋收尖（尾部 0px 针尖 -> 头部饱满圆帽）+ 多层纯 GPU 霓虹光晕与高亮白芯
+/// 基于 GitHub SilentTiger/laser-pen 切线张力三次贝塞尔算法改良的教学白板激光笔引擎：
+/// 1. 完整支持连续写字/多笔批注：书写与连续落笔期间绝不中途吃字，停笔后先短暂保持再 120Hz VSync 平滑淡出
+/// 2. 切线张力三次贝塞尔拟合（tension = 0.3）+ 均匀弧长重采样，写字曲线丝滑无折角
+/// 3. 起笔轻入锋 + 收笔自然收尖的激光笔锋带状轮廓（Tapered Ribbon），叠加三层纯 GPU 霓虹光晕、饱和激光主体、高亮白芯与实时笔尖光斑
 /// </summary>
 public static class LaserPenEngine
 {
@@ -33,16 +32,22 @@ public static class LaserPenEngine
         public List<LaserPoint> Points { get; } = new(128);
         public Color Color { get; init; }
         public double MaxWidth { get; init; }
-        public double DelayMs { get; init; }
         public double HaloIntensity { get; init; }
         public double HaloSpread { get; init; }
         public bool IsActive { get; set; }
+
+        // 缓存已冻结的几何体，抬笔淡出期间零重算，仅纯 GPU 改变透明度！
+        public int CachedPointCount { get; set; } = -1;
+        public StreamGeometry? CachedOuterGeo { get; set; }
+        public StreamGeometry? CachedMidGeo { get; set; }
+        public StreamGeometry? CachedBodyGeo { get; set; }
+        public StreamGeometry? CachedCoreGeo { get; set; }
     }
 
     private readonly struct ControlPair
     {
-        public readonly Point Cp; // 前控制点
-        public readonly Point Cn; // 后控制点
+        public readonly Point Cp;
+        public readonly Point Cn;
 
         public ControlPair(Point cp, Point cn)
         {
@@ -51,61 +56,6 @@ public static class LaserPenEngine
         }
     }
 
-    /// <summary>
-    /// 对应 SilentTiger/laser-pen 的 drainPoints：
-    /// 按时间窗口移除过期点，并清理连续重复与来回抖动冗余点。
-    /// </summary>
-    public static void DrainPoints(List<LaserPoint> points, double nowMs, double delayMs)
-    {
-        if (points.Count == 0)
-            return;
-
-        double threshold = nowMs - Math.Max(180.0, delayMs);
-        int keepFrom = points.Count;
-        for (int i = 0; i < points.Count; i++)
-        {
-            if (points[i].TimeMs >= threshold)
-            {
-                keepFrom = i;
-                break;
-            }
-        }
-
-        if (keepFrom >= points.Count)
-        {
-            points.Clear();
-            return;
-        }
-
-        if (keepFrom > 0)
-            points.RemoveRange(0, keepFrom);
-
-        // 去重相邻相同点
-        for (int i = points.Count - 1; i > 0; i--)
-        {
-            double dx = points[i].X - points[i - 1].X;
-            double dy = points[i].Y - points[i - 1].Y;
-            if (dx * dx + dy * dy < 0.25)
-                points.RemoveAt(i);
-        }
-
-        // 清理 A-B-A 原地抖动回折点
-        for (int i = points.Count - 1; i > 1; i--)
-        {
-            double dx = points[i].X - points[i - 2].X;
-            double dy = points[i].Y - points[i - 2].Y;
-            if (dx * dx + dy * dy < 0.25)
-            {
-                points.RemoveRange(i - 1, 2);
-                i--;
-            }
-        }
-    }
-
-    /// <summary>
-    /// 对应 SilentTiger/laser-pen 的 calControlPoints：
-    /// 根据前后点切线方向与 tension 计算三次贝塞尔控制点。
-    /// </summary>
     private static ControlPair[] CalControlPoints(List<LaserPoint> pts)
     {
         int l = pts.Count;
@@ -161,9 +111,6 @@ public static class LaserPenEngine
             a * p0.Y + b * p1.Y + c * p2.Y + d * p3.Y);
     }
 
-    /// <summary>
-    /// 将原始点拟合为三次贝塞尔曲线并重采样为平滑点列与累计弧长
-    /// </summary>
     private static List<Point> SampleSmoothCurve(List<LaserPoint> pts)
     {
         int n = pts.Count;
@@ -177,7 +124,6 @@ public static class LaserPenEngine
 
         var cps = CalControlPoints(pts);
 
-        // 估算总长度以决定每段细分步数（目标总点数 ~56，兼顾极高流畅度与丝滑曲率）
         double approxTotal = 0.0;
         for (int i = 1; i < n; i++)
         {
@@ -186,8 +132,8 @@ public static class LaserPenEngine
             approxTotal += Math.Sqrt(dx * dx + dy * dy);
         }
 
-        double step = Math.Max(approxTotal / 56.0, 2.5);
-        var sampled = new List<Point>(72);
+        double step = Math.Clamp(approxTotal / 96.0, 2.5, 6.0);
+        var sampled = new List<Point>(Math.Min(256, n * 3));
         sampled.Add(new Point(pts[0].X, pts[0].Y));
 
         for (int i = 1; i < n; i++)
@@ -198,7 +144,7 @@ public static class LaserPenEngine
             Point p2 = cps[i].Cp;
 
             double segLen = Math.Sqrt((p3.X - p0.X) * (p3.X - p0.X) + (p3.Y - p0.Y) * (p3.Y - p0.Y));
-            int steps = Math.Clamp((int)Math.Ceiling(segLen / step), 2, 10);
+            int steps = Math.Clamp((int)Math.Ceiling(segLen / step), 2, 8);
 
             for (int s = 1; s <= steps; s++)
             {
@@ -206,7 +152,7 @@ public static class LaserPenEngine
                 Point q = EvalCubicBezier(p0, p1, p2, p3, t);
                 Point last = sampled[^1];
                 double d2 = (q.X - last.X) * (q.X - last.X) + (q.Y - last.Y) * (q.Y - last.Y);
-                if (d2 >= 0.36 || (i == n - 1 && s == steps))
+                if (d2 >= 0.49 || (i == n - 1 && s == steps))
                     sampled.Add(q);
             }
         }
@@ -215,22 +161,42 @@ public static class LaserPenEngine
     }
 
     /// <summary>
-    /// 根据平滑中心点列构建从尾部针尖 (0) 到头部圆帽 (headRadius) 的闭合彗星带状 StreamGeometry
+    /// 构建可写字的双向微收锋激光带：起笔轻微入锋 + 主体饱满清晰（方便写字认读）+ 尾端自然收尖笔锋
     /// </summary>
-    private static StreamGeometry? BuildTaperedRibbon(List<Point> centerPts, double[] cumLen, double totalLen, double headRadius, double power)
+    private static StreamGeometry? BuildLaserNibRibbon(List<Point> centerPts, double[] cumLen, double totalLen, double baseRadius)
     {
         int n = centerPts.Count;
-        if (n < 2 || totalLen < 0.5 || headRadius <= 0.05)
+        if (n < 2 || totalLen < 0.8 || baseRadius <= 0.05)
             return null;
+
+        // 起笔短促轻入锋，收笔优雅拉尖（长短随总弧长自适应，短笔画也能清晰成字）
+        double startTaperLen = Math.Min(totalLen * 0.14, Math.Max(6.0, baseRadius * 2.2));
+        double endTaperLen = Math.Min(totalLen * 0.28, Math.Max(12.0, baseRadius * 4.8));
 
         var left = new List<Point>(n);
         var right = new List<Point>(n);
 
         for (int i = 0; i < n; i++)
         {
-            double u = Math.Clamp(cumLen[i] / totalLen, 0.0, 1.0);
-            // 尾部针尖平滑过渡到头部饱满半径
-            double r = headRadius * Math.Pow(u, power);
+            double distFromStart = cumLen[i];
+            double distFromEnd = totalLen - cumLen[i];
+
+            double factor = 1.0;
+            if (startTaperLen > 0.5 && distFromStart < startTaperLen)
+            {
+                double u = distFromStart / startTaperLen;
+                // 起笔从 0.35 -> 1.0，写字起笔清晰有力不发虚
+                factor = Math.Min(factor, 0.35 + 0.65 * (u * (2.0 - u)));
+            }
+            if (endTaperLen > 0.5 && distFromEnd < endTaperLen)
+            {
+                double u = distFromEnd / endTaperLen;
+                // 收笔三次缓出收尖至 0.08，呈现利落激光笔锋
+                double smooth = u * u * (3.0 - 2.0 * u);
+                factor = Math.Min(factor, 0.08 + 0.92 * smooth);
+            }
+
+            double r = Math.Max(0.15, baseRadius * factor);
 
             Point prev = centerPts[Math.Max(0, i - 1)];
             Point next = centerPts[Math.Min(n - 1, i + 1)];
@@ -254,151 +220,148 @@ public static class LaserPenEngine
         var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
         using (var ctx = geo.Open())
         {
-            // 从最细尾部尖点出发
-            ctx.BeginFigure(centerPts[0], isFilled: true, isClosed: true);
+            ctx.BeginFigure(left[0], isFilled: true, isClosed: true);
             for (int i = 1; i < left.Count; i++)
                 ctx.LineTo(left[i], isStroked: false, isSmoothJoin: false);
 
-            // 头部外凸半圆封帽（drawRoundCap）
-            Point head = centerPts[^1];
-            Point headPrev = centerPts[^2];
-            double headAngle = Math.Atan2(head.Y - headPrev.Y, head.X - headPrev.X);
-            const int capSegs = 6;
+            // 尾部收尖点
+            ctx.LineTo(centerPts[^1], isStroked: false, isSmoothJoin: false);
+
+            // 右侧轮廓逆序返回
+            for (int i = right.Count - 1; i >= 0; i--)
+                ctx.LineTo(right[i], isStroked: false, isSmoothJoin: false);
+
+            // 头部轻圆封帽
+            Point startP = centerPts[0];
+            Point startNext = centerPts[1];
+            double startR = Math.Max(0.15, baseRadius * 0.35);
+            double startAngle = Math.Atan2(startNext.Y - startP.Y, startNext.X - startP.X);
+            const int capSegs = 4;
             for (int k = 1; k < capSegs; k++)
             {
-                double a = headAngle + Math.PI * 0.5 - (Math.PI * k) / capSegs;
-                ctx.LineTo(new Point(head.X + Math.Cos(a) * headRadius, head.Y + Math.Sin(a) * headRadius), isStroked: false, isSmoothJoin: false);
+                double a = startAngle - Math.PI * 0.5 - (Math.PI * k) / capSegs;
+                ctx.LineTo(new Point(startP.X + Math.Cos(a) * startR, startP.Y + Math.Sin(a) * startR), isStroked: false, isSmoothJoin: false);
             }
-
-            // 沿右侧返回尾部尖点
-            for (int i = right.Count - 1; i >= 1; i--)
-                ctx.LineTo(right[i], isStroked: false, isSmoothJoin: false);
         }
 
         geo.Freeze();
         return geo;
     }
 
-    /// <summary>
-    /// 渲染单条彗星拖尾激光笔（尾尖渐细淡出 + 三层纯 GPU 霓虹光束 + 头部激光光斑）
-    /// </summary>
-    public static void RenderTrail(DrawingContext dc, LaserPenTrail trail, double nowMs)
+    private static void EnsureGeometryCache(LaserPenTrail trail)
     {
         var pts = trail.Points;
-        if (pts.Count == 0)
+        if (pts.Count == trail.CachedPointCount)
             return;
+
+        trail.CachedPointCount = pts.Count;
+        trail.CachedOuterGeo = null;
+        trail.CachedMidGeo = null;
+        trail.CachedBodyGeo = null;
+        trail.CachedCoreGeo = null;
+
+        if (pts.Count < 2)
+            return;
+
+        var sampled = SampleSmoothCurve(pts);
+        int m = sampled.Count;
+        if (m < 2)
+            return;
+
+        var cumLen = new double[m];
+        for (int i = 1; i < m; i++)
+        {
+            double dx = sampled[i].X - sampled[i - 1].X;
+            double dy = sampled[i].Y - sampled[i - 1].Y;
+            cumLen[i] = cumLen[i - 1] + Math.Sqrt(dx * dx + dy * dy);
+        }
+
+        double totalLen = cumLen[m - 1];
+        if (totalLen < 1.0)
+            return;
+
+        double maxR = Math.Max(1.8, trail.MaxWidth * 0.5);
+        double spread = Math.Clamp(trail.HaloSpread, 0.5, 4.0);
+        double intensity = Math.Clamp(trail.HaloIntensity, 0.0, 1.0);
+
+        if (intensity > 0.01)
+        {
+            trail.CachedOuterGeo = BuildLaserNibRibbon(sampled, cumLen, totalLen, maxR * (2.0 + spread * 0.72));
+            trail.CachedMidGeo = BuildLaserNibRibbon(sampled, cumLen, totalLen, maxR * (1.35 + spread * 0.28));
+        }
+
+        trail.CachedBodyGeo = BuildLaserNibRibbon(sampled, cumLen, totalLen, maxR);
+        trail.CachedCoreGeo = BuildLaserNibRibbon(sampled, cumLen, totalLen, Math.Max(0.8, maxR * 0.40));
+    }
+
+    /// <summary>
+    /// 渲染单条可写字激光笔迹（书写时保持完整清晰、带自然笔锋与笔尖光斑，停笔后按 alpha 平滑淡出）
+    /// </summary>
+    public static void RenderTrail(DrawingContext dc, LaserPenTrail trail, double opacityScale)
+    {
+        var pts = trail.Points;
+        if (pts.Count == 0 || opacityScale <= 0.01)
+            return;
+
+        EnsureGeometryCache(trail);
 
         Color c = trail.Color;
         double intensity = Math.Clamp(trail.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(trail.HaloSpread, 0.5, 4.0);
-        double maxR = Math.Max(2.2, trail.MaxWidth * 0.52);
-
-        // 根据最新点寿命平滑淡出（当笔停住不动或抬笔尾段即将消失时无突兀闪断）
-        double newestAge = Math.Max(0.0, nowMs - pts[^1].TimeMs);
-        double lifeFactor = trail.IsActive
-            ? 1.0
-            : Math.Clamp(1.0 - newestAge / Math.Max(180.0, trail.DelayMs), 0.0, 1.0);
-        if (lifeFactor <= 0.01)
-            return;
+        double maxR = Math.Max(1.8, trail.MaxWidth * 0.5);
 
         byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.88, 0, 255);
         byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.88, 0, 255);
         byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.88, 0, 255);
 
-        if (pts.Count >= 2)
+        if (trail.CachedBodyGeo != null)
         {
-            var sampled = SampleSmoothCurve(pts);
-            int m = sampled.Count;
-            if (m >= 2)
+            if (trail.CachedOuterGeo != null && intensity > 0.01)
             {
-                var cumLen = new double[m];
-                for (int i = 1; i < m; i++)
-                {
-                    double dx = sampled[i].X - sampled[i - 1].X;
-                    double dy = sampled[i].Y - sampled[i - 1].Y;
-                    cumLen[i] = cumLen[i - 1] + Math.Sqrt(dx * dx + dy * dy);
-                }
+                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(58 * intensity * opacityScale, 0, 255), c.R, c.G, c.B));
+                outerBrush.Freeze();
+                dc.DrawGeometry(outerBrush, null, trail.CachedOuterGeo);
+            }
 
-                double totalLen = cumLen[m - 1];
-                if (totalLen >= 1.5)
-                {
-                    Point tailP = sampled[0];
-                    Point headP = sampled[^1];
+            if (trail.CachedMidGeo != null && intensity > 0.01)
+            {
+                var midBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(118 * intensity * opacityScale, 0, 255), c.R, c.G, c.B));
+                midBrush.Freeze();
+                dc.DrawGeometry(midBrush, null, trail.CachedMidGeo);
+            }
 
-                    // 1. 外层柔光霓虹气晕（从尾尖透明到头部明亮的渐细光带）
-                    if (intensity > 0.01)
-                    {
-                        var outerGeo = BuildTaperedRibbon(sampled, cumLen, totalLen, maxR * (2.0 + spread * 0.72) * lifeFactor, power: 1.15);
-                        if (outerGeo != null)
-                        {
-                            byte aOuter = (byte)Math.Clamp(68 * intensity * lifeFactor, 0, 255);
-                            var outerBrush = new LinearGradientBrush(
-                                Color.FromArgb(0, c.R, c.G, c.B),
-                                Color.FromArgb(aOuter, c.R, c.G, c.B),
-                                tailP, headP)
-                            { MappingMode = BrushMappingMode.Absolute };
-                            outerBrush.Freeze();
-                            dc.DrawGeometry(outerBrush, null, outerGeo);
-                        }
+            var bodyBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(236 * opacityScale, 0, 255), c.R, c.G, c.B));
+            bodyBrush.Freeze();
+            dc.DrawGeometry(bodyBrush, null, trail.CachedBodyGeo);
 
-                        var midGeo = BuildTaperedRibbon(sampled, cumLen, totalLen, maxR * (1.35 + spread * 0.28) * lifeFactor, power: 1.05);
-                        if (midGeo != null)
-                        {
-                            byte aMid = (byte)Math.Clamp(135 * intensity * lifeFactor, 0, 255);
-                            var midBrush = new LinearGradientBrush(
-                                Color.FromArgb((byte)(aMid * 0.08), c.R, c.G, c.B),
-                                Color.FromArgb(aMid, c.R, c.G, c.B),
-                                tailP, headP)
-                            { MappingMode = BrushMappingMode.Absolute };
-                            midBrush.Freeze();
-                            dc.DrawGeometry(midBrush, null, midGeo);
-                        }
-                    }
-
-                    // 2. 饱和本色彗星主体（尾尖 0 -> 头部 maxR）
-                    var bodyGeo = BuildTaperedRibbon(sampled, cumLen, totalLen, maxR * lifeFactor, power: 0.92);
-                    if (bodyGeo != null)
-                    {
-                        byte aBody = (byte)Math.Clamp(238 * lifeFactor, 0, 255);
-                        var bodyBrush = new LinearGradientBrush(
-                            Color.FromArgb((byte)(aBody * 0.15), c.R, c.G, c.B),
-                            Color.FromArgb(aBody, c.R, c.G, c.B),
-                            tailP, headP)
-                        { MappingMode = BrushMappingMode.Absolute };
-                        bodyBrush.Freeze();
-                        dc.DrawGeometry(bodyBrush, null, bodyGeo);
-                    }
-
-                    // 3. 高亮激光白芯（更细更锐利）
-                    var coreGeo = BuildTaperedRibbon(sampled, cumLen, totalLen, Math.Max(0.9, maxR * 0.42 * lifeFactor), power: 1.0);
-                    if (coreGeo != null)
-                    {
-                        byte aCore = (byte)Math.Clamp(250 * lifeFactor, 0, 255);
-                        var coreBrush = new LinearGradientBrush(
-                            Color.FromArgb((byte)(aCore * 0.10), hr, hg, hb),
-                            Color.FromArgb(aCore, hr, hg, hb),
-                            tailP, headP)
-                        { MappingMode = BrushMappingMode.Absolute };
-                        coreBrush.Freeze();
-                        dc.DrawGeometry(coreBrush, null, coreGeo);
-                    }
-                }
+            if (trail.CachedCoreGeo != null)
+            {
+                var coreBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(248 * opacityScale, 0, 255), hr, hg, hb));
+                coreBrush.Freeze();
+                dc.DrawGeometry(coreBrush, null, trail.CachedCoreGeo);
             }
         }
-
-        // 4. 头部激光高亮光斑（紧贴笔尖，书写与拖尾收缩时均保持聚光感）
-        Point tip = new(pts[^1].X, pts[^1].Y);
-        double tipScale = trail.IsActive ? 1.0 : Math.Pow(lifeFactor, 0.7);
-        double tipR = maxR * (2.1 + spread * 0.8) * tipScale;
-        if (tipR > 0.6)
+        else
         {
+            // 单点轻点也显示清晰激光点
+            Point p0 = new(pts[0].X, pts[0].Y);
+            var dotBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(236 * opacityScale, 0, 255), c.R, c.G, c.B));
+            dotBrush.Freeze();
+            dc.DrawEllipse(dotBrush, null, p0, maxR, maxR);
+        }
+
+        // 实时书写时在笔尖绘制聚光激光头光斑
+        if (trail.IsActive)
+        {
+            Point tip = new(pts[^1].X, pts[^1].Y);
+            double tipR = maxR * (2.0 + spread * 0.75);
             var tipBrush = new RadialGradientBrush
             {
                 GradientStops = new GradientStopCollection
                 {
-                    new GradientStop(Color.FromArgb((byte)(255 * tipScale), 255, 255, 255), 0.0),
-                    new GradientStop(Color.FromArgb((byte)(245 * tipScale), hr, hg, hb), 0.26),
-                    new GradientStop(Color.FromArgb((byte)Math.Clamp(195 * intensity * tipScale, 40, 230), c.R, c.G, c.B), 0.56),
+                    new GradientStop(Colors.White, 0.0),
+                    new GradientStop(Color.FromArgb(245, hr, hg, hb), 0.26),
+                    new GradientStop(Color.FromArgb((byte)Math.Clamp(190 * intensity, 40, 225), c.R, c.G, c.B), 0.56),
                     new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0)
                 }
             };
