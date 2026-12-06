@@ -135,12 +135,25 @@ public partial class MainWindow : Window
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_NOACTIVATE = 0x08000000;
     private const int WS_EX_LAYERED = 0x00080000;
+    private const int WS_EX_TRANSPARENT = 0x00000020;
     private const int WM_STYLECHANGING = 0x007C;
     private const int WM_NCHITTEST = 0x0084;
     private const int HTTRANSPARENT = -1;
 
     private bool _useWindowChromeRendering;
     private bool _isPassThroughMode;
+    private bool _isWin32TransparentApplied;
+    private readonly DispatcherTimer _passThroughCursorTimer;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT_WIN32
+    {
+        public int X;
+        public int Y;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT_WIN32 lpPoint);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct STYLESTRUCT
@@ -408,6 +421,9 @@ public partial class MainWindow : Window
         _colorLongPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         _colorLongPressTimer.Tick += OnColorLongPressTick;
 
+        _passThroughCursorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
+        _passThroughCursorTimer.Tick += (_, _) => UpdateWin32PassThroughForCursor();
+
         SizeChanged += (_, _) =>
         {
             if (_isGridVisible)
@@ -493,19 +509,88 @@ public partial class MainWindow : Window
 
     private bool IsPointOverInteractiveUi(Point windowPoint)
     {
-        var hit = InputHitTest(windowPoint) as DependencyObject;
-        while (hit != null)
+        if (IsPointInElementBounds(DockContainer, windowPoint, 8)) return true;
+        if (IsPointInElementBounds(FloatingBall, windowPoint, 8)) return true;
+        if (IsPointInElementBounds(PptLeftFlipBtn, windowPoint, 6)) return true;
+        if (IsPointInElementBounds(PptRightFlipBtn, windowPoint, 6)) return true;
+        if (SpotlightLayer.Visibility == Visibility.Visible) return true;
+        if (StickerOverlayCanvas.Children.Count > 0)
         {
-            if (ReferenceEquals(hit, DockContainer)
-                || ReferenceEquals(hit, FloatingBall)
-                || ReferenceEquals(hit, PptLeftFlipBtn)
-                || ReferenceEquals(hit, PptRightFlipBtn)
-                || ReferenceEquals(hit, SpotlightLayer)
-                || ReferenceEquals(hit, StickerOverlayCanvas))
-                return true;
-            hit = VisualTreeHelper.GetParent(hit);
+            foreach (UIElement child in StickerOverlayCanvas.Children)
+            {
+                if (child is FrameworkElement fe && IsPointInElementBounds(fe, windowPoint, 4))
+                    return true;
+            }
         }
         return false;
+    }
+
+    private bool IsPointInElementBounds(FrameworkElement el, Point windowPoint, double pad)
+    {
+        if (el.Visibility != Visibility.Visible || el.ActualWidth <= 0 || el.ActualHeight <= 0)
+            return false;
+        try
+        {
+            Point tl = el.TranslatePoint(new Point(0, 0), this);
+            Rect r = new(tl.X - pad, tl.Y - pad, el.ActualWidth + pad * 2, el.ActualHeight + pad * 2);
+            return r.Contains(windowPoint);
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    private void SyncPassThroughMode(bool enabled)
+    {
+        _isPassThroughMode = enabled;
+        if (enabled)
+        {
+            if (!_passThroughCursorTimer.IsEnabled)
+                _passThroughCursorTimer.Start();
+            UpdateWin32PassThroughForCursor();
+        }
+        else
+        {
+            _passThroughCursorTimer.Stop();
+            SetWin32ClickThrough(false);
+        }
+    }
+
+    private void UpdateWin32PassThroughForCursor()
+    {
+        if (!_isPassThroughMode)
+        {
+            SetWin32ClickThrough(false);
+            return;
+        }
+
+        if (!GetCursorPos(out var ptScreen))
+            return;
+
+        try
+        {
+            Point winPt = PointFromScreen(new Point(ptScreen.X, ptScreen.Y));
+            bool overUi = IsPointOverInteractiveUi(winPt);
+            SetWin32ClickThrough(!overUi);
+        }
+        catch { }
+    }
+
+    private void SetWin32ClickThrough(bool clickThrough)
+    {
+        if (_isWin32TransparentApplied == clickThrough)
+            return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
+        int next = clickThrough
+            ? (exStyle | WS_EX_TRANSPARENT)
+            : (exStyle & ~WS_EX_TRANSPARENT);
+        SetWindowLong(hwnd, GWL_EXSTYLE, next);
+        _isWin32TransparentApplied = clickThrough;
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -901,7 +986,7 @@ public partial class MainWindow : Window
             InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
         }
 
-        _isPassThroughMode = !_isWhiteboardMode && !_isMiniBoardOpen && mode == ToolMode.Cursor;
+        SyncPassThroughMode(!_isWhiteboardMode && !_isMiniBoardOpen && mode == ToolMode.Cursor);
         StickerOverlayCanvas.IsHitTestVisible = mode is ToolMode.Lasso or ToolMode.Cursor;
         UpdateStatusBadge();
     }
@@ -909,7 +994,7 @@ public partial class MainWindow : Window
     private void SetWhiteboardMode(bool enabled)
     {
         _isWhiteboardMode = enabled;
-        _isPassThroughMode = !enabled && !_isMiniBoardOpen && InkCanvas.ToolMode == ToolMode.Cursor;
+        SyncPassThroughMode(!enabled && !_isMiniBoardOpen && InkCanvas.ToolMode == ToolMode.Cursor);
         InkCanvas.IsWhiteboardMode = enabled;
         BtnWhiteboardMode.IsChecked = enabled;
         bool wasBoard = WhiteboardBgLayer.Visibility == Visibility.Visible;
@@ -3300,6 +3385,7 @@ public partial class MainWindow : Window
 
     private void StopAndClearVideo()
     {
+        _passThroughCursorTimer.Stop();
         _videoProgressTimer.Stop();
         BgVideo.Stop();
         BgVideo.Source = null;
