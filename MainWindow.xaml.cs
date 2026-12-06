@@ -546,6 +546,8 @@ public partial class MainWindow : Window
         double corner = Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
         DockCapsule1.CornerRadius = new CornerRadius(corner);
         DockCapsule2.CornerRadius = new CornerRadius(corner);
+        A4ControlBar.CornerRadius = new CornerRadius(corner);
+        PdfControlBar.CornerRadius = new CornerRadius(corner);
         ApplyDockLabelMode();
         ApplyDockDimming(isHovered: false);
         ApplyPptFlipButtonLayout();
@@ -626,6 +628,8 @@ public partial class MainWindow : Window
             : Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
         DockCapsule1.CornerRadius = new CornerRadius(corner);
         DockCapsule2.CornerRadius = new CornerRadius(corner);
+        A4ControlBar.CornerRadius = new CornerRadius(corner);
+        PdfControlBar.CornerRadius = new CornerRadius(corner);
         DockCapsule2.Margin = theme == ToolbarTheme.MacFrosted ? new Thickness(6, 0, 0, 0) : new Thickness(9, 0, 0, 0);
 
         // 切换主题后同步更新连续页卡阴影对比度
@@ -722,13 +726,17 @@ public partial class MainWindow : Window
 
         _isDockMirrored = mirrorForRight;
 
-        // 交换主副胶囊位置，使吸附右下角时核心书写胶囊紧贴右下角边缘
+        // 交换主副胶囊位置，使吸附右下角时核心书写胶囊紧贴右下角边缘，同时保留 A4/PDF 同排浮岛
         MainDock.Children.Clear();
         double gap = _settings.ToolbarTheme == ToolbarTheme.MacFrosted ? 6.0 : 9.0;
         if (mirrorForRight)
         {
+            A4ControlBar.Margin = new Thickness(0, 0, gap, 0);
+            PdfControlBar.Margin = new Thickness(0, 0, gap, 0);
             DockCapsule2.Margin = new Thickness(0);
             DockCapsule1.Margin = new Thickness(gap, 0, 0, 0);
+            MainDock.Children.Add(A4ControlBar);
+            MainDock.Children.Add(PdfControlBar);
             MainDock.Children.Add(DockCapsule2);
             MainDock.Children.Add(DockCapsule1);
         }
@@ -736,12 +744,37 @@ public partial class MainWindow : Window
         {
             DockCapsule1.Margin = new Thickness(0);
             DockCapsule2.Margin = new Thickness(gap, 0, 0, 0);
+            A4ControlBar.Margin = new Thickness(gap, 0, 0, 0);
+            PdfControlBar.Margin = new Thickness(gap, 0, 0, 0);
             MainDock.Children.Add(DockCapsule1);
             MainDock.Children.Add(DockCapsule2);
+            MainDock.Children.Add(A4ControlBar);
+            MainDock.Children.Add(PdfControlBar);
         }
 
         ReversePanelChildren(DockCapsule1Panel);
         ReversePanelChildren(DockCapsule2Panel);
+    }
+
+    private void RealignDockAfterLayout()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+        {
+            if (_settings.DockSnapMode != DockSnapMode.Manual)
+            {
+                SnapDockToEdge(_settings.DockSnapMode, animate: false);
+            }
+            else
+            {
+                DockContainer.UpdateLayout();
+                double scale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+                double dockW = (DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860) * scale;
+                double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+                double left = Canvas.GetLeft(DockContainer);
+                if (!double.IsNaN(left))
+                    Canvas.SetLeft(DockContainer, Math.Clamp(left, 8, Math.Max(8, screenW - dockW - 8)));
+            }
+        });
     }
 
     private static void ReversePanelChildren(Panel panel)
@@ -921,6 +954,7 @@ public partial class MainWindow : Window
         PageControlsPanel.Visibility = enabled && !_hasPdfLoaded && !_isA4ScrollMode ? Visibility.Visible : Visibility.Collapsed;
         A4ControlBar.Visibility = enabled && !_hasPdfLoaded && _isA4ScrollMode ? Visibility.Visible : Visibility.Collapsed;
         PdfControlBar.Visibility = enabled && _hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
+        RealignDockAfterLayout();
         PdfSidebar.Visibility = enabled && _hasPdfLoaded && _isPdfSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
         bool showCamBar = enabled && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));

@@ -128,6 +128,7 @@ public partial class MainWindow
 
         A4ControlBar.Visibility = Visibility.Collapsed;
         PdfControlBar.Visibility = _isWhiteboardMode ? Visibility.Visible : Visibility.Collapsed;
+        RealignDockAfterLayout();
         PdfSidebar.Visibility = (_isWhiteboardMode && _isPdfSidebarOpen) ? Visibility.Visible : Visibility.Collapsed;
         UpdatePdfSidebarButtonStyle();
         PdfScrollModeText.Text = _isPdfScrollMode ? "滚动" : "单页";
@@ -757,6 +758,7 @@ public partial class MainWindow
             MediaBackdropBorder.Visibility = Visibility.Visible;
             A4ControlBar.Visibility = Visibility.Visible;
             PageControlsPanel.Visibility = Visibility.Collapsed;
+            RealignDockAfterLayout();
             InkCanvas.IsPanAllowed = false;
             InkCanvas.SetPage(_a4ScrollInkPage);
             PdfScrollScaleTransform.ScaleX = _a4ScrollInkPage.ZoomFactor;
@@ -774,6 +776,7 @@ public partial class MainWindow
             PdfSinglePageImage.Visibility = Visibility.Collapsed;
             A4ControlBar.Visibility = Visibility.Collapsed;
             PageControlsPanel.Visibility = _isWhiteboardMode && !_hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
+            RealignDockAfterLayout();
             MediaBackdropBorder.Visibility = Visibility.Collapsed;
             InkCanvas.IsPanAllowed = false;
             InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
