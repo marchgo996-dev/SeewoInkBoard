@@ -491,6 +491,10 @@ public static class SeewoStrokeAlgorithm
 
     public static void RebuildShapeGeometry(InkStrokeData stroke)
     {
+        // 自定义函数曲线由 MathExpressionEvaluator 生成并经仿射矩阵缩放，绝不可被默认直线逻辑覆盖
+        if (stroke.ShapeMode == ToolMode.CustomFunction && stroke.CachedGeometry != null)
+            return;
+
         Point a = stroke.ShapeStart;
         Point b = stroke.ShapeEnd;
         var rect = new Rect(a, b);
@@ -2338,6 +2342,27 @@ public static class SeewoStrokeAlgorithm
         stroke.IsRecognizedPerfectCircle = false;
         stroke.RecognizedCenter = new Point((left + right) * 0.5, (top + bottom) * 0.5);
         stroke.RecognizedBaseRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+
+        if (stroke.ShapeMode == ToolMode.CustomFunction && stroke.CachedGeometry != null)
+        {
+            double sx = (right - left) / Math.Max(1e-3, curBox.Width);
+            double sy = (bottom - top) / Math.Max(1e-3, curBox.Height);
+            Matrix m = Matrix.Identity;
+            m.Translate(-curBox.Left, -curBox.Top);
+            m.Scale(flipX ? -sx : sx, flipY ? -sy : sy);
+            m.Translate(flipX ? right : left, flipY ? bottom : top);
+
+            var cloned = stroke.CachedGeometry.Clone();
+            Matrix existing = cloned.Transform?.Value ?? Matrix.Identity;
+            existing.Append(m);
+            cloned.Transform = new MatrixTransform(existing);
+            cloned.Freeze();
+            stroke.CachedGeometry = cloned;
+            var b = cloned.Bounds;
+            b.Inflate(stroke.BaseThickness * 0.5 + 4, stroke.BaseThickness * 0.5 + 4);
+            stroke.Bounds = b;
+            return nextIndex;
+        }
 
         if (stroke.IsRecognizedRectangle)
         {

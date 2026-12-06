@@ -181,6 +181,65 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (notify)
             StatusToastRequested?.Invoke(this, "已取消合并坐标系");
     }
+    public bool IsSelectionExceedingScreen(double screenW, double screenH)
+    {
+        if (_selectedStrokes.Count == 0)
+            return false;
+        Rect r = ActiveLassoScreenBounds;
+        if (r.IsEmpty)
+            return false;
+        return r.Left < 10 || r.Top < 10 || r.Right > screenW - 10 || r.Bottom > screenH - 96;
+    }
+
+    public void FitSelectedStrokesToScreen(double screenW, double screenH)
+    {
+        if (_selectedStrokes.Count == 0 || screenW < 120 || screenH < 120)
+            return;
+
+        Rect selBox = Rect.Empty;
+        foreach (var s in _selectedStrokes)
+        {
+            if (!s.Bounds.IsEmpty)
+                selBox.Union(s.Bounds);
+        }
+        if (selBox.IsEmpty || selBox.Width < 4 || selBox.Height < 4)
+            return;
+
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double safeLeft = (56.0 - CurrentPage.PanOffset.X) / z;
+        double safeTop = (44.0 - CurrentPage.PanOffset.Y) / z;
+        double safeRight = (screenW - 56.0 - CurrentPage.PanOffset.X) / z;
+        double safeBottom = (screenH - 116.0 - CurrentPage.PanOffset.Y) / z;
+        double safeW = Math.Max(80.0, safeRight - safeLeft);
+        double safeH = Math.Max(80.0, safeBottom - safeTop);
+
+        double scale = Math.Min(safeW / selBox.Width, safeH / selBox.Height);
+        if (scale <= 0.01)
+            return;
+
+        Point srcCenter = new(selBox.Left + selBox.Width * 0.5, selBox.Top + selBox.Height * 0.5);
+        Point dstCenter = new((safeLeft + safeRight) * 0.5, (safeTop + safeBottom) * 0.5);
+
+        Matrix m = Matrix.Identity;
+        m.Translate(-srcCenter.X, -srcCenter.Y);
+        m.Scale(scale, scale);
+        m.Translate(dstCenter.X, dstCenter.Y);
+
+        CurrentPage.SaveUndoSnapshot();
+        foreach (var s in _selectedStrokes)
+            SeewoStrokeAlgorithm.TransformStroke(s, m);
+        for (int i = 0; i < _committedLassoLoop.Count; i++)
+            _committedLassoLoop[i] = m.Transform(_committedLassoLoop[i]);
+
+        RecomputeSelectionBounds();
+        _lastLassoRect = _selectionBounds;
+        RenderCommittedLayer();
+        RenderLassoOverlay();
+        SelectionChanged?.Invoke(this, HasSelection);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        StatusToastRequested?.Invoke(this, "已自适应缩放并居中至屏幕内");
+    }
+
     public Rect ActiveLassoScreenBounds
     {
         get
@@ -1523,6 +1582,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _lastLassoRect = _selectionBounds;
                 RenderCommittedLayer();
                 RenderLassoOverlay();
+                SelectionChanged?.Invoke(this, HasSelection);
             }
             return;
         }
@@ -1547,6 +1607,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 RecomputeSelectionBounds();
                 RenderCommittedLayer();
                 RenderLassoOverlay();
+                SelectionChanged?.Invoke(this, HasSelection);
             }
             return;
         }

@@ -217,12 +217,18 @@ public partial class MainWindow : Window
             if (isOriginTarget)
             {
                 string label = InkCanvas.IsSingleAxesSelected ? "原点O" : "圆心O";
-                BtnLassoCircleCenterO.Content = InkCanvas.IsSelectedCircleCenterShown ? $"✓ 隐藏{label}" : $"⊕ 添加{label}";
+                BtnLassoCircleCenterO.Content = InkCanvas.IsSelectedCircleCenterShown ? $"隐藏{label}" : $"+{label}";
             }
+            double sw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double sh = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            BtnLassoFitScreen.Visibility = hasStrokes && InkCanvas.IsSelectionExceedingScreen(sw, sh)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
             BtnLassoSaveStickerInkOnly.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDuplicate.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDelete.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
-            LassoActionHintText.Text = hasStrokes ? "已选笔迹：" : "已选区域：";
+            if (hasSel)
+                PositionLassoActionBar();
         };
         InkCanvas.ViewportChanged += (_, vp) =>
         {
@@ -293,6 +299,9 @@ public partial class MainWindow : Window
                 if (!Equals(BtnPdfZoomReset.Content, zoomText))
                     BtnPdfZoomReset.Content = zoomText;
             }
+
+            if (LassoActionBar.Visibility == Visibility.Visible)
+                PositionLassoActionBar();
         };
 
         _memoryOptimizer.AutoOptimized += (_, r) =>
@@ -1526,6 +1535,42 @@ public partial class MainWindow : Window
     private void BtnLassoCircleCenterO_Click(object sender, RoutedEventArgs e)
     {
         InkCanvas.ToggleSelectedCircleCenterO();
+    }
+
+    private void BtnLassoFitScreen_Click(object sender, RoutedEventArgs e)
+    {
+        double sw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double sh = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        InkCanvas.FitSelectedStrokesToScreen(sw, sh);
+    }
+
+    private void PositionLassoActionBar()
+    {
+        if (LassoActionBar.Visibility != Visibility.Visible)
+            return;
+
+        Rect sel = InkCanvas.ActiveLassoScreenBounds;
+        if (sel.IsEmpty)
+            return;
+
+        LassoActionBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double barW = LassoActionBar.DesiredSize.Width > 0 ? LassoActionBar.DesiredSize.Width : 340;
+        double barH = LassoActionBar.DesiredSize.Height > 0 ? LassoActionBar.DesiredSize.Height : 38;
+        double sw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double sh = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+
+        double left = Math.Clamp(sel.Left + (sel.Width - barW) * 0.5, 14, Math.Max(14, sw - barW - 14));
+        // 优先显示在选中对象正上方；若上方空间不足则翻转到正下方，并避开底部主工具栏
+        double topAbove = sel.Top - barH - 12;
+        double topBelow = sel.Bottom + 12;
+        double maxBottomTop = Math.Max(14, sh - barH - 102);
+
+        double top = topAbove >= 14
+            ? Math.Min(topAbove, maxBottomTop)
+            : (topBelow <= maxBottomTop ? topBelow : Math.Clamp(sel.Top + 12, 14, maxBottomTop));
+
+        Canvas.SetLeft(LassoActionBar, left);
+        Canvas.SetTop(LassoActionBar, top);
     }
 
     private void PopScribbleSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
