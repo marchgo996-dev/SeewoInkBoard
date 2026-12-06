@@ -31,8 +31,7 @@ public partial class CountdownWindow : Window
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();

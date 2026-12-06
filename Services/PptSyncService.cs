@@ -37,7 +37,7 @@ public sealed class PptSyncService : IDisposable
     {
         _pollTimer = new DispatcherTimer
         {
-            Interval = TimeSpan.FromMilliseconds(900)
+            Interval = TimeSpan.FromMilliseconds(650)
         };
         _pollTimer.Tick += (_, _) => _ = PollPowerPointAsync();
     }
@@ -111,14 +111,23 @@ public sealed class PptSyncService : IDisposable
             return;
         try
         {
-            // 先在后台快速检测是否有放映窗口，无 PPT/WPS 放映时零 COM 调用、零阻塞 UI 线程！
-            bool hasSlideShowWin = await Task.Run(HasAnySlideShowWindow);
-            if (!hasSlideShowWin)
+            if (!IsEnabled)
             {
                 if (_lastActive)
                     PublishState(new PptSlideState { IsSlideShowActive = false });
                 return;
             }
+
+            // 先在后台用轻量 Win32 FindWindow 判断是否存在 PowerPoint / WPS 放映窗口，
+            // 未放映时零 COM 调用、零注册表查询、彻底杜绝 Win10 下书写周期性微卡顿！
+            bool hasSlideShow = await Task.Run(HasAnySlideShowWindow);
+            if (!hasSlideShow)
+            {
+                if (_lastActive)
+                    PublishState(new PptSlideState { IsSlideShowActive = false });
+                return;
+            }
+
             PollPowerPoint();
         }
         finally
@@ -130,6 +139,7 @@ public sealed class PptSyncService : IDisposable
     private static bool HasAnySlideShowWindow()
     {
         return FindWindow("screenClass", null) != IntPtr.Zero
+               || FindWindow("wppSlideShowWindowClass", null) != IntPtr.Zero
                || FindWindow("KPTSlideShowWindowClass", null) != IntPtr.Zero
                || FindWindow("WPPSlideShowWindowClass", null) != IntPtr.Zero;
     }

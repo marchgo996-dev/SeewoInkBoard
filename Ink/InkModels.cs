@@ -286,6 +286,8 @@ public sealed class AppSettings
     public List<string> HiddenDockTools { get; set; } = new();
     /// <summary>删除贴纸前是否弹窗提示确认（默认开启）</summary>
     public bool ConfirmBeforeDeleteSticker { get; set; } = true;
+    /// <summary>大屏左右双侧触控快捷翼栏（适合 65~86 寸教室一体机站在两侧随手切笔/橡皮/翻页）</summary>
+    public bool EnableDualSideTouchWings { get; set; } = false;
     public bool EnablePalmEraser { get; set; } = true;
     public double PalmThresholdPx { get; set; } = 40.0;
     public bool EnablePptSync { get; set; } = true;

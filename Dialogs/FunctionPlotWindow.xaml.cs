@@ -35,8 +35,7 @@ public partial class FunctionPlotWindow : Window
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void PresetExpr_Click(object sender, RoutedEventArgs e)

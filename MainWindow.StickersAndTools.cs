@@ -200,6 +200,7 @@ public partial class MainWindow
     {
         try
         {
+            var dpi = VisualTreeHelper.GetDpi(this);
             Point tl = PointToScreen(new Point(dipRect.Left, dipRect.Top));
             Point br = PointToScreen(new Point(dipRect.Right, dipRect.Bottom));
             int sx = (int)Math.Floor(tl.X);
@@ -216,10 +217,18 @@ public partial class MainWindow
                 BitBlt(memDc, 0, 0, sw, sh, screenDc, sx, sy, SRCCOPY | CAPTUREBLT);
                 var rawBmp = Imaging.CreateBitmapSourceFromHBitmap(
                     hBmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
-                // GDI BitBlt 抓取的 32 位桌面位图 Alpha 通道为 0，必须转换为不透明 Bgr32 否则在 WPF Image 中不可见
                 var opaque = new FormatConvertedBitmap(rawBmp, PixelFormats.Bgr32, null, 0);
-                opaque.Freeze();
-                return opaque;
+
+                // 写入当前屏幕真实 DPI（兼容 Win10/Win11 125%/150%/200% 4K 缩放，确保发送到白板时 1:1 尺寸不放大）
+                int stride = sw * 4;
+                byte[] pixels = new byte[stride * sh];
+                opaque.CopyPixels(pixels, stride, 0);
+                var dpiAwareBmp = BitmapSource.Create(
+                    sw, sh,
+                    dpi.PixelsPerInchX, dpi.PixelsPerInchY,
+                    PixelFormats.Bgr32, null, pixels, stride);
+                dpiAwareBmp.Freeze();
+                return dpiAwareBmp;
             }
             finally
             {
@@ -265,15 +274,16 @@ public partial class MainWindow
                 return CaptureLiveScreenRegion(clamped);
             }
 
-            int fullW = Math.Max(1, (int)Math.Round(w));
-            int fullH = Math.Max(1, (int)Math.Round(h));
-            var rtb = new RenderTargetBitmap(fullW, fullH, 96, 96, PixelFormats.Pbgra32);
+            var dpi = VisualTreeHelper.GetDpi(this);
+            int fullW = Math.Max(1, (int)Math.Round(w * dpi.DpiScaleX));
+            int fullH = Math.Max(1, (int)Math.Round(h * dpi.DpiScaleY));
+            var rtb = new RenderTargetBitmap(fullW, fullH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
             rtb.Render(RootGrid);
 
-            int cropX = Math.Clamp((int)Math.Floor(clamped.X), 0, fullW - 1);
-            int cropY = Math.Clamp((int)Math.Floor(clamped.Y), 0, fullH - 1);
-            int cropW = Math.Clamp((int)Math.Ceiling(clamped.Width), 1, fullW - cropX);
-            int cropH = Math.Clamp((int)Math.Ceiling(clamped.Height), 1, fullH - cropY);
+            int cropX = Math.Clamp((int)Math.Floor(clamped.X * dpi.DpiScaleX), 0, fullW - 1);
+            int cropY = Math.Clamp((int)Math.Floor(clamped.Y * dpi.DpiScaleY), 0, fullH - 1);
+            int cropW = Math.Clamp((int)Math.Ceiling(clamped.Width * dpi.DpiScaleX), 1, fullW - cropX);
+            int cropH = Math.Clamp((int)Math.Ceiling(clamped.Height * dpi.DpiScaleY), 1, fullH - cropY);
 
             var cropped = new CroppedBitmap(rtb, new Int32Rect(cropX, cropY, cropW, cropH));
             cropped.Freeze();
@@ -633,14 +643,21 @@ public partial class MainWindow
             h = Math.Max(32, h * fit);
         }
 
+        var scaleTrans = new ScaleTransform(1.0, 1.0);
         var rot = new RotateTransform(0);
+        var tg = new TransformGroup();
+        tg.Children.Add(scaleTrans);
+        tg.Children.Add(rot);
+
         var hostGrid = new Grid
         {
             Width = w,
             Height = h,
+            IsManipulationEnabled = true,
             RenderTransformOrigin = new Point(0.5, 0.5),
-            RenderTransform = rot
+            RenderTransform = tg
         };
+        TouchNumericDrag.DisableSystemTouchInterference(hostGrid);
 
         var stickerBorder = new Border
         {
@@ -649,7 +666,7 @@ public partial class MainWindow
             BorderThickness = withFrame ? new Thickness(1.2) : new Thickness(0),
             CornerRadius = withFrame ? new CornerRadius(6) : new CornerRadius(0),
             Cursor = Cursors.SizeAll,
-            ToolTip = "拖动移动 / 长按出现晃动红叉删除",
+            ToolTip = "单指拖动 / 双指捏合缩放旋转 / 长按复制或删除",
             Effect = withFrame
                 ? new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 4, Opacity = 0.30 }
                 : null,
@@ -660,6 +677,40 @@ public partial class MainWindow
             }
         };
         hostGrid.Children.Add(stickerBorder);
+
+        // 左上角蓝色复制角标（长按晃动时显示）
+        var dupBadge = new Border
+        {
+            Width = 26,
+            Height = 26,
+            CornerRadius = new CornerRadius(13),
+            Background = new SolidColorBrush(Color.FromRgb(37, 99, 235)),
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(1.8),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(-8, -8, 0, 0),
+            Cursor = Cursors.Hand,
+            Visibility = Visibility.Collapsed,
+            ToolTip = "复制一份此贴纸",
+            Child = new TextBlock
+            {
+                Text = "+",
+                Foreground = Brushes.White,
+                FontSize = 15,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, -2, 0, 0)
+            }
+        };
+        dupBadge.MouseLeftButtonDown += (_, ev) =>
+        {
+            PlaceBitmapOnCanvas(bmp, useOriginalSize, withFrame, offsetDelta: 28.0);
+            ShowToast("已复制贴纸");
+            ev.Handled = true;
+        };
+        hostGrid.Children.Add(dupBadge);
 
         var closeBadge = CreateRedCloseBadge(() =>
         {
@@ -680,8 +731,33 @@ public partial class MainWindow
             isJiggling = true;
             _draggingSticker = null;
             stickerBorder.ReleaseMouseCapture();
+            dupBadge.Visibility = Visibility.Visible;
             closeBadge.Visibility = Visibility.Visible;
             StartJiggleAnimation(rot);
+        };
+
+        // 双指触控捏合缩放 + 双指扭转旋转 + 平移
+        hostGrid.ManipulationStarting += (_, mArgs) =>
+        {
+            mArgs.ManipulationContainer = StickerOverlayCanvas;
+            mArgs.Mode = ManipulationModes.Scale | ManipulationModes.Rotate | ManipulationModes.Translate;
+            mArgs.Handled = true;
+        };
+        hostGrid.ManipulationDelta += (_, mArgs) =>
+        {
+            if (mArgs.Manipulators.Count() < 2)
+                return;
+            holdTimer.Stop();
+            _draggingSticker = null;
+            var d = mArgs.DeltaManipulation;
+            double sFactor = (d.Scale.X + d.Scale.Y) * 0.5;
+            double nextScale = Math.Clamp(scaleTrans.ScaleX * sFactor, 0.25, 4.5);
+            scaleTrans.ScaleX = nextScale;
+            scaleTrans.ScaleY = nextScale;
+            rot.Angle += d.Rotation;
+            Canvas.SetLeft(hostGrid, Canvas.GetLeft(hostGrid) + d.Translation.X);
+            Canvas.SetTop(hostGrid, Canvas.GetTop(hostGrid) + d.Translation.Y);
+            mArgs.Handled = true;
         };
 
         stickerBorder.MouseLeftButtonDown += (s, args) =>
@@ -689,9 +765,14 @@ public partial class MainWindow
             if (isJiggling)
             {
                 isJiggling = false;
+                dupBadge.Visibility = Visibility.Collapsed;
                 closeBadge.Visibility = Visibility.Collapsed;
                 StopJiggleAnimation(rot);
             }
+            // 点击自动置顶
+            StickerOverlayCanvas.Children.Remove(hostGrid);
+            StickerOverlayCanvas.Children.Add(hostGrid);
+
             _draggingSticker = hostGrid;
             _stickerDragStart = args.GetPosition(StickerOverlayCanvas);
             _stickerStartLeft = Canvas.GetLeft(hostGrid);
@@ -803,8 +884,68 @@ public partial class MainWindow
         SpotlightLayer.Visibility = Visibility.Collapsed;
     }
 
+    private void BtnSpotlightMode_Click(object sender, RoutedEventArgs e)
+    {
+        _isSpotlightBarMode = !_isSpotlightBarMode;
+        BtnSpotlightMode.Content = _isSpotlightBarMode ? "切换圆形" : "切换阅读条";
+        UpdateSpotlightMask();
+    }
+
+    private void BtnSpotlightSmaller_Click(object sender, RoutedEventArgs e)
+    {
+        _spotlightRadius = Math.Clamp(_spotlightRadius - 24, 55, 520);
+        UpdateSpotlightMask();
+    }
+
+    private void BtnSpotlightLarger_Click(object sender, RoutedEventArgs e)
+    {
+        _spotlightRadius = Math.Clamp(_spotlightRadius + 24, 55, 520);
+        UpdateSpotlightMask();
+    }
+
+    private void BtnSpotlightDim_Click(object sender, RoutedEventArgs e)
+    {
+        _spotlightDimLevel = (_spotlightDimLevel + 1) % 3;
+        (byte alpha, string name) = _spotlightDimLevel switch
+        {
+            0 => ((byte)140, "暗度：柔和"),
+            2 => ((byte)236, "暗度：全暗"),
+            _ => ((byte)186, "暗度：标准")
+        };
+        SpotlightMaskPath.Fill = new SolidColorBrush(Color.FromArgb(alpha, 0, 0, 0));
+        BtnSpotlightDim.Content = name;
+    }
+
+    private void Spotlight_ManipulationStarting(object sender, ManipulationStartingEventArgs e)
+    {
+        e.ManipulationContainer = SpotlightLayer;
+        e.Mode = ManipulationModes.Scale | ManipulationModes.Translate;
+        e.Handled = true;
+    }
+
+    private void Spotlight_ManipulationDelta(object sender, ManipulationDeltaEventArgs e)
+    {
+        if (e.Manipulators.Count() >= 2)
+        {
+            _isSpotlightDragging = false;
+            double s = (e.DeltaManipulation.Scale.X + e.DeltaManipulation.Scale.Y) * 0.5;
+            _spotlightRadius = Math.Clamp(_spotlightRadius * s, 55, 520);
+            _spotlightCenter += e.DeltaManipulation.Translation;
+            UpdateSpotlightMask();
+            e.Handled = true;
+        }
+    }
+
     private void Spotlight_MouseDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is DependencyObject dep)
+        {
+            // 点击顶部工具条按钮时不移动聚光中心
+            for (DependencyObject? cur = dep; cur != null && cur != SpotlightLayer; cur = VisualTreeHelper.GetParent(cur))
+            {
+                if (cur is Button) return;
+            }
+        }
         _isSpotlightDragging = true;
         _spotlightCenter = e.GetPosition(SpotlightLayer);
         UpdateSpotlightMask();
@@ -827,7 +968,7 @@ public partial class MainWindow
 
     private void Spotlight_MouseWheel(object sender, MouseWheelEventArgs e)
     {
-        _spotlightRadius = Math.Clamp(_spotlightRadius + (e.Delta > 0 ? 18 : -18), 70, 440);
+        _spotlightRadius = Math.Clamp(_spotlightRadius + (e.Delta > 0 ? 18 : -18), 55, 520);
         UpdateSpotlightMask();
     }
 
@@ -836,10 +977,112 @@ public partial class MainWindow
         double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
         double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
         var full = new RectangleGeometry(new Rect(0, 0, w, h));
-        var hole = new EllipseGeometry(_spotlightCenter, _spotlightRadius, _spotlightRadius);
+        Geometry hole;
+        if (_isSpotlightBarMode)
+        {
+            // 矩形阅读条模式：横向铺宽方便逐行精读课文/英语长难句
+            double barH = Math.Clamp(_spotlightRadius * 0.72, 42, 320);
+            double barW = Math.Max(320, w - 120);
+            double left = Math.Clamp(_spotlightCenter.X - barW * 0.5, 24, Math.Max(24, w - barW - 24));
+            double top = Math.Clamp(_spotlightCenter.Y - barH * 0.5, 16, Math.Max(16, h - barH - 16));
+            hole = new RectangleGeometry(new Rect(left, top, barW, barH), 14, 14);
+        }
+        else
+        {
+            hole = new EllipseGeometry(_spotlightCenter, _spotlightRadius, _spotlightRadius);
+        }
         var combined = new CombinedGeometry(GeometryCombineMode.Exclude, full, hole);
         combined.Freeze();
         SpotlightMaskPath.Data = combined;
+    }
+
+    private void BtnOpenRuler_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        GeometryOverlay.ToggleRuler(new Point(w * 0.5, h * 0.48));
+        if (GeometryOverlay.IsRulerVisible && InkCanvas.ToolMode == ToolMode.Cursor)
+            ApplyToolMode(ToolMode.Pen);
+        ShowToast(GeometryOverlay.IsRulerVisible
+            ? "已开启教学直尺：靠近上下尺边自动磁吸画直线，支持双指旋转缩放"
+            : "已收起教学直尺");
+    }
+
+    private void BtnOpenProtractor_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        GeometryOverlay.ToggleProtractor(new Point(w * 0.5, h * 0.54));
+        if (GeometryOverlay.IsProtractorVisible && InkCanvas.ToolMode == ToolMode.Cursor)
+            ApplyToolMode(ToolMode.Pen);
+        ShowToast(GeometryOverlay.IsProtractorVisible
+            ? "已开启 180° 量角器：拖动橙色圆点测角，靠近圆弧自动磁吸画标准圆弧"
+            : "已收起量角器");
+    }
+
+    private void BtnToggleTouchWings_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        _settings.EnableDualSideTouchWings = !_settings.EnableDualSideTouchWings;
+        SettingsPersistence.Save(_settings);
+        UpdateTouchWingsVisibility();
+        ShowToast(_settings.EnableDualSideTouchWings
+            ? "已开启左右双侧触控翼栏（适合大屏两侧单手操作）"
+            : "已隐藏双侧触控翼栏");
+    }
+
+    private void UpdateTouchWingsVisibility()
+    {
+        bool show = _settings.EnableDualSideTouchWings && FloatingBall.Visibility != Visibility.Visible;
+        Visibility vis = show ? Visibility.Visible : Visibility.Collapsed;
+        LeftTouchWing.Visibility = vis;
+        RightTouchWing.Visibility = vis;
+        ToolsWingsLabel.Text = _settings.EnableDualSideTouchWings ? "关闭翼栏" : "双侧翼栏";
+    }
+
+    private void WingPen_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        ApplyToolMode(ToolMode.Pen);
+    }
+
+    private void WingPrev_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (!_isWhiteboardMode && _isPptActive)
+            _pptSync.PreviousSlide();
+        else if (_isWhiteboardMode && _hasPdfLoaded)
+            BtnPdfPrev_Click(sender, e);
+        else if (_isWhiteboardMode && _isA4ScrollMode)
+            BtnA4Prev_Click(sender, e);
+        else if (_isWhiteboardMode)
+            BtnPrevPage_Click(sender, e);
+        else
+            ShowToast("当前处于桌面批注模式（开启 PPT 放映或切到白板可翻页）");
+    }
+
+    private void WingNext_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (!_isWhiteboardMode && _isPptActive)
+            _pptSync.NextSlide();
+        else if (_isWhiteboardMode && _hasPdfLoaded)
+            BtnPdfNext_Click(sender, e);
+        else if (_isWhiteboardMode && _isA4ScrollMode)
+            BtnA4Next_Click(sender, e);
+        else if (_isWhiteboardMode)
+            BtnNextPage_Click(sender, e);
+        else
+            ShowToast("当前处于桌面批注模式（开启 PPT 放映或切到白板可翻页）");
+    }
+
+    private void BtnOpenTouchKeyboard_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (!TouchNumericDrag.ShowTouchKeyboard())
+            ShowToast("未能唤起系统屏幕键盘，请检查系统触摸键盘服务");
     }
 
     private void BtnOpenFunctionPlot_Click(object sender, RoutedEventArgs e)

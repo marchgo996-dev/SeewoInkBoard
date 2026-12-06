@@ -20,6 +20,7 @@ public partial class PhoneCastWindow : Window
     {
         _server = server;
         InitializeComponent();
+        Services.TouchNumericDrag.AttachToWindow(this);
         RefreshNetworkList();
     }
 
@@ -32,8 +33,7 @@ public partial class PhoneCastWindow : Window
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void BtnRefreshIps_Click(object sender, RoutedEventArgs e) => RefreshNetworkList();

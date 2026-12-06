@@ -1,4 +1,7 @@
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -7,55 +10,174 @@ using System.Windows.Media;
 namespace SeewoInkBoard.Services;
 
 /// <summary>
-/// 触屏优先的上下滑动调值行为：
-/// - 所有数字输入框（TextBox）按住上下滑动即可增减数值（上滑增大、下滑减小），轻点仍可输入
-/// - 所有滑块（Slider）与数值标签支持上下滑动微调，并关闭系统长按右键圆圈干扰
+/// 全窗口触屏增强与数值滑动行为（适配 Win10 / Win11 希沃/鸿合交互大屏）：
+/// - 全局禁用长按右键圆圈、触控轻拂手势（Flicks）与系统触控水波纹，杜绝吃首笔与延迟
+/// - 所有 ScrollViewer 自动启用手指惯性滑动（PanningMode）
+/// - 所有数字输入框（TextBox）与滑块（Slider）支持上下滑动调值
+/// - 安全窗口拖动（SafeDragMove）与 Win10/Win11 原生屏幕触控键盘唤起（ITipInvocation + TabTip/osk 兜底）
 /// </summary>
 public static class TouchNumericDrag
 {
+    public static void DisableSystemTouchInterference(DependencyObject target)
+    {
+        Stylus.SetIsPressAndHoldEnabled(target, false);
+        Stylus.SetIsFlicksEnabled(target, false);
+        Stylus.SetIsTapFeedbackEnabled(target, false);
+        Stylus.SetIsTouchFeedbackEnabled(target, false);
+    }
+
     public static void AttachToWindow(Window window)
     {
-        Stylus.SetIsPressAndHoldEnabled(window, false);
+        DisableSystemTouchInterference(window);
         window.Loaded += (_, _) => AttachToTree(window);
         if (window.IsLoaded)
             AttachToTree(window);
+    }
+
+    public static void SafeDragMove(Window window, MouseButtonEventArgs e)
+    {
+        if (e.LeftButton != MouseButtonState.Pressed)
+            return;
+        try
+        {
+            window.DragMove();
+        }
+        catch
+        {
+            // Win10 触屏快速点按标题栏时可能已抬手，忽略 InvalidOperationException
+        }
     }
 
     public static void AttachToTree(DependencyObject root)
     {
         var sliders = new List<Slider>();
         var textBoxes = new List<TextBox>();
-        CollectControls(root, sliders, textBoxes);
+        var scrollViewers = new List<ScrollViewer>();
+        CollectControls(root, sliders, textBoxes, scrollViewers);
+
+        foreach (var sv in scrollViewers)
+            ConfigureTouchScrollViewer(sv);
 
         foreach (var slider in sliders)
             AttachVerticalSwipeToSlider(slider);
 
         foreach (var tb in textBoxes)
         {
+            DisableSystemTouchInterference(tb);
             if (double.TryParse(tb.Text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out _))
                 AttachVerticalSwipeToTextBox(tb);
         }
     }
 
-    private static void CollectControls(DependencyObject parent, List<Slider> sliders, List<TextBox> textBoxes)
+    private static void ConfigureTouchScrollViewer(ScrollViewer sv)
+    {
+        DisableSystemTouchInterference(sv);
+        if (sv.PanningMode == PanningMode.None)
+        {
+            bool hEnabled = sv.HorizontalScrollBarVisibility is ScrollBarVisibility.Auto or ScrollBarVisibility.Visible;
+            bool vEnabled = sv.VerticalScrollBarVisibility is ScrollBarVisibility.Auto or ScrollBarVisibility.Visible;
+            sv.PanningMode = (hEnabled && vEnabled)
+                ? PanningMode.Both
+                : (hEnabled ? PanningMode.HorizontalOnly : PanningMode.VerticalOnly);
+            sv.PanningDeceleration = 0.0015;
+        }
+    }
+
+    private static void CollectControls(
+        DependencyObject parent,
+        List<Slider> sliders,
+        List<TextBox> textBoxes,
+        List<ScrollViewer> scrollViewers)
     {
         if (parent is Slider s) sliders.Add(s);
         else if (parent is TextBox tb) textBoxes.Add(tb);
+        else if (parent is ScrollViewer sv) scrollViewers.Add(sv);
 
         int count = VisualTreeHelper.GetChildrenCount(parent);
         if (count > 0)
         {
             for (int i = 0; i < count; i++)
-                CollectControls(VisualTreeHelper.GetChild(parent, i), sliders, textBoxes);
+                CollectControls(VisualTreeHelper.GetChild(parent, i), sliders, textBoxes, scrollViewers);
             return;
         }
 
         foreach (var child in LogicalTreeHelper.GetChildren(parent))
         {
             if (child is DependencyObject d)
-                CollectControls(d, sliders, textBoxes);
+                CollectControls(d, sliders, textBoxes, scrollViewers);
         }
     }
+
+    /// <summary>
+    /// 唤起 Windows 10 / Windows 11 原生屏幕触控键盘（优先走 UIHostNoLaunch COM 接口，兼容 Win10 1809+ 免聚焦直呼）
+    /// </summary>
+    public static bool ShowTouchKeyboard()
+    {
+        try
+        {
+            string commonFiles = Environment.GetFolderPath(Environment.SpecialFolder.CommonProgramFiles);
+            string tabTipPath = Path.Combine(commonFiles, "microsoft shared", "ink", "TabTip.exe");
+            if (File.Exists(tabTipPath))
+            {
+                if (Process.GetProcessesByName("TabTip").Length == 0)
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = tabTipPath,
+                        UseShellExecute = true
+                    });
+                    Thread.Sleep(120);
+                }
+
+                try
+                {
+                    var clsid = new Guid("4ce576fa-83dc-4F88-951c-9d0782b4e376");
+                    var type = Type.GetTypeFromCLSID(clsid);
+                    if (type != null && Activator.CreateInstance(type) is ITipInvocation tip)
+                    {
+                        tip.Toggle(GetDesktopWindow());
+                        Marshal.ReleaseComObject(tip);
+                        return true;
+                    }
+                }
+                catch
+                {
+                    Process.Start(new ProcessStartInfo
+                    {
+                        FileName = tabTipPath,
+                        UseShellExecute = true
+                    });
+                    return true;
+                }
+            }
+        }
+        catch { }
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = "osk.exe",
+                UseShellExecute = true
+            });
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [ComImport]
+    [Guid("37c994e7-432b-4834-a2f7-dce1f13b834b")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface ITipInvocation
+    {
+        void Toggle(IntPtr hwnd);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetDesktopWindow();
 
     private static void AttachVerticalSwipeToSlider(Slider slider)
     {

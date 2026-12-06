@@ -175,8 +175,7 @@ public partial class SettingsWindow : Window
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e)

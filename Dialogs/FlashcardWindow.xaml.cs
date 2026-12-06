@@ -17,6 +17,7 @@ public partial class FlashcardWindow : Window
     public FlashcardWindow()
     {
         InitializeComponent();
+        Services.TouchNumericDrag.AttachToWindow(this);
         _decks = FlashcardService.LoadDecks();
         _currentDeck = _decks[0];
         RefreshDeckCombo();
@@ -92,8 +93,7 @@ public partial class FlashcardWindow : Window
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();

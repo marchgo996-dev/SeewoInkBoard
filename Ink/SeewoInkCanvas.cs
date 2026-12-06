@@ -127,6 +127,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public WhiteboardPage CurrentPage { get; private set; } = new();
     public AppSettings Settings { get; set; } = new();
+    public GeometryToolsOverlay? GeometryTools { get; set; }
 
     public ToolMode ToolMode { get; set; } = ToolMode.Pen;
     public PenStyle PenStyle { get; set; } = PenStyle.SeewoCalligraphy;
@@ -165,6 +166,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         Focusable = false;
         IsManipulationEnabled = false;
+        Services.TouchNumericDrag.DisableSystemTouchInterference(this);
 
         _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
         _laserTimer.Tick += OnLaserTick;
@@ -186,6 +188,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public void SetPage(WhiteboardPage page)
     {
         _holdShapeTimer.Stop();
+        GeometryTools?.ClearSnapFeedback();
         _activeStroke = null;
         _multiTouchStrokes.Clear();
         _activeTouchPoints.Clear();
@@ -252,6 +255,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
         return new Point((screenPos.X - CurrentPage.PanOffset.X) / z, (screenPos.Y - CurrentPage.PanOffset.Y) / z);
+    }
+
+    private Point SnapAndToLogical(Point screenPos, bool isStartOfStroke)
+    {
+        if (GeometryTools != null && ToolMode == ToolMode.Pen)
+            screenPos = GeometryTools.ApplyMagneticSnap(screenPos, isStartOfStroke);
+        return ToLogical(screenPos);
     }
 
     public void Undo()
@@ -655,6 +665,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void StartPalmErase(Point pos, double radius, int? touchId)
     {
         _holdShapeTimer.Stop();
+        GeometryTools?.ClearSnapFeedback();
         if (_isDrawing)
         {
             _isDrawing = false;
@@ -698,7 +709,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
 
         var pts = e.GetStylusPoints(this);
-        Point pos = ToLogical(e.GetPosition(this));
+        Point rawScreen = e.GetPosition(this);
+        Point pos = ToLogical(rawScreen);
 
         if (e.Inverted)
         {
@@ -717,7 +729,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         double pressure = pts.Count > 0 ? pts[0].PressureFactor : 0.5;
-        BeginInput(pos, pressure);
+        BeginInput(SnapAndToLogical(rawScreen, true), pressure);
         CaptureStylus();
         e.Handled = true;
     }
@@ -728,7 +740,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isTwoFingerPanning || _multiTouchStrokes.Count > 0)
             return;
 
-        Point pos = ToLogical(e.GetPosition(this));
+        Point rawScreen = e.GetPosition(this);
+        Point pos = ToLogical(rawScreen);
         var pts = e.GetStylusPoints(this);
 
         if (_isPalmErasing && _palmTouchId == null)
@@ -753,7 +766,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         double pressure = pts.Count > 0 ? pts[^1].PressureFactor : 0.5;
-        ContinueInput(pos, pressure);
+        ContinueInput(SnapAndToLogical(rawScreen, false), pressure);
         e.Handled = true;
     }
 
@@ -830,7 +843,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || _isPalmErasing || _isSideButtonPanning)
             return;
 
-        BeginInput(ToLogical(e.GetPosition(this)), 0.5);
+        BeginInput(SnapAndToLogical(e.GetPosition(this), true), 0.5);
         CaptureMouse();
         e.Handled = true;
     }
@@ -863,7 +876,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        Point pos = ToLogical(e.GetPosition(this));
+        Point rawScreen = e.GetPosition(this);
+        Point pos = ToLogical(rawScreen);
 
         if (_isRightButtonErasing && _isPalmErasing)
         {
@@ -881,7 +895,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isDrawing || _isErasing || _isLaserDotActive || _isLassoSelecting || _isDraggingSelection || _activeLassoHandle != LassoHandle.None)
         {
-            ContinueInput(pos, 0.5);
+            ContinueInput(SnapAndToLogical(rawScreen, false), 0.5);
             e.Handled = true;
         }
     }
@@ -1196,6 +1210,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void EndInput()
     {
         _holdShapeTimer.Stop();
+        GeometryTools?.ClearSnapFeedback();
 
         if (_activeLassoHandle != LassoHandle.None)
         {

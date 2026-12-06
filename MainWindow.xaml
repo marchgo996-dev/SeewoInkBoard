@@ -173,7 +173,7 @@
         <!-- Layer 2: 希沃笔锋高性能墨迹画布 -->
         <ink:SeewoInkCanvas x:Name="InkCanvas" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
 
-        <!-- Layer 2.2: 画布贴纸层（支持同步缩放平移，套索/鼠标模式下可拖动，长按红叉删除） -->
+        <!-- Layer 2.2: 画布贴纸层（支持同步缩放平移、双指捏合缩放旋转、单指拖动与长按复制/红叉删除） -->
         <Canvas x:Name="StickerOverlayCanvas" Background="{x:Null}" ClipToBounds="True" IsHitTestVisible="False" RenderTransformOrigin="0,0">
             <Canvas.RenderTransform>
                 <TransformGroup>
@@ -183,21 +183,31 @@
             </Canvas.RenderTransform>
         </Canvas>
 
-        <!-- Layer 2.5: 课堂聚光灯遮罩（拖动移动光圈，滚轮调节大小） -->
+        <!-- Layer 2.3: 触屏交互几何教具层（教学直尺 + 180° 量角器，靠边自动磁吸画直线/圆弧） -->
+        <ink:GeometryToolsOverlay x:Name="GeometryOverlay"/>
+
+        <!-- Layer 2.5: 课堂聚光灯 2.0（支持单指移动、双指捏合缩放、圆形/阅读条切换与暗度调节） -->
         <Grid x:Name="SpotlightLayer"
               Visibility="Collapsed"
               Background="Transparent"
               Cursor="SizeAll"
+              IsManipulationEnabled="True"
+              ManipulationStarting="Spotlight_ManipulationStarting"
+              ManipulationDelta="Spotlight_ManipulationDelta"
               MouseLeftButtonDown="Spotlight_MouseDown"
               MouseMove="Spotlight_MouseMove"
               MouseLeftButtonUp="Spotlight_MouseUp"
               MouseWheel="Spotlight_MouseWheel">
             <Path x:Name="SpotlightMaskPath" Fill="#BA000000"/>
-            <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,24,0,0"
+            <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0"
                     Background="{DynamicResource DockBgBrush}" BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,6">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="聚光灯：拖动移动，滚轮缩放" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,10,0"/>
-                    <Button Content="关闭聚光灯" Style="{StaticResource PillButtonStyle}" Background="#38EF4444" Foreground="#FFFCA5A5" Padding="8,4" Click="BtnCloseSpotlight_Click"/>
+                    <TextBlock Text="聚光灯（拖动/双指缩放）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button x:Name="BtnSpotlightMode" Content="切换阅读条" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightMode_Click"/>
+                    <Button Content="− 缩小" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightSmaller_Click"/>
+                    <Button Content="+ 放大" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightLarger_Click"/>
+                    <Button x:Name="BtnSpotlightDim" Content="暗度：标准" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightDim_Click"/>
+                    <Button Content="关闭" Style="{StaticResource PillButtonStyle}" Background="#38EF4444" Foreground="#FFFCA5A5" Padding="10,5" Margin="6,3,0,3" Click="BtnCloseSpotlight_Click"/>
                 </StackPanel>
             </Border>
         </Grid>
@@ -268,6 +278,85 @@
                 ToolTip="PPT 下一页（自动保存本页笔迹）">
             <ic:SymbolIcon Symbol="ChevronRight" FontSize="22"/>
         </Button>
+
+        <!-- Layer 4.5: 大屏左右双侧触控随手翼栏（站在 86 寸大屏任意一侧即可单手切笔/橡皮/撤销/翻页） -->
+        <Border x:Name="LeftTouchWing"
+                Visibility="Collapsed"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Center"
+                Margin="10,0,0,0"
+                Background="{DynamicResource DockBgBrush}"
+                BorderBrush="{DynamicResource DockBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Padding="4,6">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.32"/>
+            </Border.Effect>
+            <StackPanel>
+                <ToggleButton x:Name="WingLeftPenBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
+                    <ic:SymbolIcon Symbol="InkingTool" FontSize="19"/>
+                </ToggleButton>
+                <ToggleButton x:Name="WingLeftEraserBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="ToolEraser_Click" ToolTip="橡皮擦">
+                    <ic:SymbolIcon Symbol="Eraser" FontSize="19"/>
+                </ToggleButton>
+                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="BtnUndo_Click" ToolTip="撤销">
+                    <ic:SymbolIcon Symbol="ArrowUndo" FontSize="19"/>
+                </Button>
+                <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="6,4"/>
+                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingPrev_Click" ToolTip="上一页（白板/PDF/A4/PPT 自适应）">
+                    <ic:SymbolIcon Symbol="ChevronLeft" FontSize="19"/>
+                </Button>
+                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingNext_Click" ToolTip="下一页（白板/PDF/A4/PPT 自适应）">
+                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="19"/>
+                </Button>
+                <ToggleButton x:Name="WingLeftBoardBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="BtnWhiteboardMode_Click" ToolTip="切换白板 / 桌面批注">
+                    <ic:SymbolIcon Symbol="Whiteboard" FontSize="19"/>
+                </ToggleButton>
+                <Button Width="44" Height="34" Margin="0,2,0,0" Style="{StaticResource IcaDockButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="隐藏双侧翼栏">
+                    <ic:SymbolIcon Symbol="Dismiss" FontSize="14"/>
+                </Button>
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="RightTouchWing"
+                Visibility="Collapsed"
+                HorizontalAlignment="Right"
+                VerticalAlignment="Center"
+                Margin="0,0,10,0"
+                Background="{DynamicResource DockBgBrush}"
+                BorderBrush="{DynamicResource DockBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="16"
+                Padding="4,6">
+            <Border.Effect>
+                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.32"/>
+            </Border.Effect>
+            <StackPanel>
+                <ToggleButton x:Name="WingRightPenBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
+                    <ic:SymbolIcon Symbol="InkingTool" FontSize="19"/>
+                </ToggleButton>
+                <ToggleButton x:Name="WingRightEraserBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="ToolEraser_Click" ToolTip="橡皮擦">
+                    <ic:SymbolIcon Symbol="Eraser" FontSize="19"/>
+                </ToggleButton>
+                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="BtnUndo_Click" ToolTip="撤销">
+                    <ic:SymbolIcon Symbol="ArrowUndo" FontSize="19"/>
+                </Button>
+                <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="6,4"/>
+                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingPrev_Click" ToolTip="上一页（白板/PDF/A4/PPT 自适应）">
+                    <ic:SymbolIcon Symbol="ChevronLeft" FontSize="19"/>
+                </Button>
+                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingNext_Click" ToolTip="下一页（白板/PDF/A4/PPT 自适应）">
+                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="19"/>
+                </Button>
+                <ToggleButton x:Name="WingRightBoardBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="BtnWhiteboardMode_Click" ToolTip="切换白板 / 桌面批注">
+                    <ic:SymbolIcon Symbol="Whiteboard" FontSize="19"/>
+                </ToggleButton>
+                <Button Width="44" Height="34" Margin="0,2,0,0" Style="{StaticResource IcaDockButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="隐藏双侧翼栏">
+                    <ic:SymbolIcon Symbol="Dismiss" FontSize="14"/>
+                </Button>
+            </StackPanel>
+        </Border>
 
         <!-- Layer 5: 底部悬浮工具栏与弹出面板 -->
         <Canvas x:Name="UiOverlayCanvas">
@@ -604,6 +693,31 @@
                                     <TextBlock x:Name="ToolsMemLabel" Text="内存优化" FontSize="10.5" HorizontalAlignment="Center" Margin="0,5,0,0"/>
                                 </StackPanel>
                             </Button>
+
+                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenRuler_Click" ToolTip="触屏教学直尺（靠边自动磁吸画直线，支持双指旋转缩放）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Ruler" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="教学直尺" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenProtractor_Click" ToolTip="触屏 180° 量角器（可动测角线 + 靠弧边磁吸画标准圆弧）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="CompassNorthwest" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="量角器" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="开启/关闭大屏左右双侧随手触控翼栏">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="SlideLayout" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="ToolsWingsLabel" Text="双侧翼栏" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenTouchKeyboard_Click" ToolTip="唤起 Windows 屏幕触控键盘（适配无实体键盘教学一体机）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Keyboard" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="触屏键盘" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Button>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -635,7 +749,7 @@
                         </DockPanel>
 
                         <!-- 贴纸夹标签栏 -->
-                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" Margin="0,0,0,8">
+                        <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled" PanningMode="HorizontalOnly" Margin="0,0,0,8">
                             <StackPanel x:Name="StickerFoldersPanel" Orientation="Horizontal"/>
                         </ScrollViewer>
 
@@ -649,7 +763,7 @@
 
                         <!-- 贴纸缩略图列表 -->
                         <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Height="186" Padding="6">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
                                 <Grid>
                                     <WrapPanel x:Name="StickerThumbPanel"/>
                                     <TextBlock x:Name="StickerEmptyHint" Text="当前贴纸夹暂无贴纸，可用套索圈选后存为贴纸" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -1101,21 +1215,23 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- 收起后的悬浮球 -->
+            <!-- 收起后的全屏可拖动贴边悬浮球 -->
             <Border x:Name="FloatingBall"
                     Visibility="Collapsed"
                     Canvas.Right="28"
                     Canvas.Bottom="28"
-                    Width="56"
-                    Height="56"
-                    CornerRadius="28"
+                    Width="60"
+                    Height="60"
+                    CornerRadius="30"
                     Background="{DynamicResource AccentGradientBrush}"
                     BorderBrush="#77FFFFFF"
                     BorderThickness="2"
                     Cursor="Hand"
                     RenderTransformOrigin="0.5,0.5"
-                    ToolTip="点击展开教学白板工具栏"
-                    MouseLeftButtonUp="FloatingBall_Click">
+                    ToolTip="轻点展开工具栏 / 按住可拖动并自动贴边"
+                    MouseLeftButtonDown="FloatingBall_MouseDown"
+                    MouseMove="FloatingBall_MouseMove"
+                    MouseLeftButtonUp="FloatingBall_MouseUp">
                 <Border.RenderTransform>
                     <ScaleTransform x:Name="BallScale" ScaleX="1" ScaleY="1"/>
                 </Border.RenderTransform>

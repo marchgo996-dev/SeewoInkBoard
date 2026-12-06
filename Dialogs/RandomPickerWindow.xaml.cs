@@ -18,6 +18,7 @@ public partial class RandomPickerWindow : Window
     public RandomPickerWindow()
     {
         InitializeComponent();
+        Services.TouchNumericDrag.AttachToWindow(this);
         RebuildPool();
         _rollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
         _rollTimer.Tick += RollTimer_Tick;
@@ -31,8 +32,7 @@ public partial class RandomPickerWindow : Window
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();

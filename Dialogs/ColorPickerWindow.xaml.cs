@@ -21,13 +21,13 @@ public partial class ColorPickerWindow : Window
     {
         InitializeComponent();
         SelectedColor = initialColor;
+        Services.TouchNumericDrag.AttachToWindow(this);
         Loaded += (_, _) => ApplyColorToUi(initialColor, updateHex: true);
     }
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ButtonState == MouseButtonState.Pressed)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void ApplyColorToUi(Color c, bool updateHex)

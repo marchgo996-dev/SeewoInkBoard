@@ -101,6 +101,14 @@ public partial class MainWindow : Window
     private bool _isSpotlightDragging;
     private Point _spotlightCenter = new(640, 360);
     private double _spotlightRadius = 155.0;
+    private bool _isSpotlightBarMode;
+    private int _spotlightDimLevel = 1;
+
+    private bool _isDraggingFloatingBall;
+    private bool _floatingBallMoved;
+    private Point _ballDragStart;
+    private double _ballStartLeft;
+    private double _ballStartTop;
 
     private int _currentBoardPageIndex;
     private bool _isWhiteboardMode;
@@ -433,8 +441,10 @@ public partial class MainWindow : Window
         BtnStyleLaser.IsChecked = false;
         SyncPenPopoverFromSettings();
 
+        InkCanvas.GeometryTools = GeometryOverlay;
         ApplyBoardAndDisplaySettings();
         ApplyToolbarVisibility();
+        UpdateTouchWingsVisibility();
         SnapDockToEdge(_settings.DockSnapMode, animate: false);
 
         _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
@@ -874,6 +884,15 @@ public partial class MainWindow : Window
         BtnRedo.IsEnabled = InkCanvas.CurrentPage.CanRedo;
         PageIndicatorText.Text = $"{_currentBoardPageIndex + 1} / {_boardPages.Count}";
         PptPageIndicatorText.Text = $"PPT {_currentPptSlide}/{_totalPptSlides}";
+
+        bool isPen = InkCanvas.ToolMode == ToolMode.Pen;
+        bool isEraser = InkCanvas.ToolMode == ToolMode.Eraser;
+        WingLeftPenBtn.IsChecked = isPen;
+        WingRightPenBtn.IsChecked = isPen;
+        WingLeftEraserBtn.IsChecked = isEraser;
+        WingRightEraserBtn.IsChecked = isEraser;
+        WingLeftBoardBtn.IsChecked = _isWhiteboardMode;
+        WingRightBoardBtn.IsChecked = _isWhiteboardMode;
     }
 
     private void UpdateStatusBadge()
@@ -1440,16 +1459,28 @@ public partial class MainWindow : Window
 
         try
         {
-            int width = (int)Math.Max(1, ActualWidth);
-            int height = (int)Math.Max(1, ActualHeight);
-            var rtb = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-            rtb.Render(RootGrid);
+            BitmapSource bmp;
+            if (!_isWhiteboardMode && !_isMiniBoardOpen)
+            {
+                Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                bmp = CaptureLiveScreenRegion(new Rect(0, 0, Math.Max(1, ActualWidth), Math.Max(1, ActualHeight)))
+                      ?? throw new InvalidOperationException("无法捕获当前屏幕画面");
+            }
+            else
+            {
+                var dpi = VisualTreeHelper.GetDpi(this);
+                int width = Math.Max(1, (int)Math.Round(ActualWidth * dpi.DpiScaleX));
+                int height = Math.Max(1, (int)Math.Round(ActualHeight * dpi.DpiScaleY));
+                var rtb = new RenderTargetBitmap(width, height, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+                rtb.Render(RootGrid);
+                bmp = rtb;
+            }
 
             var encoder = new PngBitmapEncoder();
-            encoder.Frames.Add(BitmapFrame.Create(rtb));
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
             using var fs = File.Create(dlg.FileName);
             encoder.Save(fs);
-            ShowToast($"已保存截图：{System.IO.Path.GetFileName(dlg.FileName)}");
+            ShowToast($"已保存高清截图：{System.IO.Path.GetFileName(dlg.FileName)}");
         }
         finally
         {
@@ -1474,6 +1505,8 @@ public partial class MainWindow : Window
         SpotlightLayer.Visibility = Visibility.Collapsed;
         PptLeftFlipBtn.Visibility = Visibility.Collapsed;
         PptRightFlipBtn.Visibility = Visibility.Collapsed;
+        LeftTouchWing.Visibility = Visibility.Collapsed;
+        RightTouchWing.Visibility = Visibility.Collapsed;
         LassoActionBar.Visibility = Visibility.Collapsed;
         _phoneCastWindow?.Hide();
 
@@ -1499,11 +1532,92 @@ public partial class MainWindow : Window
         DockContainer.BeginAnimation(OpacityProperty, fade);
     }
 
-    private void FloatingBall_Click(object sender, MouseButtonEventArgs e)
+    private void FloatingBall_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _isDraggingFloatingBall = true;
+        _floatingBallMoved = false;
+        FloatingBall.BeginAnimation(Canvas.LeftProperty, null);
+        _ballDragStart = e.GetPosition(UiOverlayCanvas);
+
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+
+        double left = Canvas.GetLeft(FloatingBall);
+        if (double.IsNaN(left))
+        {
+            double right = Canvas.GetRight(FloatingBall);
+            if (double.IsNaN(right)) right = 28;
+            left = w - FloatingBall.Width - right;
+            Canvas.SetRight(FloatingBall, double.NaN);
+            Canvas.SetLeft(FloatingBall, left);
+        }
+
+        double top = Canvas.GetTop(FloatingBall);
+        if (double.IsNaN(top))
+        {
+            double bottom = Canvas.GetBottom(FloatingBall);
+            if (double.IsNaN(bottom)) bottom = 28;
+            top = h - FloatingBall.Height - bottom;
+            Canvas.SetBottom(FloatingBall, double.NaN);
+            Canvas.SetTop(FloatingBall, top);
+        }
+
+        _ballStartLeft = left;
+        _ballStartTop = top;
+        FloatingBall.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void FloatingBall_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingFloatingBall) return;
+        Point cur = e.GetPosition(UiOverlayCanvas);
+        double dx = cur.X - _ballDragStart.X;
+        double dy = cur.Y - _ballDragStart.Y;
+        if (!_floatingBallMoved && (dx * dx + dy * dy) > 64.0)
+            _floatingBallMoved = true;
+
+        if (_floatingBallMoved)
+        {
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            Canvas.SetLeft(FloatingBall, Math.Clamp(_ballStartLeft + dx, 8, Math.Max(8, w - FloatingBall.Width - 8)));
+            Canvas.SetTop(FloatingBall, Math.Clamp(_ballStartTop + dy, 8, Math.Max(8, h - FloatingBall.Height - 8)));
+        }
+        e.Handled = true;
+    }
+
+    private void FloatingBall_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isDraggingFloatingBall) return;
+        _isDraggingFloatingBall = false;
+        FloatingBall.ReleaseMouseCapture();
+        e.Handled = true;
+
+        if (_floatingBallMoved)
+        {
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double curLeft = Canvas.GetLeft(FloatingBall);
+            double targetLeft = (curLeft + FloatingBall.Width * 0.5 < w * 0.5)
+                ? 18.0
+                : Math.Max(18.0, w - FloatingBall.Width - 18.0);
+            var snapAnim = new DoubleAnimation(curLeft, targetLeft, TimeSpan.FromMilliseconds(200))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            FloatingBall.BeginAnimation(Canvas.LeftProperty, snapAnim);
+            return;
+        }
+
+        ExpandFromFloatingBall();
+    }
+
+    private void ExpandFromFloatingBall()
     {
         FloatingBall.Visibility = Visibility.Collapsed;
         DockContainer.Visibility = Visibility.Visible;
         StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTouchWingsVisibility();
         if (_isPptActive)
         {
             PptLeftFlipBtn.Visibility = Visibility.Visible;

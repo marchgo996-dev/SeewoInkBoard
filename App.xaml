@@ -44,21 +44,22 @@
         <SolidColorBrush x:Key="IcaActiveBgBrush" Color="#1C2563EB"/>
         <SolidColorBrush x:Key="IcaDividerBrush" Color="#240F172A"/>
 
-        <!-- Modern Minimalist Slider Style -->
+        <!-- Modern Touch-First Slider Style -->
         <Style TargetType="Slider">
-            <Setter Property="Height" Value="20"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
-                        <Grid VerticalAlignment="Center">
-                            <Border Height="4" CornerRadius="2" Background="{DynamicResource IcaDividerBrush}" VerticalAlignment="Center"/>
+                        <Grid VerticalAlignment="Center" Background="Transparent">
+                            <Border Height="6" CornerRadius="3" Background="{DynamicResource IcaDividerBrush}" VerticalAlignment="Center"/>
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Command="Slider.DecreaseLarge" IsTabStop="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" CornerRadius="2" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                                <Border Height="6" CornerRadius="3" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
@@ -67,16 +68,16 @@
                                     <RepeatButton Command="Slider.IncreaseLarge" IsTabStop="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="4" Background="Transparent"/>
+                                                <Border Height="24" Background="Transparent"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
                                 </Track.IncreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb Width="14" Height="14" Cursor="Hand">
+                                    <Thumb Width="22" Height="22" Cursor="Hand">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Border CornerRadius="7" Background="White" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2">
+                                                <Border CornerRadius="11" Background="White" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2.5">
                                                     <Border.Effect>
                                                         <DropShadowEffect Color="Black" BlurRadius="6" ShadowDepth="1" Opacity="0.35"/>
                                                     </Border.Effect>
@@ -156,19 +157,23 @@
 
         <!-- Color Swatch Button -->
         <Style x:Key="ColorSwatchStyle" TargetType="Button">
-            <Setter Property="Width" Value="26"/>
-            <Setter Property="Height" Value="26"/>
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
             <Setter Property="Margin" Value="3"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Outer" CornerRadius="13" BorderThickness="2" BorderBrush="{DynamicResource DockBorderBrush}" Padding="2">
+                        <Border x:Name="Outer" CornerRadius="15" BorderThickness="2" BorderBrush="{DynamicResource DockBorderBrush}" Padding="2">
                             <Ellipse Fill="{TemplateBinding Background}"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Outer" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Outer" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Outer" Property="Padding" Value="3.5"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -178,16 +183,16 @@
 
         <!-- Thickness Preset Button -->
         <Style x:Key="GnThicknessPresetStyle" TargetType="ToggleButton">
-            <Setter Property="Width" Value="30"/>
-            <Setter Property="Height" Value="30"/>
-            <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="Width" Value="36"/>
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Margin" Value="3,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="Bd" CornerRadius="15" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1.5">
+                        <Border x:Name="Bd" CornerRadius="18" Background="{TemplateBinding Background}" BorderBrush="Transparent" BorderThickness="1.5">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -241,9 +246,9 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <Grid Width="42" Height="22">
-                            <Border x:Name="Track" CornerRadius="11" Background="{DynamicResource PillBgBrush}" BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1"/>
-                            <Ellipse x:Name="Knob" Width="14" Height="14" Fill="{DynamicResource TextMutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        <Grid Width="48" Height="26" Background="Transparent">
+                            <Border x:Name="Track" CornerRadius="13" Background="{DynamicResource PillBgBrush}" BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1"/>
+                            <Ellipse x:Name="Knob" Width="18" Height="18" Fill="{DynamicResource TextMutedBrush}" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="4,0,0,0"/>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">

@@ -8,7 +8,6 @@ public partial class ToolbarEditorWindow : Window
 {
     public static readonly (string Key, string Label)[] EditableTools =
     [
-        ("Cursor", "鼠标（穿透桌面）"),
         ("Shape", "图形（几何与函数绘图）"),
         ("Lasso", "套索 / 方形套索"),
         ("Eraser", "橡皮擦"),
@@ -28,6 +27,7 @@ public partial class ToolbarEditorWindow : Window
     public ToolbarEditorWindow(IEnumerable<string> currentHidden)
     {
         InitializeComponent();
+        Services.TouchNumericDrag.AttachToWindow(this);
         var hiddenSet = new HashSet<string>(currentHidden, StringComparer.OrdinalIgnoreCase);
         HiddenToolKeys = hiddenSet.ToList();
 
@@ -48,8 +48,7 @@ public partial class ToolbarEditorWindow : Window
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left)
-            DragMove();
+        Services.TouchNumericDrag.SafeDragMove(this, e);
     }
 
     private void BtnReset_Click(object sender, RoutedEventArgs e)
