@@ -525,7 +525,7 @@ public static class SeewoStrokeAlgorithm
             }),
             ToolMode.ShapeStar => BuildStarGeometry(rect),
             ToolMode.ShapeAxes => BuildCoordinateAxesGeometry(rect, Math.Max(stroke.BaseThickness * 2.4, 10.0)),
-            ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline or ToolMode.RecognizedParabola =>
+            ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline or ToolMode.RecognizedParabola or ToolMode.RecognizedArc or ToolMode.RecognizedCurve =>
                 BuildCustomPathGeometry(stroke.CustomPathPoints, stroke.IsCustomPathClosed),
             _ => new LineGeometry(a, b)
         };
@@ -806,30 +806,46 @@ public static class SeewoStrokeAlgorithm
             }
         }
 
-        // 3. 开放曲线识别：比较抛物线拟合与折线拟合误差（修复开口小的抛物线被误判为折线）
+        // 3. 开放曲线与折线识别：圆弧 / 抛物线 / 折线 / 平滑曲线（S形、波浪线、任意光滑曲线）
         var polyLine = SimplifyRdp(pts, diag * 0.055);
         double polyAvgErr = polyLine.Count >= 3 ? ComputeAverageDistanceToPolyline(pts, polyLine) : double.MaxValue;
+        bool hasSharpCorners = HasSharpInteriorCorners(pts, polyLine);
 
-        if (TryFitParabola(pts, bboxW, bboxH, diag, cfg.Sensitivity, out var parabolaPts, out double parabolaRms, out Point parabolaVertex))
+        bool hasArc = TryFitCircularArc(pts, diag, cfg.Sensitivity, out var arcThreePts, out var arcSamplePts, out double arcRms);
+        bool hasParabola = TryFitParabola(pts, bboxW, bboxH, diag, cfg.Sensitivity, out var parabolaPts, out double parabolaRms, out Point parabolaVertex);
+
+        // 3a. 标准圆弧（如四分之一圆、半圆、优弧，等曲率明显优于折线且不差于抛物线）
+        if (hasArc && (!hasParabola || arcRms <= parabolaRms * 0.92) && (!hasSharpCorners || arcRms < polyAvgErr * 0.72))
         {
-            // 若抛物线拟合误差明显优于或接近折线（尤其是窄开口 U 形平滑转弯），优先识别为抛物线
-            if (polyLine.Count != 3 || parabolaRms <= polyAvgErr * 1.25)
-            {
-                stroke.ShapeMode = ToolMode.RecognizedParabola;
-                stroke.CustomPathPoints = parabolaPts;
-                stroke.IsCustomPathClosed = false;
-                stroke.IsRecognizedByHold = true;
-                stroke.RecognizedCenter = parabolaVertex;
-                stroke.RecognizedDragOrigin = end;
-                stroke.RecognizedBasePoints = new List<Point>(parabolaPts);
-                RebuildShapeGeometry(stroke);
-                recognizedLabel = "抛物线";
-                return true;
-            }
+            stroke.ShapeMode = ToolMode.RecognizedArc;
+            stroke.CustomPathPoints = arcSamplePts;
+            stroke.IsCustomPathClosed = false;
+            stroke.IsRecognizedByHold = true;
+            stroke.RecognizedCenter = arcThreePts[1];
+            stroke.RecognizedDragOrigin = end;
+            stroke.RecognizedBasePoints = new List<Point>(arcThreePts); // [起点, 弧上中点, 终点]
+            RebuildShapeGeometry(stroke);
+            recognizedLabel = "圆弧";
+            return true;
         }
 
-        // 4. 开放折线识别（2~6 段折线，如 V 形、Z 形、直角折线、阶梯线）
-        if (polyLine.Count is >= 3 and <= 7 && polyAvgErr <= diag * 0.036 * cfg.Sensitivity)
+        // 3b. 抛物线
+        if (hasParabola && (polyLine.Count != 3 || !hasSharpCorners || parabolaRms <= polyAvgErr * 1.15))
+        {
+            stroke.ShapeMode = ToolMode.RecognizedParabola;
+            stroke.CustomPathPoints = parabolaPts;
+            stroke.IsCustomPathClosed = false;
+            stroke.IsRecognizedByHold = true;
+            stroke.RecognizedCenter = parabolaVertex;
+            stroke.RecognizedDragOrigin = end;
+            stroke.RecognizedBasePoints = new List<Point>(parabolaPts);
+            RebuildShapeGeometry(stroke);
+            recognizedLabel = "抛物线";
+            return true;
+        }
+
+        // 3c. 带明显尖角转折的开放折线（V形、L形、Z形、阶梯线）
+        if (polyLine.Count is >= 3 and <= 7 && hasSharpCorners && polyAvgErr <= diag * 0.034 * cfg.Sensitivity)
         {
             var snapped = cfg.SnapAxis ? SnapPolygonEdges(polyLine, closed: false, angleTolDeg: 7.0) : polyLine;
             stroke.ShapeMode = ToolMode.RecognizedPolyline;
@@ -842,6 +858,21 @@ public static class SeewoStrokeAlgorithm
             stroke.RecognizedBasePoints = new List<Point>(snapped);
             RebuildShapeGeometry(stroke);
             recognizedLabel = $"折线（{snapped.Count - 1}段）";
+            return true;
+        }
+
+        // 3d. 平滑曲线识别（S形曲线、三次曲线、正弦波浪线、任意圆润弯曲曲线；过滤来回涂抹擦除手势）
+        if (TryBuildSmoothCurve(pts, arcLen, chord, diag, out var curveKnots, out var smoothCurvePts))
+        {
+            stroke.ShapeMode = ToolMode.RecognizedCurve;
+            stroke.CustomPathPoints = smoothCurvePts;
+            stroke.IsCustomPathClosed = false;
+            stroke.IsRecognizedByHold = true;
+            stroke.RecognizedCenter = ComputeCentroid(curveKnots);
+            stroke.RecognizedDragOrigin = end;
+            stroke.RecognizedBasePoints = curveKnots;
+            RebuildShapeGeometry(stroke);
+            recognizedLabel = "曲线";
             return true;
         }
 
@@ -968,6 +999,39 @@ public static class SeewoStrokeAlgorithm
                 stroke.ShapeStart = new Point(c.X - newRx, c.Y - newRy);
                 stroke.ShapeEnd = new Point(c.X + newRx, c.Y + newRy);
             }
+            RebuildShapeGeometry(stroke);
+            return;
+        }
+
+        // 圆弧：识别后继续拖动笔尖时，起点与弯曲比例联动跟随
+        if (stroke.ShapeMode == ToolMode.RecognizedArc && stroke.RecognizedBasePoints is { Count: 3 })
+        {
+            Point p0 = stroke.RecognizedBasePoints[0];
+            Point oldEnd = stroke.RecognizedBasePoints[2];
+            Point oldMid = stroke.RecognizedBasePoints[1];
+            Vector oldChord = oldEnd - p0;
+            Vector newChord = currentPos - p0;
+            if (oldChord.Length > 8.0 && newChord.Length > 8.0)
+            {
+                double scale = newChord.Length / oldChord.Length;
+                double rot = Math.Atan2(newChord.Y, newChord.X) - Math.Atan2(oldChord.Y, oldChord.X);
+                Vector relMid = oldMid - p0;
+                double cos = Math.Cos(rot), sin = Math.Sin(rot);
+                Point nextMid = new(
+                    p0.X + (relMid.X * cos - relMid.Y * sin) * scale,
+                    p0.Y + (relMid.X * sin + relMid.Y * cos) * scale);
+                stroke.RecognizedBasePoints = [p0, nextMid, currentPos];
+                stroke.CustomPathPoints = BuildThreePointArcPoints(p0, nextMid, currentPos);
+                RebuildShapeGeometry(stroke);
+            }
+            return;
+        }
+
+        // 平滑曲线：识别后拖动笔尖时，直接调整末端控制节点并实时重算插值平滑样条
+        if (stroke.ShapeMode == ToolMode.RecognizedCurve && stroke.RecognizedBasePoints is { Count: >= 3 })
+        {
+            stroke.RecognizedBasePoints[^1] = currentPos;
+            stroke.CustomPathPoints = BuildSmoothSplineThroughKnots(stroke.RecognizedBasePoints);
             RebuildShapeGeometry(stroke);
             return;
         }
@@ -1726,6 +1790,12 @@ public static class SeewoStrokeAlgorithm
                 stroke.CustomPathPoints[i] += delta;
         }
 
+        if (stroke.RecognizedBasePoints != null)
+        {
+            for (int i = 0; i < stroke.RecognizedBasePoints.Count; i++)
+                stroke.RecognizedBasePoints[i] += delta;
+        }
+
         if (stroke.CachedGeometry != null)
         {
             var cloned = stroke.CachedGeometry.Clone();
@@ -1774,6 +1844,12 @@ public static class SeewoStrokeAlgorithm
         {
             for (int i = 0; i < stroke.CustomPathPoints.Count; i++)
                 stroke.CustomPathPoints[i] = matrix.Transform(stroke.CustomPathPoints[i]);
+        }
+
+        if (stroke.RecognizedBasePoints != null)
+        {
+            for (int i = 0; i < stroke.RecognizedBasePoints.Count; i++)
+                stroke.RecognizedBasePoints[i] = matrix.Transform(stroke.RecognizedBasePoints[i]);
         }
 
         if (stroke.CachedGeometry != null)
@@ -1837,6 +1913,22 @@ public static class SeewoStrokeAlgorithm
         if (stroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
             return [stroke.ShapeStart, stroke.ShapeEnd];
 
+        // 正圆：仅显示圆周上上、右、下、左 4 个点，无外框，拖动永远保持严格正圆！
+        if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.IsRecognizedPerfectCircle)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            double cx = r.Left + r.Width * 0.5;
+            double cy = r.Top + r.Height * 0.5;
+            double rad = (r.Width + r.Height) * 0.25;
+            return
+            [
+                new Point(cx, cy - rad), // 0: 上
+                new Point(cx + rad, cy), // 1: 右
+                new Point(cx, cy + rad), // 2: 下
+                new Point(cx - rad, cy)  // 3: 左
+            ];
+        }
+
         if (stroke.ShapeMode == ToolMode.ShapeTriangle)
         {
             var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
@@ -1869,6 +1961,12 @@ public static class SeewoStrokeAlgorithm
             ];
         }
 
+        if (stroke.ShapeMode is ToolMode.RecognizedArc or ToolMode.RecognizedCurve &&
+            stroke.RecognizedBasePoints is { Count: >= 3 })
+        {
+            return stroke.RecognizedBasePoints.ToArray();
+        }
+
         if (stroke.ShapeMode is ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline &&
             stroke.CustomPathPoints is { Count: >= 2 } &&
             !stroke.IsRecognizedRectangle)
@@ -1876,7 +1974,7 @@ public static class SeewoStrokeAlgorithm
             return stroke.CustomPathPoints.ToArray();
         }
 
-        // 框体类图形（矩形、圆角矩形、椭圆/圆、菱形、五角星、坐标系，以及识别出的标准矩形）：8 个框点控制点
+        // 框体类图形（矩形、圆角矩形、椭圆、菱形、五角星、坐标系，以及识别出的标准矩形）：8 个框点控制点
         Rect box = stroke.IsRecognizedRectangle && stroke.CustomPathPoints is { Count: >= 4 }
             ? ComputeBounds(stroke.CustomPathPoints)
             : new Rect(stroke.ShapeStart, stroke.ShapeEnd);
@@ -1910,6 +2008,21 @@ public static class SeewoStrokeAlgorithm
                 stroke.ShapeStart = snapAxis ? SnapLineEndpoint(stroke.ShapeEnd, newPos, 5.0) : newPos;
             else
                 stroke.ShapeEnd = snapAxis ? SnapLineEndpoint(stroke.ShapeStart, newPos, 5.0) : newPos;
+            RebuildShapeGeometry(stroke);
+            return controlIndex;
+        }
+
+        // 1.5 正圆：圆心固定，圆周严丝合缝穿过手指位置，永远保持严格正圆不变成椭圆！
+        if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.IsRecognizedPerfectCircle)
+        {
+            var rBox = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            Point center = new(rBox.Left + rBox.Width * 0.5, rBox.Top + rBox.Height * 0.5);
+            double radius = Math.Max(8.0, Distance(center, newPos));
+            stroke.ShapeStart = new Point(center.X - radius, center.Y - radius);
+            stroke.ShapeEnd = new Point(center.X + radius, center.Y + radius);
+            stroke.RecognizedCenter = center;
+            stroke.RecognizedBaseRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            stroke.IsRecognizedPerfectCircle = true;
             RebuildShapeGeometry(stroke);
             return controlIndex;
         }
@@ -1958,6 +2071,35 @@ public static class SeewoStrokeAlgorithm
             stroke.CustomPathPoints = curve;
             stroke.RecognizedBasePoints = new List<Point>(curve);
             RebuildShapeGeometry(stroke);
+            return controlIndex;
+        }
+
+        // 3.5 圆弧：3 个圆弧控制点（0=起点，1=弧顶弯曲度控制点，2=终点），三点唯一确定精确圆弧！
+        if (stroke.ShapeMode == ToolMode.RecognizedArc && stroke.RecognizedBasePoints is { Count: 3 })
+        {
+            if (controlIndex < 3)
+            {
+                stroke.RecognizedBasePoints[controlIndex] = newPos;
+                stroke.CustomPathPoints = BuildThreePointArcPoints(
+                    stroke.RecognizedBasePoints[0],
+                    stroke.RecognizedBasePoints[1],
+                    stroke.RecognizedBasePoints[2]);
+                stroke.RecognizedCenter = stroke.RecognizedBasePoints[1];
+                RebuildShapeGeometry(stroke);
+            }
+            return controlIndex;
+        }
+
+        // 3.6 平滑曲线：拖动任意插值控制节点，向心样条曲线实时平滑穿过所有节点！
+        if (stroke.ShapeMode == ToolMode.RecognizedCurve && stroke.RecognizedBasePoints is { Count: >= 3 })
+        {
+            if (controlIndex < stroke.RecognizedBasePoints.Count)
+            {
+                stroke.RecognizedBasePoints[controlIndex] = newPos;
+                stroke.CustomPathPoints = BuildSmoothSplineThroughKnots(stroke.RecognizedBasePoints);
+                stroke.RecognizedCenter = ComputeCentroid(stroke.RecognizedBasePoints);
+                RebuildShapeGeometry(stroke);
+            }
             return controlIndex;
         }
 
@@ -2034,6 +2176,291 @@ public static class SeewoStrokeAlgorithm
 
         RebuildShapeGeometry(stroke);
         return nextIndex;
+    }
+
+    private static bool HasSharpInteriorCorners(List<Point> pts, List<Point> poly)
+    {
+        if (poly.Count < 3 || pts.Count < 7)
+            return false;
+
+        int win = Math.Clamp(pts.Count / 14, 2, 6);
+        for (int k = 1; k < poly.Count - 1; k++)
+        {
+            Point corner = poly[k];
+            int bestIdx = 0;
+            double bestD = double.MaxValue;
+            for (int i = 0; i < pts.Count; i++)
+            {
+                double d = Distance(pts[i], corner);
+                if (d < bestD) { bestD = d; bestIdx = i; }
+            }
+
+            int iPrev = Math.Max(0, bestIdx - win);
+            int iNext = Math.Min(pts.Count - 1, bestIdx + win);
+            Vector v1 = pts[bestIdx] - pts[iPrev];
+            Vector v2 = pts[iNext] - pts[bestIdx];
+            if (v1.Length < 4.0 || v2.Length < 4.0)
+                return false;
+            v1.Normalize();
+            v2.Normalize();
+            double dot = Math.Clamp(Vector.Multiply(v1, v2), -1.0, 1.0);
+            double turnDeg = Math.Acos(dot) * 180.0 / Math.PI;
+            // 若内部折点在局部窗口内转角不足 34°，说明是圆滑过渡曲线而非尖角折线
+            if (turnDeg < 34.0)
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TryFitCircularArc(
+        List<Point> pts,
+        double diag,
+        double sensitivity,
+        out List<Point> threePts,
+        out List<Point> sampledArc,
+        out double rmsErr)
+    {
+        threePts = [];
+        sampledArc = [];
+        rmsErr = double.MaxValue;
+        if (pts.Count < 8)
+            return false;
+
+        // 中心化 Kåsa 最小二乘拟合圆心与半径
+        double mx = 0, my = 0;
+        foreach (var p in pts) { mx += p.X; my += p.Y; }
+        mx /= pts.Count;
+        my /= pts.Count;
+
+        double suu = 0, suv = 0, svv = 0, suuu = 0, svvv = 0, suvv = 0, svuu = 0;
+        foreach (var p in pts)
+        {
+            double u = p.X - mx;
+            double v = p.Y - my;
+            double uu = u * u;
+            double vv = v * v;
+            suu += uu;
+            suv += u * v;
+            svv += vv;
+            suuu += uu * u;
+            svvv += vv * v;
+            suvv += u * vv;
+            svuu += v * uu;
+        }
+
+        double det = suu * svv - suv * suv;
+        if (Math.Abs(det) < 1e-5)
+            return false;
+
+        double rhs1 = 0.5 * (suuu + suvv);
+        double rhs2 = 0.5 * (svvv + svuu);
+        double uc = (rhs1 * svv - rhs2 * suv) / det;
+        double vc = (suu * rhs2 - suv * rhs1) / det;
+        double cx = mx + uc;
+        double cy = my + vc;
+        double r = Math.Sqrt(uc * uc + vc * vc + (suu + svv) / pts.Count);
+
+        if (r < diag * 0.26 || r > diag * 3.6)
+            return false;
+
+        double sumSq = 0;
+        double totalSweep = 0;
+        int posSteps = 0, negSteps = 0;
+        double prevAng = Math.Atan2(pts[0].Y - cy, pts[0].X - cx);
+
+        for (int i = 0; i < pts.Count; i++)
+        {
+            double d = Math.Sqrt((pts[i].X - cx) * (pts[i].X - cx) + (pts[i].Y - cy) * (pts[i].Y - cy));
+            double err = d - r;
+            sumSq += err * err;
+
+            if (i > 0)
+            {
+                double ang = Math.Atan2(pts[i].Y - cy, pts[i].X - cx);
+                double da = ang - prevAng;
+                while (da > Math.PI) da -= 2.0 * Math.PI;
+                while (da <= -Math.PI) da += 2.0 * Math.PI;
+                totalSweep += da;
+                if (da > 0.015) posSteps++;
+                else if (da < -0.015) negSteps++;
+                prevAng = ang;
+            }
+        }
+
+        rmsErr = Math.Sqrt(sumSq / pts.Count);
+        if (rmsErr > diag * 0.028 * sensitivity)
+            return false;
+
+        // 排除 S 形反向弯曲，确保圆弧单调旋转且圆心角在 38° ~ 325° 之间
+        int totalDirSteps = posSteps + negSteps;
+        if (totalDirSteps > 4 && Math.Min(posSteps, negSteps) > totalDirSteps * 0.16)
+            return false;
+
+        double sweepDeg = Math.Abs(totalSweep) * 180.0 / Math.PI;
+        if (sweepDeg is < 38.0 or > 325.0)
+            return false;
+
+        double aStart = Math.Atan2(pts[0].Y - cy, pts[0].X - cx);
+        double aMid = aStart + totalSweep * 0.5;
+        double aEnd = aStart + totalSweep;
+
+        Point p0 = new(cx + Math.Cos(aStart) * r, cy + Math.Sin(aStart) * r);
+        Point pMid = new(cx + Math.Cos(aMid) * r, cy + Math.Sin(aMid) * r);
+        Point p2 = new(cx + Math.Cos(aEnd) * r, cy + Math.Sin(aEnd) * r);
+
+        threePts = [p0, pMid, p2];
+        sampledArc = BuildThreePointArcPoints(p0, pMid, p2);
+        return sampledArc.Count >= 3;
+    }
+
+    public static List<Point> BuildThreePointArcPoints(Point p0, Point pMid, Point p2)
+    {
+        double d = 2.0 * (p0.X * (pMid.Y - p2.Y) + pMid.X * (p2.Y - p0.Y) + p2.X * (p0.Y - pMid.Y));
+        if (Math.Abs(d) < 1e-2)
+            return [p0, pMid, p2];
+
+        double p0Sq = p0.X * p0.X + p0.Y * p0.Y;
+        double pMidSq = pMid.X * pMid.X + pMid.Y * pMid.Y;
+        double p2Sq = p2.X * p2.X + p2.Y * p2.Y;
+
+        double cx = (p0Sq * (pMid.Y - p2.Y) + pMidSq * (p2.Y - p0.Y) + p2Sq * (p0.Y - pMid.Y)) / d;
+        double cy = (p0Sq * (p2.X - pMid.X) + pMidSq * (p0.X - p2.X) + p2Sq * (pMid.X - p0.X)) / d;
+        double r = Math.Sqrt((p0.X - cx) * (p0.X - cx) + (p0.Y - cy) * (p0.Y - cy));
+
+        if (r > 12000.0 || double.IsNaN(r) || double.IsInfinity(r))
+            return [p0, pMid, p2];
+
+        static double WrapTwoPi(double a)
+        {
+            double twoPi = 2.0 * Math.PI;
+            a %= twoPi;
+            return a < 0 ? a + twoPi : a;
+        }
+
+        double a0 = Math.Atan2(p0.Y - cy, p0.X - cx);
+        double a1 = Math.Atan2(pMid.Y - cy, pMid.X - cx);
+        double a2 = Math.Atan2(p2.Y - cy, p2.X - cx);
+
+        double ccwMid = WrapTwoPi(a1 - a0);
+        double ccwEnd = WrapTwoPi(a2 - a0);
+        double sweep = ccwMid <= ccwEnd ? ccwEnd : -(2.0 * Math.PI - ccwEnd);
+
+        const int steps = 44;
+        var res = new List<Point>(steps + 1);
+        for (int i = 0; i <= steps; i++)
+        {
+            double ang = a0 + sweep * (i / (double)steps);
+            res.Add(new Point(cx + Math.Cos(ang) * r, cy + Math.Sin(ang) * r));
+        }
+        res[0] = p0;
+        res[^1] = p2;
+        return res;
+    }
+
+    private static bool TryBuildSmoothCurve(
+        List<Point> pts,
+        double arcLen,
+        double chord,
+        double diag,
+        out List<Point> knots,
+        out List<Point> smoothPts)
+    {
+        knots = [];
+        smoothPts = [];
+        if (pts.Count < 8 || arcLen < chord * 1.04 || arcLen > diag * 4.2)
+            return false;
+
+        // 先做轻度重采样消除局部点簇，检测是否包含涂抹擦除式的急促 140°+ 折返尖刺
+        var denoised = SmoothPointsOnly(pts, passes: 10);
+        double totalAbsTurnDeg = 0;
+        int stride = Math.Max(1, denoised.Count / 28);
+        for (int i = stride; i < denoised.Count - stride; i += stride)
+        {
+            Vector v1 = denoised[i] - denoised[i - stride];
+            Vector v2 = denoised[i + stride] - denoised[i];
+            if (v1.Length < 2.0 || v2.Length < 2.0) continue;
+            v1.Normalize();
+            v2.Normalize();
+            double turn = Math.Acos(Math.Clamp(Vector.Multiply(v1, v2), -1.0, 1.0)) * 180.0 / Math.PI;
+            if (turn > 135.0)
+                return false;
+            totalAbsTurnDeg += turn;
+        }
+
+        if (totalAbsTurnDeg is < 18.0 or > 640.0)
+            return false;
+
+        // 按弧长均匀提取 4~6 个插值控制点（包含精确首尾点）
+        var cum = new double[denoised.Count];
+        for (int i = 1; i < denoised.Count; i++)
+            cum[i] = cum[i - 1] + Distance(denoised[i - 1], denoised[i]);
+        double total = cum[^1];
+        if (total < 24.0)
+            return false;
+
+        int knotCount = Math.Clamp((int)Math.Round(totalAbsTurnDeg / 85.0) + 3, 4, 6);
+        knots = new List<Point>(knotCount) { pts[0] };
+        for (int k = 1; k < knotCount - 1; k++)
+        {
+            double targetLen = total * (k / (double)(knotCount - 1));
+            int idx = Array.BinarySearch(cum, targetLen);
+            if (idx < 0) idx = Math.Clamp(~idx, 1, denoised.Count - 1);
+            double seg = Math.Max(1e-6, cum[idx] - cum[idx - 1]);
+            double t = Math.Clamp((targetLen - cum[idx - 1]) / seg, 0.0, 1.0);
+            knots.Add(new Point(
+                denoised[idx - 1].X + (denoised[idx].X - denoised[idx - 1].X) * t,
+                denoised[idx - 1].Y + (denoised[idx].Y - denoised[idx - 1].Y) * t));
+        }
+        knots.Add(pts[^1]);
+
+        smoothPts = BuildSmoothSplineThroughKnots(knots);
+        return smoothPts.Count >= 4;
+    }
+
+    public static List<Point> BuildSmoothSplineThroughKnots(IReadOnlyList<Point> knots)
+    {
+        if (knots.Count == 0) return [];
+        if (knots.Count == 1) return [knots[0]];
+        if (knots.Count == 2) return [knots[0], knots[1]];
+
+        var res = new List<Point>((knots.Count - 1) * 18 + 1);
+        const int stepsPerSpan = 18;
+
+        static double KnotT(double ti, Point a, Point b) =>
+            ti + Math.Sqrt(Math.Max(1.0, Distance(a, b)));
+
+        for (int i = 0; i < knots.Count - 1; i++)
+        {
+            Point p1 = knots[i];
+            Point p2 = knots[i + 1];
+            Point p0 = i == 0 ? new Point(2 * p1.X - p2.X, 2 * p1.Y - p2.Y) : knots[i - 1];
+            Point p3 = i + 2 >= knots.Count ? new Point(2 * p2.X - p1.X, 2 * p2.Y - p1.Y) : knots[i + 2];
+
+            double t0 = 0;
+            double t1 = KnotT(t0, p0, p1);
+            double t2 = KnotT(t1, p1, p2);
+            double t3 = KnotT(t2, p2, p3);
+
+            int maxS = (i == knots.Count - 2) ? stepsPerSpan : stepsPerSpan - 1;
+            for (int s = 0; s <= maxS; s++)
+            {
+                double t = t1 + (t2 - t1) * (s / (double)stepsPerSpan);
+                Point a1 = LerpTime(p0, p1, t0, t1, t);
+                Point a2 = LerpTime(p1, p2, t1, t2, t);
+                Point a3 = LerpTime(p2, p3, t2, t3, t);
+                Point b1 = LerpTime(a1, a2, t0, t2, t);
+                Point b2 = LerpTime(a2, a3, t1, t3, t);
+                res.Add(LerpTime(b1, b2, t1, t2, t));
+            }
+        }
+        return res;
+
+        static Point LerpTime(Point pa, Point pb, double ta, double tb, double t)
+        {
+            double span = Math.Max(1e-6, tb - ta);
+            double u = (t - ta) / span;
+            return new Point(pa.X + (pb.X - pa.X) * u, pa.Y + (pb.Y - pa.Y) * u);
+        }
     }
 
     #endregion

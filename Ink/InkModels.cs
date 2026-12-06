@@ -25,7 +25,9 @@ public enum ToolMode
     CustomFunction,
     RecognizedPolygon,
     RecognizedPolyline,
-    RecognizedParabola
+    RecognizedParabola,
+    RecognizedArc,
+    RecognizedCurve
 }
 
 public enum PenStyle

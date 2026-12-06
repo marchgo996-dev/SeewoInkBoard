@@ -1252,6 +1252,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
             else
             {
                 _activeStroke.ShapeEnd = ApplyShiftConstraint(_activeStroke.ShapeStart, pos, _activeStroke.ShapeMode);
+                if (_activeStroke.ShapeMode == ToolMode.ShapeEllipse)
+                {
+                    _activeStroke.IsRecognizedPerfectCircle = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                }
                 SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
             }
             RenderActiveLayer();
