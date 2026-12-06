@@ -30,6 +30,7 @@ public partial class FunctionPlotWindow : Window
         PreviewCurvePath.Stroke = new SolidColorBrush(curveColor == Color.FromRgb(17, 24, 39) ? Color.FromRgb(56, 189, 248) : curveColor);
         _isReady = true;
         UpdatePreview();
+        Services.TouchNumericDrag.AttachToWindow(this);
     }
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)

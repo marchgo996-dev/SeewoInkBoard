@@ -20,6 +20,7 @@ public partial class CountdownWindow : Window
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += Timer_Tick;
         UpdateDisplay();
+        Services.TouchNumericDrag.AttachToWindow(this);
     }
 
     protected override void OnClosed(EventArgs e)

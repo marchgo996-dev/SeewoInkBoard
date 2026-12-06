@@ -190,38 +190,77 @@ public partial class MainWindow : Window
             BtnLassoDelete.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             LassoActionHintText.Text = hasStrokes ? "已选笔迹：" : "已选区域：";
         };
-        InkCanvas.PanOffsetChanged += (_, offset) =>
+        InkCanvas.ViewportChanged += (_, vp) =>
         {
-            BtnResetPan.Visibility = offset.Length > 8.0 ? Visibility.Visible : Visibility.Collapsed;
+            double z = vp.Zoom;
+            Vector offset = vp.Pan;
+            BtnResetPan.Visibility = (offset.Length > 8.0 || Math.Abs(z - 1.0) > 0.02) ? Visibility.Visible : Visibility.Collapsed;
+
+            StickerScaleTransform.ScaleX = z;
+            StickerScaleTransform.ScaleY = z;
             StickerPanTransform.X = offset.X;
             StickerPanTransform.Y = offset.Y;
+
+            BgImageScaleTransform.ScaleX = z;
+            BgImageScaleTransform.ScaleY = z;
+            BgImagePanTransform.X = offset.X;
+            BgImagePanTransform.Y = offset.Y;
+
+            GridScaleTransform.ScaleX = z;
+            GridScaleTransform.ScaleY = z;
+            GridPanTransform.X = offset.X;
+            GridPanTransform.Y = offset.Y;
+
             if (_hasPhoneCastActive || _hasCameraActive)
             {
+                _cameraZoom = z;
+                CameraScaleTransform.ScaleX = _cameraMirrored ? -z : z;
+                CameraScaleTransform.ScaleY = z;
                 CameraPanTransform.X = offset.X;
                 CameraPanTransform.Y = offset.Y;
+                MultiPhotoScaleTransform.ScaleX = z;
+                MultiPhotoScaleTransform.ScaleY = z;
                 MultiPhotoPanTransform.X = offset.X;
                 MultiPhotoPanTransform.Y = offset.Y;
+                BtnCameraZoomReset.Content = $"{z:0.0}x";
             }
+
             if ((_hasPdfLoaded && _isPdfScrollMode) || _isA4ScrollMode)
             {
+                PdfScrollScaleTransform.ScaleX = z;
+                PdfScrollScaleTransform.ScaleY = z;
                 PdfScrollTransform.X = offset.X;
                 PdfScrollTransform.Y = offset.Y;
                 if (_hasPdfLoaded)
-                    UpdatePdfCurrentPageFromScroll(offset.Y);
+                {
+                    _pdfZoom = z;
+                    BtnPdfZoomReset.Content = $"{Math.Round(z * 100)}%";
+                    UpdatePdfCurrentPageFromScroll(offset.Y / Math.Max(0.2, z));
+                }
                 else if (_isA4ScrollMode)
-                    UpdateA4CurrentPageFromScroll(offset.Y);
+                {
+                    _a4Zoom = z;
+                    BtnA4ZoomReset.Content = $"{Math.Round(z * 100)}%";
+                    UpdateA4CurrentPageFromScroll(offset.Y / Math.Max(0.2, z));
+                }
             }
             else if (_hasPdfLoaded && !_isPdfScrollMode)
             {
+                _pdfZoom = z;
+                PdfSingleScaleTransform.ScaleX = z;
+                PdfSingleScaleTransform.ScaleY = z;
                 PdfSinglePanTransform.X = offset.X;
                 PdfSinglePanTransform.Y = offset.Y;
+                BtnPdfZoomReset.Content = $"{Math.Round(z * 100)}%";
             }
         };
 
         _memoryOptimizer.AutoOptimized += (_, r) =>
         {
-            Dispatcher.BeginInvoke(() => ShowToast($"内存偏高已自动优化：{r.BeforeMb:0} MB → {r.AfterMb:0} MB"));
+            Dispatcher.BeginInvoke(() => ShowToast($"Mem Reduct 自动清理：本进程 {r.BeforeMb:0}→{r.AfterMb:0} MB，系统内存 {r.SystemLoadPercent}%"));
         };
+
+        TouchNumericDrag.AttachToWindow(this);
 
         _pptSync.StateChanged += OnPptStateChanged;
         _pincoWatcher.PincoAnnotationIntercepted += (_, _) =>
@@ -1157,9 +1196,9 @@ public partial class MainWindow : Window
     private void BtnOptimizeMemory_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
-        var (before, after) = _memoryOptimizer.OptimizeNow();
-        double freed = Math.Max(0, before - after);
-        ShowToast($"内存已优化：释放 {freed:0.0} MB（当前 {after:0.0} MB）");
+        var r = _memoryOptimizer.OptimizeNow();
+        string mode = r.UsedSystemClean ? "Mem Reduct 系统级清理" : "Mem Reduct 深度清理";
+        ShowToast($"{mode}：释放 {r.FreedMb:0.0} MB（本进程 {r.CurrentProcMb:0} MB · 系统占用 {r.SystemLoadPercent}%）");
     }
 
     private void ToolLasso_Click(object sender, RoutedEventArgs e)
@@ -3092,23 +3131,17 @@ public partial class MainWindow : Window
 
     private void BtnPdfZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        _pdfZoom = Math.Min(2.2, Math.Round(_pdfZoom + 0.15, 2));
-        BtnPdfZoomReset.Content = $"{Math.Round(_pdfZoom * 100)}%";
-        ApplyPdfViewMode();
+        InkCanvas.SetZoom(Math.Min(2.8, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnPdfZoomOut_Click(object sender, RoutedEventArgs e)
     {
-        _pdfZoom = Math.Max(0.55, Math.Round(_pdfZoom - 0.15, 2));
-        BtnPdfZoomReset.Content = $"{Math.Round(_pdfZoom * 100)}%";
-        ApplyPdfViewMode();
+        InkCanvas.SetZoom(Math.Max(0.45, Math.Round(InkCanvas.ZoomFactor - 0.15, 2)));
     }
 
     private void BtnPdfZoomReset_Click(object sender, RoutedEventArgs e)
     {
-        _pdfZoom = 1.0;
-        BtnPdfZoomReset.Content = "100%";
-        ApplyPdfViewMode();
+        InkCanvas.ResetPanOffset();
     }
 
     private void BtnPdfAddPage_Click(object sender, RoutedEventArgs e)
@@ -3294,17 +3327,19 @@ public partial class MainWindow : Window
             PdfSinglePageImage.Visibility = Visibility.Collapsed;
             PdfScrollPagesPanel.Children.Clear();
             for (int i = 0; i < _a4SheetBitmaps.Count; i++)
-                AppendPdfScrollPageCard(_a4SheetBitmaps[i], i + 1, _a4Zoom, _a4SheetColors[i], fitByHeight: true);
+                AppendPdfScrollPageCard(_a4SheetBitmaps[i], i + 1, 1.0, _a4SheetColors[i], fitByHeight: true);
 
             PdfScrollContainer.Visibility = Visibility.Visible;
             MediaBackdropBorder.Visibility = Visibility.Visible;
             A4ControlBar.Visibility = Visibility.Visible;
             InkCanvas.IsPanAllowed = false;
             InkCanvas.SetPage(_a4ScrollInkPage);
+            PdfScrollScaleTransform.ScaleX = _a4ScrollInkPage.ZoomFactor;
+            PdfScrollScaleTransform.ScaleY = _a4ScrollInkPage.ZoomFactor;
             PdfScrollTransform.X = _a4ScrollInkPage.PanOffset.X;
             PdfScrollTransform.Y = _a4ScrollInkPage.PanOffset.Y;
             A4PageIndicatorText.Text = $"{_a4CurrentPageIndex + 1} / {_a4SheetBitmaps.Count}";
-            BtnA4ZoomReset.Content = $"{Math.Round(_a4Zoom * 100)}%";
+            BtnA4ZoomReset.Content = $"{Math.Round(_a4ScrollInkPage.ZoomFactor * 100)}%";
             PageIndicatorText.Text = $"A4 {_a4CurrentPageIndex + 1}/{_a4SheetBitmaps.Count}";
         }
         else
@@ -3330,7 +3365,7 @@ public partial class MainWindow : Window
 
         for (int i = 0; i < _a4SheetBitmaps.Count; i++)
         {
-            Size sz = GetScrollPageCardSize(_a4SheetBitmaps[i], _a4Zoom, fitByHeight: true);
+            Size sz = GetScrollPageCardSize(_a4SheetBitmaps[i], 1.0, fitByHeight: true);
             double cardH = sz.Height + 18.0;
             if (scrolled < accum + cardH * 0.65)
             {
@@ -3358,11 +3393,12 @@ public partial class MainWindow : Window
         double y = 0;
         for (int i = 0; i < targetIndex; i++)
         {
-            Size sz = GetScrollPageCardSize(_a4SheetBitmaps[i], _a4Zoom, fitByHeight: true);
+            Size sz = GetScrollPageCardSize(_a4SheetBitmaps[i], 1.0, fitByHeight: true);
             y += sz.Height + 18.0;
         }
+        double z = Math.Clamp(_a4ScrollInkPage.ZoomFactor, 0.40, 3.50);
         _a4CurrentPageIndex = targetIndex;
-        _a4ScrollInkPage.PanOffset = new Vector(0, -y);
+        _a4ScrollInkPage.PanOffset = new Vector(_a4ScrollInkPage.PanOffset.X, -y * z);
         InkCanvas.SetPage(_a4ScrollInkPage);
         PdfScrollTransform.X = 0;
         PdfScrollTransform.Y = -y;
@@ -3412,21 +3448,18 @@ public partial class MainWindow : Window
 
     private void BtnA4ZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        _a4Zoom = Math.Min(2.5, Math.Round(_a4Zoom + 0.15, 2));
-        RefreshCurrentBoardPageVisual();
+        InkCanvas.SetZoom(Math.Min(2.8, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnA4ZoomOut_Click(object sender, RoutedEventArgs e)
     {
-        _a4Zoom = Math.Max(0.40, Math.Round(_a4Zoom - 0.12, 2));
-        RefreshCurrentBoardPageVisual();
+        InkCanvas.SetZoom(Math.Max(0.40, Math.Round(InkCanvas.ZoomFactor - 0.12, 2)));
     }
 
     private void BtnA4ZoomReset_Click(object sender, RoutedEventArgs e)
     {
         _a4Zoom = 1.0;
         InkCanvas.ResetPanOffset();
-        RefreshCurrentBoardPageVisual();
     }
 
     private void BtnExitA4Mode_Click(object sender, RoutedEventArgs e)
@@ -3650,7 +3683,7 @@ public partial class MainWindow : Window
                     bool landscape = bmp.PixelWidth > bmp.PixelHeight;
                     double ptW = landscape ? 841.89 : 595.28;
                     double ptH = landscape ? 595.28 : 841.89;
-                    Size sz = GetScrollPageCardSize(bmp, _a4Zoom, fitByHeight: true);
+                    Size sz = GetScrollPageCardSize(bmp, 1.0, fitByHeight: true);
                     double cardX = (cw - sz.Width) * 0.5;
                     var mapRect = new Rect(cardX, accumY, sz.Width, sz.Height);
                     accumY += sz.Height + 18.0;

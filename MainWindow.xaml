@@ -25,7 +25,14 @@
         <Grid x:Name="WhiteboardBgLayer" Visibility="Collapsed" ClipToBounds="True">
             <Border x:Name="SolidBgBorder" Background="#FF1D3C34"/>
             <!-- 图片背景 -->
-            <Image x:Name="BgImage" Stretch="Uniform" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality"/>
+            <Image x:Name="BgImage" Stretch="Uniform" Visibility="Collapsed" RenderOptions.BitmapScalingMode="HighQuality" RenderTransformOrigin="0,0">
+                <Image.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="BgImageScaleTransform" ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform x:Name="BgImagePanTransform" X="0" Y="0"/>
+                    </TransformGroup>
+                </Image.RenderTransform>
+            </Image>
 
             <!-- 展台/传屏/照片/PDF/A4 主题色周边衬底（消除生硬黑边） -->
             <Border x:Name="MediaBackdropBorder" Background="{DynamicResource MediaBackdropBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
@@ -85,9 +92,13 @@
                             Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Canvas}}"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Top"
-                            Margin="0,20,0,140">
+                            Margin="0,20,0,140"
+                            RenderTransformOrigin="0,0">
                     <StackPanel.RenderTransform>
-                        <TranslateTransform x:Name="PdfScrollTransform" X="0" Y="0"/>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="PdfScrollScaleTransform" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="PdfScrollTransform" X="0" Y="0"/>
+                        </TransformGroup>
                     </StackPanel.RenderTransform>
                 </StackPanel>
             </Canvas>
@@ -102,7 +113,14 @@
                           MediaEnded="BgVideo_MediaEnded"
                           MediaFailed="BgVideo_MediaFailed"/>
             <Border x:Name="VideoDimmer" Background="#40000000" Visibility="Collapsed" IsHitTestVisible="False"/>
-            <Canvas x:Name="GridOverlay" Visibility="Collapsed" IsHitTestVisible="False"/>
+            <Canvas x:Name="GridOverlay" Visibility="Collapsed" IsHitTestVisible="False" RenderTransformOrigin="0,0">
+                <Canvas.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="GridScaleTransform" ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform x:Name="GridPanTransform" X="0" Y="0"/>
+                    </TransformGroup>
+                </Canvas.RenderTransform>
+            </Canvas>
         </Grid>
 
         <!-- Layer 1.5: 全屏顶部垂落式板中板（位于墨迹层下方，完全共用主画布与底部主工具栏！） -->
@@ -155,10 +173,13 @@
         <!-- Layer 2: 希沃笔锋高性能墨迹画布 -->
         <ink:SeewoInkCanvas x:Name="InkCanvas" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"/>
 
-        <!-- Layer 2.2: 画布贴纸层（支持同步平移，套索/鼠标模式下可拖动，右键删除） -->
-        <Canvas x:Name="StickerOverlayCanvas" Background="{x:Null}" ClipToBounds="True" IsHitTestVisible="False">
+        <!-- Layer 2.2: 画布贴纸层（支持同步缩放平移，套索/鼠标模式下可拖动，长按红叉删除） -->
+        <Canvas x:Name="StickerOverlayCanvas" Background="{x:Null}" ClipToBounds="True" IsHitTestVisible="False" RenderTransformOrigin="0,0">
             <Canvas.RenderTransform>
-                <TranslateTransform x:Name="StickerPanTransform" X="0" Y="0"/>
+                <TransformGroup>
+                    <ScaleTransform x:Name="StickerScaleTransform" ScaleX="1" ScaleY="1"/>
+                    <TranslateTransform x:Name="StickerPanTransform" X="0" Y="0"/>
+                </TransformGroup>
             </Canvas.RenderTransform>
         </Canvas>
 

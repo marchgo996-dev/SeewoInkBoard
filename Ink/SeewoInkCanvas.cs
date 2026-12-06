@@ -27,24 +27,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Radius = 14,
         RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
     };
+    private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
     private readonly TranslateTransform _panTransform = new();
+    private readonly TransformGroup _viewportTransform = new();
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _laserTimer;
     private readonly DispatcherTimer _holdShapeTimer;
 
-    // 多人同时书写 & 白板/投屏双指拖动/侧键拖动状态
+    // 多人同时书写 & 白板/投屏双指缩放拖动/侧键拖动状态
     private readonly Dictionary<int, Point> _activeTouchPoints = new();
     private readonly Dictionary<int, InkStrokeData> _multiTouchStrokes = new();
     private bool _isTwoFingerPanning;
     private Point _lastTwoFingerMid;
+    private double _lastTwoFingerDist;
     private bool _isSideButtonPanning;
     private Point _lastSidePanPos;
 
     public bool IsWhiteboardMode { get; set; }
     public bool IsScrollDocumentActive { get; set; }
     public bool IsPanAllowed { get; set; }
+    public double ZoomFactor => CurrentPage.ZoomFactor;
     public event EventHandler<Vector>? PanOffsetChanged;
+    public event EventHandler<(double Zoom, Vector Pan)>? ViewportChanged;
 
     private sealed class LaserTrail
     {
@@ -101,11 +106,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             Rect logical = !_lastLassoRect.IsEmpty ? _lastLassoRect : _selectionBounds;
             if (logical.IsEmpty) return Rect.Empty;
+            double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
             return new Rect(
-                logical.X + CurrentPage.PanOffset.X,
-                logical.Y + CurrentPage.PanOffset.Y,
-                logical.Width,
-                logical.Height);
+                logical.X * z + CurrentPage.PanOffset.X,
+                logical.Y * z + CurrentPage.PanOffset.Y,
+                logical.Width * z,
+                logical.Height * z);
         }
     }
     public event EventHandler<bool>? SelectionChanged;
@@ -133,12 +139,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _overlayLayer
         };
 
-        _committedLayer.Transform = _panTransform;
-        _activeLayer.Transform = _panTransform;
-        _laserGlowLayer.Transform = _panTransform;
+        _viewportTransform.Children.Add(_zoomTransform);
+        _viewportTransform.Children.Add(_panTransform);
+
+        _committedLayer.Transform = _viewportTransform;
+        _activeLayer.Transform = _viewportTransform;
+        _laserGlowLayer.Transform = _viewportTransform;
         // 去掉全屏 BlurEffect（每帧全屏模糊是激光笔多了卡顿的根源），改用纯矢量多层柔光描边
-        _laserLayer.Transform = _panTransform;
-        _overlayLayer.Transform = _panTransform;
+        _laserLayer.Transform = _viewportTransform;
+        _overlayLayer.Transform = _viewportTransform;
 
         Focusable = false;
         IsManipulationEnabled = false;
@@ -184,18 +193,51 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public void ResetPanOffset()
     {
         CurrentPage.PanOffset = new Vector(0, 0);
+        CurrentPage.ZoomFactor = 1.0;
+        ApplyPanTransform();
+    }
+
+    public void SetZoom(double newZoom, Point? anchorScreen = null)
+    {
+        double oldZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double clamped = Math.Clamp(newZoom, 0.40, 3.50);
+        if (Math.Abs(clamped - oldZoom) < 0.001)
+            return;
+
+        Point anchor = anchorScreen ?? new Point(
+            (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth) * 0.5,
+            (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) * 0.5);
+
+        // 保持锚点处的逻辑坐标在屏幕上位置不变
+        Point logicalAtAnchor = new(
+            (anchor.X - CurrentPage.PanOffset.X) / oldZoom,
+            (anchor.Y - CurrentPage.PanOffset.Y) / oldZoom);
+
+        CurrentPage.ZoomFactor = clamped;
+        CurrentPage.PanOffset = new Vector(
+            anchor.X - logicalAtAnchor.X * clamped,
+            anchor.Y - logicalAtAnchor.Y * clamped);
+
         ApplyPanTransform();
     }
 
     private void ApplyPanTransform()
     {
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        CurrentPage.ZoomFactor = z;
+        _zoomTransform.ScaleX = z;
+        _zoomTransform.ScaleY = z;
         _panTransform.X = CurrentPage.PanOffset.X;
         _panTransform.Y = CurrentPage.PanOffset.Y;
         PanOffsetChanged?.Invoke(this, CurrentPage.PanOffset);
+        ViewportChanged?.Invoke(this, (z, CurrentPage.PanOffset));
     }
 
-    private Point ToLogical(Point screenPos) =>
-        new(screenPos.X - CurrentPage.PanOffset.X, screenPos.Y - CurrentPage.PanOffset.Y);
+    private Point ToLogical(Point screenPos)
+    {
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        return new Point((screenPos.X - CurrentPage.PanOffset.X) / z, (screenPos.Y - CurrentPage.PanOffset.Y) / z);
+    }
 
     public void Undo()
     {
@@ -396,14 +438,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _activeTouchPoints[id] = screenPos;
 
-        // 白板 / 投屏模式双指拖动 / 向下滚动判定（两指距离 < 240px 判定为单人双指漫游手势；距离较远则判定为多人同时书写！）
+        // 白板 / 投屏模式双指缩放 + 拖动判定（两指距离 < 420px 判定为单人双指手势；距离更远则判定为多人同时书写！）
         if ((IsWhiteboardMode || IsPanAllowed) && (IsPanAllowed || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled) && _activeTouchPoints.Count == 2)
         {
             var pts = _activeTouchPoints.Values.ToList();
-            if (Distance(pts[0], pts[1]) < 240.0)
+            double dist = Distance(pts[0], pts[1]);
+            if (dist < 420.0)
             {
                 _isTwoFingerPanning = true;
                 _lastTwoFingerMid = new Point((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
+                _lastTwoFingerDist = Math.Max(20.0, dist);
                 // 丢弃第一根手指刚刚触发的零碎起笔
                 _multiTouchStrokes.Clear();
                 _isDrawing = false;
@@ -473,9 +517,23 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             var pts = _activeTouchPoints.Values.Take(2).ToList();
             Point mid = new((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
+            double dist = Math.Max(20.0, Distance(pts[0], pts[1]));
+
+            // 双指捏合放大/缩小（以双指中点为锚点，背景与笔迹同步缩放）
+            if (_lastTwoFingerDist > 18.0)
+            {
+                double scaleDelta = dist / _lastTwoFingerDist;
+                if (Math.Abs(scaleDelta - 1.0) > 0.006)
+                {
+                    SetZoom(CurrentPage.ZoomFactor * scaleDelta, mid);
+                    _lastTwoFingerDist = dist;
+                }
+            }
+
             Vector delta = mid - _lastTwoFingerMid;
             _lastTwoFingerMid = mid;
-            ApplyPanDelta(delta);
+            if (delta.Length > 0.2)
+                ApplyPanDelta(delta, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed);
             e.Handled = true;
             return;
         }
@@ -533,6 +591,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         base.OnMouseWheel(e);
         if (!IsWhiteboardMode && !IsPanAllowed)
             return;
+
+        // Ctrl + 滚轮：以鼠标位置为锚点平滑缩放白板（背景与笔迹同步缩放）
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            double factor = e.Delta > 0 ? 1.12 : (1.0 / 1.12);
+            SetZoom(CurrentPage.ZoomFactor * factor, e.GetPosition(this));
+            e.Handled = true;
+            return;
+        }
+
         if (!IsScrollDocumentActive && !IsPanAllowed && Settings.WhiteboardPanMode == WhiteboardPanMode.Disabled)
             return;
 

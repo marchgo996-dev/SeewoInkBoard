@@ -10,6 +10,7 @@ public sealed class WhiteboardPage
 {
     public List<InkStrokeData> Strokes { get; private set; } = new();
     public Vector PanOffset { get; set; } = new(0, 0);
+    public double ZoomFactor { get; set; } = 1.0;
     public PaperTemplate Template { get; set; } = PaperTemplate.FreeCanvas;
     public BitmapSource? BackgroundPageImage { get; set; }
     private readonly Stack<List<InkStrokeData>> _undoStack = new();

@@ -966,27 +966,35 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        // 抛物线：围绕顶点双轴跟手缩放（无上限）
-        if (stroke.RecognizedBasePoints != null && stroke.RecognizedBasePoints.Count >= 2)
+        // 抛物线：拖动时仅调整当前活动一端顶点（另一端点与抛物线顶点固定不动，使用二次贝塞尔精确穿过三点）
+        if (stroke.RecognizedBasePoints != null && stroke.RecognizedBasePoints.Count >= 3)
         {
-            double dx0 = stroke.RecognizedDragOrigin.X - stroke.RecognizedCenter.X;
-            double dy0 = stroke.RecognizedDragOrigin.Y - stroke.RecognizedCenter.Y;
-            double dx1 = currentPos.X - stroke.RecognizedCenter.X;
-            double dy1 = currentPos.Y - stroke.RecognizedCenter.Y;
+            Point pFirst = stroke.RecognizedBasePoints[0];
+            Point pLast = stroke.RecognizedBasePoints[^1];
+            bool dragStart = Distance(stroke.RecognizedDragOrigin, pFirst) < Distance(stroke.RecognizedDragOrigin, pLast);
+            Point fixedEnd = dragStart ? pLast : pFirst;
+            Point activeEnd = currentPos;
+            Point vertex = stroke.RecognizedCenter;
 
-            double sx = Math.Abs(dx0) > 10 ? (dx1 / dx0) : 1.0;
-            double sy = Math.Abs(dy0) > 10 ? (dy1 / dy0) : 1.0;
-            if (Math.Abs(sx) < 0.08) sx = Math.Sign(sx == 0 ? 1 : sx) * 0.08;
-            if (Math.Abs(sy) < 0.08) sy = Math.Sign(sy == 0 ? 1 : sy) * 0.08;
+            // 二次贝塞尔曲线 B(t) 满足 B(0)=fixedEnd, B(0.5)=vertex, B(1)=activeEnd，数学上严格为抛物线！
+            Point ctrl = new(
+                2.0 * vertex.X - 0.5 * (fixedEnd.X + activeEnd.X),
+                2.0 * vertex.Y - 0.5 * (fixedEnd.Y + activeEnd.Y));
 
-            var scaled = new List<Point>(stroke.RecognizedBasePoints.Count);
-            foreach (var bp in stroke.RecognizedBasePoints)
+            const int samples = 36;
+            var curve = new List<Point>(samples + 1);
+            for (int i = 0; i <= samples; i++)
             {
-                double x = stroke.RecognizedCenter.X + (bp.X - stroke.RecognizedCenter.X) * sx;
-                double y = stroke.RecognizedCenter.Y + (bp.Y - stroke.RecognizedCenter.Y) * sy;
-                scaled.Add(new Point(x, y));
+                double t = i / (double)samples;
+                double u = 1.0 - t;
+                double x = u * u * fixedEnd.X + 2.0 * u * t * ctrl.X + t * t * activeEnd.X;
+                double y = u * u * fixedEnd.Y + 2.0 * u * t * ctrl.Y + t * t * activeEnd.Y;
+                curve.Add(new Point(x, y));
             }
-            stroke.CustomPathPoints = scaled;
+            if (dragStart)
+                curve.Reverse();
+
+            stroke.CustomPathPoints = curve;
             RebuildShapeGeometry(stroke);
         }
     }

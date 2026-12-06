@@ -25,6 +25,7 @@ public partial class SettingsWindow : Window
         LoadFromSettings();
         _isReady = true;
         RefreshPreview();
+        Services.TouchNumericDrag.AttachToWindow(this);
         Loaded += (_, _) =>
         {
             RootCardBorder.Opacity = 0;
