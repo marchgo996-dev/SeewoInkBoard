@@ -310,7 +310,10 @@ public partial class MainWindow
         }
     }
 
-    private BitmapSource? CaptureRegionBitmap(Rect screenRect)
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmFlush();
+
+    private async Task<BitmapSource?> CaptureRegionBitmapAsync(Rect screenRect)
     {
         double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
         double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
@@ -323,6 +326,8 @@ public partial class MainWindow
         var toastVis = ToastBadge.Visibility;
         var pptL = PptLeftFlipBtn.Visibility;
         var pptR = PptRightFlipBtn.Visibility;
+        var miniTabVis = MiniBoardPullTab.Visibility;
+        var sidebarVis = PdfSidebar.Visibility;
 
         try
         {
@@ -331,12 +336,16 @@ public partial class MainWindow
             ToastBadge.Visibility = Visibility.Collapsed;
             PptLeftFlipBtn.Visibility = Visibility.Collapsed;
             PptRightFlipBtn.Visibility = Visibility.Collapsed;
+            MiniBoardPullTab.Visibility = Visibility.Collapsed;
+            PdfSidebar.Visibility = Visibility.Collapsed;
             RootGrid.UpdateLayout();
 
-            // 非白板模式（屏幕透明批注）：通过 GDI BitBlt 直接截取真实桌面画面 + 当前笔迹与贴纸
+            // 非白板模式（屏幕透明批注）：等待 WPF 渲染线程与 DWM 合成器完成两帧刷新后再 BitBlt，彻底杜绝把套索虚线或气泡截进贴纸/截图
             if (!_isWhiteboardMode && !_isMiniBoardOpen)
             {
-                Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+                await Task.Delay(50);
+                try { DwmFlush(); } catch { }
                 return CaptureLiveScreenRegion(clamped);
             }
 
@@ -362,16 +371,18 @@ public partial class MainWindow
             ToastBadge.Visibility = toastVis;
             PptLeftFlipBtn.Visibility = pptL;
             PptRightFlipBtn.Visibility = pptR;
+            MiniBoardPullTab.Visibility = miniTabVis;
+            PdfSidebar.Visibility = sidebarVis;
         }
     }
 
-    private void BtnLassoCopyImage_Click(object sender, RoutedEventArgs e)
+    private async void BtnLassoCopyImage_Click(object sender, RoutedEventArgs e)
     {
         Rect rect = InkCanvas.ActiveLassoScreenBounds;
         if (rect.IsEmpty) return;
 
         InkCanvas.ClearSelection();
-        var bmp = CaptureRegionBitmap(rect);
+        var bmp = await CaptureRegionBitmapAsync(rect);
         if (bmp == null) return;
 
         try
@@ -385,14 +396,14 @@ public partial class MainWindow
         }
     }
 
-    private void BtnLassoSendToBoard_Click(object sender, RoutedEventArgs e)
+    private async void BtnLassoSendToBoard_Click(object sender, RoutedEventArgs e)
     {
         Rect rect = InkCanvas.ActiveLassoScreenBounds;
         if (rect.IsEmpty) return;
 
         bool wasWhiteboard = _isWhiteboardMode;
         InkCanvas.ClearSelection();
-        var bmp = CaptureRegionBitmap(rect);
+        var bmp = await CaptureRegionBitmapAsync(rect);
         if (bmp == null)
         {
             ShowToast("选区截取失败，请重试");
@@ -409,14 +420,14 @@ public partial class MainWindow
         ShowToast("已衍至白板（套索/鼠标模式下可拖动，右键移除）");
     }
 
-    private void BtnLassoScreenshot_Click(object sender, RoutedEventArgs e)
+    private async void BtnLassoScreenshot_Click(object sender, RoutedEventArgs e)
     {
         Rect rect = InkCanvas.ActiveLassoScreenBounds;
         if (rect.IsEmpty) return;
 
-        // 先清除套索虚线框再截屏，避免把虚线框截进图片
+        // 先清除套索虚线框并等待 DWM 刷新再截屏，确保绝不把套索截进图片
         InkCanvas.ClearSelection();
-        var bmp = CaptureRegionBitmap(rect);
+        var bmp = await CaptureRegionBitmapAsync(rect);
         if (bmp == null) return;
 
         var dlg = new SaveFileDialog
@@ -435,13 +446,13 @@ public partial class MainWindow
         }
     }
 
-    private void BtnLassoSaveStickerWithBg_Click(object sender, RoutedEventArgs e)
+    private async void BtnLassoSaveStickerWithBg_Click(object sender, RoutedEventArgs e)
     {
         Rect rect = InkCanvas.ActiveLassoScreenBounds;
         if (rect.IsEmpty) return;
 
         InkCanvas.ClearSelection();
-        var bmp = CaptureRegionBitmap(rect);
+        var bmp = await CaptureRegionBitmapAsync(rect);
         if (bmp == null) return;
 
         StickerLibraryService.SaveSticker(_activeStickerFolder, bmp);
