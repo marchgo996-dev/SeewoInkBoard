@@ -1044,10 +1044,25 @@ public partial class MainWindow : Window
         CloseAllPopovers();
         if (show)
         {
-            ToolsMemLabel.Text = $"内存 {MemoryOptimizerService.GetCurrentMemoryMb():0}M";
+            UpdateToolsMemoryBadge();
             ShowPopoverAnimated(ToolsPopover);
         }
         BtnTools.IsChecked = show;
+    }
+
+    private void UpdateToolsMemoryBadge()
+    {
+        var sys = MemoryOptimizerService.GetSystemMemoryInfo();
+        double procMb = MemoryOptimizerService.GetCurrentMemoryMb();
+        ToolsMemLabel.Text = sys.TotalMb > 0 ? $"内存 {sys.LoadPercent}%" : $"内存 {procMb:0}M";
+        ToolsMemLabel.Foreground = sys.LoadPercent >= 85
+            ? new SolidColorBrush(Color.FromRgb(239, 68, 68))
+            : (sys.LoadPercent >= 75
+                ? new SolidColorBrush(Color.FromRgb(245, 158, 11))
+                : (Brush)FindResource("TextPrimaryBrush"));
+        BtnToolsOptimizeMemory.ToolTip = sys.TotalMb > 0
+            ? $"系统内存占用 {sys.LoadPercent}%（{sys.UsedMb / 1024.0:0.0} / {sys.TotalMb / 1024.0:0.0} GB）· 本软件 {procMb:0} MB，点击清理"
+            : $"当前进程内存 {procMb:0} MB，点击立即清理";
     }
 
     private void BtnOpenMiniBoard_Click(object sender, RoutedEventArgs e)
@@ -1197,8 +1212,9 @@ public partial class MainWindow : Window
     {
         CloseAllPopovers();
         var r = _memoryOptimizer.OptimizeNow();
+        UpdateToolsMemoryBadge();
         string mode = r.UsedSystemClean ? "Mem Reduct 系统级清理" : "Mem Reduct 深度清理";
-        ShowToast($"{mode}：释放 {r.FreedMb:0.0} MB（本进程 {r.CurrentProcMb:0} MB · 系统占用 {r.SystemLoadPercent}%）");
+        ShowToast($"{mode}：释放 {r.FreedMb:0.0} MB · 当前系统内存 {r.SystemLoadPercent}%（本软件 {r.CurrentProcMb:0} MB）");
     }
 
     private void ToolLasso_Click(object sender, RoutedEventArgs e)
