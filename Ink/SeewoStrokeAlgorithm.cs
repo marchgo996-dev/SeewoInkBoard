@@ -69,8 +69,8 @@ public static class SeewoStrokeAlgorithm
         double dy = position.Y - prev.Position.Y;
         double dist = Math.Sqrt(dx * dx + dy * dy);
 
-        // 可调最小采样间距去抖（seewo-ink-test.html 默认 3.5px）
-        double minDist = Math.Clamp(cfg.MinSampleDistance, 1.0, 8.0);
+        // 适配 perfect-freehand 流线去抖：保留足够密集采样，确保小字折钩与快笔笔锋锐利
+        double minDist = Math.Clamp(cfg.MinSampleDistance * 0.65, 1.0, 4.0);
         if (dist < minDist)
             return false;
 
@@ -243,6 +243,110 @@ public static class SeewoStrokeAlgorithm
         return fitted;
     }
 
+    private static bool DetectHardwarePressure(List<InkSamplePoint> pts, int startIndex, int count)
+    {
+        int end = Math.Min(pts.Count, startIndex + count);
+        int step = Math.Max(1, (end - startIndex) / 12);
+        for (int i = startIndex; i < end; i += step)
+        {
+            double p = pts[i].Pressure;
+            if (p > 0.0 && Math.Abs(p - 0.5) > 0.025)
+                return true;
+        }
+        return false;
+    }
+
+    private static PerfectFreehandEngine.FreehandOptions CreateFreehandOptions(
+        InkStrokeData stroke,
+        int startRawIndex,
+        int count,
+        bool applyTailTaper,
+        double approxLength)
+    {
+        var cfg = stroke.CurveConfig;
+        bool isContinuation = startRawIndex > 0;
+
+        if (stroke.PenStyle == PenStyle.Highlighter)
+        {
+            return new PerfectFreehandEngine.FreehandOptions
+            {
+                Size = Math.Max(stroke.BaseThickness * 2.8, 20.0),
+                Thinning = 0.0,
+                Smoothing = 0.5,
+                Streamline = 0.45,
+                CurveGamma = 1.0,
+                SimulatePressure = false,
+                TaperStart = 0.0,
+                TaperEnd = 0.0,
+                CapStart = false,
+                CapEnd = false,
+                IsComplete = true
+            };
+        }
+
+        if (stroke.PenStyle == PenStyle.Ballpoint)
+        {
+            return new PerfectFreehandEngine.FreehandOptions
+            {
+                Size = Math.Max(0.3, stroke.BaseThickness),
+                Thinning = 0.0,
+                Smoothing = 0.5,
+                Streamline = Math.Clamp(0.28 + cfg.DebouncePasses * 0.08, 0.20, 0.65),
+                CurveGamma = 1.0,
+                SimulatePressure = false,
+                TaperStart = 0.0,
+                TaperEnd = 0.0,
+                CapStart = true,
+                CapEnd = true,
+                IsComplete = true
+            };
+        }
+
+        // SeewoCalligraphy：使用 GitHub steveruizok/perfect-freehand 压感与起收笔锋引擎
+        bool hasHardwarePressure = DetectHardwarePressure(stroke.RawPoints, startRawIndex, count);
+        double maxRatio = stroke.BaseThickness < 3.0 ? Math.Max(cfg.MaxWidthRatio, 1.32) : cfg.MaxWidthRatio;
+        double minRatio = stroke.BaseThickness < 3.0 ? Math.Min(cfg.MinWidthRatio, 0.34) : cfg.MinWidthRatio;
+        double size = Math.Max(0.3, stroke.BaseThickness * Math.Clamp(maxRatio, 0.95, 1.50));
+
+        double thinning = (cfg.EnableVelocityPressure || hasHardwarePressure)
+            ? Math.Clamp((maxRatio - minRatio) * 0.72, stroke.BaseThickness < 3.0 ? 0.58 : 0.38, 0.85)
+            : 0.0;
+
+        double streamline = Math.Clamp(0.30 + cfg.DebouncePasses * 0.10, 0.20, 0.76);
+        double taperStart = !isContinuation && cfg.EndTaperStrength > 0.15 && approxLength > 10.0
+            ? Math.Min(approxLength * 0.16, Math.Clamp(size * 1.15, 3.0, 16.0))
+            : 0.0;
+        double taperEnd = applyTailTaper && cfg.EndTaperStrength > 0.01 && approxLength > 8.0
+            ? Math.Min(
+                approxLength * Math.Clamp(cfg.EndTaperLengthRatio, 0.12, 0.48),
+                Math.Max(14.0, size * (2.0 + cfg.EndTaperStrength * 2.8)))
+            : 0.0;
+
+        return new PerfectFreehandEngine.FreehandOptions
+        {
+            Size = size,
+            Thinning = thinning,
+            Smoothing = 0.50,
+            Streamline = streamline,
+            CurveGamma = Math.Clamp(cfg.CurveGamma, 0.4, 2.0),
+            SimulatePressure = !hasHardwarePressure && cfg.EnableVelocityPressure,
+            TaperStart = taperStart,
+            TaperEnd = taperEnd,
+            CapStart = taperStart <= 0.0,
+            CapEnd = taperEnd <= 0.0,
+            IsComplete = true
+        };
+    }
+
+    private static double EstimatePolylineLength(List<InkSamplePoint> pts, int startIndex, int count)
+    {
+        int end = Math.Min(pts.Count, startIndex + count);
+        double len = 0.0;
+        for (int i = startIndex + 1; i < end; i++)
+            len += Distance(pts[i - 1].Position, pts[i].Position);
+        return len;
+    }
+
     public static void RebuildStrokeGeometry(InkStrokeData stroke)
     {
         if (stroke.IsShape)
@@ -264,15 +368,24 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        var fitted = CatmullRomFit(stroke.RawPoints, stroke.CurveConfig.DebouncePasses);
-        // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，不再等到松手才计算！）
-        if ((stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
+        int n = stroke.RawPoints.Count;
+        double approxLen = EstimatePolylineLength(stroke.RawPoints, 0, n);
+        var opts = CreateFreehandOptions(stroke, 0, n, applyTailTaper: true, approxLen);
+        var spList = PerfectFreehandEngine.GetStrokePoints(stroke.RawPoints, 0, n, in opts);
+        var radii = new List<double>(spList.Count);
+        var outline = PerfectFreehandEngine.GetStrokeOutlinePoints(spList, in opts, radii);
+
+        var smoothed = new List<InkSamplePoint>(spList.Count);
+        for (int i = 0; i < spList.Count; i++)
         {
-            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig);
+            double r = i < radii.Count ? radii[i] : opts.Size * 0.5;
+            smoothed.Add(new InkSamplePoint(new Point(spList[i].X, spList[i].Y), 0, spList[i].Pressure, r));
         }
 
-        stroke.SmoothedPoints = fitted;
-        BuildGeometryFromFittedPoints(stroke, fitted);
+        var geo = PerfectFreehandEngine.BuildStreamGeometry(outline);
+        stroke.SmoothedPoints = smoothed;
+        stroke.CachedGeometry = geo;
+        stroke.Bounds = geo.Bounds;
     }
 
     /// <summary>
@@ -288,29 +401,18 @@ public static class SeewoStrokeAlgorithm
         if (total == 0 || count <= 0 || startRawIndex >= total)
             return null;
 
-        int end = Math.Min(total, startRawIndex + count);
-        var slice = stroke.RawPoints.GetRange(startRawIndex, end - startRawIndex);
-        if (slice.Count == 0)
+        int clampedCount = Math.Min(count, total - startRawIndex);
+        if (clampedCount <= 0)
             return null;
 
-        var fitted = CatmullRomFit(slice, stroke.CurveConfig.DebouncePasses);
-        if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
-        {
-            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig);
-        }
+        double approxLen = EstimatePolylineLength(stroke.RawPoints, startRawIndex, clampedCount);
+        var opts = CreateFreehandOptions(stroke, startRawIndex, clampedCount, applyTailTaper, approxLen);
+        var spList = PerfectFreehandEngine.GetStrokePoints(stroke.RawPoints, startRawIndex, clampedCount, in opts);
+        if (spList.Count == 0)
+            return null;
 
-        var temp = new InkStrokeData
-        {
-            Color = stroke.Color,
-            BaseThickness = stroke.BaseThickness,
-            PenStyle = stroke.PenStyle,
-            ShapeMode = stroke.ShapeMode,
-            HighlighterAlpha = stroke.HighlighterAlpha,
-            CurveConfig = stroke.CurveConfig,
-            IsFinalized = !applyTailTaper
-        };
-        BuildGeometryFromFittedPoints(temp, fitted);
-        return temp.CachedGeometry;
+        var outline = PerfectFreehandEngine.GetStrokeOutlinePoints(spList, in opts);
+        return PerfectFreehandEngine.BuildStreamGeometry(outline);
     }
 
     public static void FinalizeStroke(InkStrokeData stroke)
