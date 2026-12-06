@@ -21,23 +21,28 @@ public static class SeewoStrokeAlgorithm
     private static double ComputeRadius(double velocity, double hardwarePressure, double baseSize, PenStyle style, BrushCurveConfig cfg)
     {
         double baseR = baseSize * 0.5;
+        double floorR = Math.Min(0.15, Math.Max(0.02, baseR * 0.18));
         if (style == PenStyle.Highlighter)
             return Math.Max(baseSize * 1.4, 10.0);
         if (style == PenStyle.Ballpoint)
-            return Math.Max(0.15, baseR);
+            return Math.Max(floorR, baseR);
+
+        // 细笔（<3px）适当增强粗细反差，让极细笔触依然能看出清晰笔锋变化
+        double effectiveMaxRatio = baseSize < 3.0 ? Math.Max(cfg.MaxWidthRatio, 1.38) : cfg.MaxWidthRatio;
+        double effectiveMinRatio = baseSize < 3.0 ? Math.Min(cfg.MinWidthRatio, 0.34) : cfg.MinWidthRatio;
 
         if (Math.Abs(hardwarePressure - 0.5) > 0.02 && hardwarePressure > 0)
         {
             double p = Math.Clamp(hardwarePressure, 0.05, 1.0);
-            double ratio = cfg.MinWidthRatio + (cfg.MaxWidthRatio - cfg.MinWidthRatio) * Math.Pow(p, cfg.CurveGamma);
-            return Math.Max(0.15, baseR * ratio);
+            double ratio = effectiveMinRatio + (effectiveMaxRatio - effectiveMinRatio) * Math.Pow(p, cfg.CurveGamma);
+            return Math.Max(floorR, baseR * ratio);
         }
 
         if (!cfg.EnableVelocityPressure)
-            return Math.Max(0.15, baseR);
+            return Math.Max(floorR, baseR);
 
-        double minR = Math.Max(0.15, baseR * cfg.MinWidthRatio);
-        double maxR = Math.Max(0.15, baseR * cfg.MaxWidthRatio);
+        double minR = Math.Max(floorR, baseR * effectiveMinRatio);
+        double maxR = Math.Max(minR + 0.02, baseR * effectiveMaxRatio);
         double vNorm = Math.Clamp(velocity * cfg.VelocitySensitivity, 0.0, 2.8) / 2.8;
         return minR + (maxR - minR) * Math.Pow(1.0 - vNorm, cfg.CurveGamma);
     }
@@ -220,7 +225,8 @@ public static class SeewoStrokeAlgorithm
             Math.Max(14.0, baseThickness * 2.8 + endVelocity * 7.5 * cfg.VelocitySensitivity));
         double startTaperAt = totalLen - taperLen;
 
-        double minFactor = Math.Clamp(1.0 - cfg.EndTaperStrength * 1.06, 0.025, 1.0);
+        double minFactor = Math.Clamp(1.0 - cfg.EndTaperStrength * 1.06, 0.02, 1.0);
+        double tipFloor = Math.Clamp(baseThickness * 0.02, 0.015, 0.12);
         for (int i = n - 1; i >= 0; i--)
         {
             if (cumLen[i] <= startTaperAt)
@@ -231,7 +237,7 @@ public static class SeewoStrokeAlgorithm
             double smoothU = u * u * (3.0 - 2.0 * u);
             double sharpU = smoothU * Math.Pow(u, 0.35);
             double factor = minFactor + (1.0 - minFactor) * sharpU;
-            fitted[i] = fitted[i] with { Radius = Math.Max(0.14, fitted[i].Radius * factor) };
+            fitted[i] = fitted[i] with { Radius = Math.Max(tipFloor, fitted[i].Radius * factor) };
         }
 
         return fitted;
