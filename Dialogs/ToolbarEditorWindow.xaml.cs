@@ -8,6 +8,7 @@ public partial class ToolbarEditorWindow : Window
 {
     public static readonly (string Key, string Label)[] EditableTools =
     [
+        ("Cursor", "鼠标（穿透桌面）"),
         ("Shape", "图形（几何与函数绘图）"),
         ("Lasso", "套索 / 方形套索"),
         ("Eraser", "橡皮擦"),

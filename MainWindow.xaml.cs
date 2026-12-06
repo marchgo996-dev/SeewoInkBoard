@@ -482,13 +482,30 @@ public partial class MainWindow : Window
             int sx = unchecked((short)(val & 0xFFFF));
             int sy = unchecked((short)((val >> 16) & 0xFFFF));
             Point pt = PointFromScreen(new Point(sx, sy));
-            if (InputHitTest(pt) == null)
+            if (!IsPointOverInteractiveUi(pt))
             {
                 handled = true;
                 return new IntPtr(HTTRANSPARENT);
             }
         }
         return IntPtr.Zero;
+    }
+
+    private bool IsPointOverInteractiveUi(Point windowPoint)
+    {
+        var hit = InputHitTest(windowPoint) as DependencyObject;
+        while (hit != null)
+        {
+            if (ReferenceEquals(hit, DockContainer)
+                || ReferenceEquals(hit, FloatingBall)
+                || ReferenceEquals(hit, PptLeftFlipBtn)
+                || ReferenceEquals(hit, PptRightFlipBtn)
+                || ReferenceEquals(hit, SpotlightLayer)
+                || ReferenceEquals(hit, StickerOverlayCanvas))
+                return true;
+            hit = VisualTreeHelper.GetParent(hit);
+        }
+        return false;
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -1281,6 +1298,7 @@ public partial class MainWindow : Window
     private void ApplyToolbarVisibility()
     {
         var hidden = new HashSet<string>(_settings.HiddenDockTools ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+        BtnCursor.Visibility = hidden.Contains("Cursor") ? Visibility.Collapsed : Visibility.Visible;
         BtnShape.Visibility = hidden.Contains("Shape") ? Visibility.Collapsed : Visibility.Visible;
         BtnLasso.Visibility = hidden.Contains("Lasso") ? Visibility.Collapsed : Visibility.Visible;
         BtnEraser.Visibility = hidden.Contains("Eraser") ? Visibility.Collapsed : Visibility.Visible;
