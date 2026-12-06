@@ -919,6 +919,7 @@ public partial class MainWindow : Window
             WhiteboardBgLayer.Visibility = Visibility.Collapsed;
         }
         PageControlsPanel.Visibility = enabled && !_hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
+        A4ControlBar.Visibility = enabled && !_hasPdfLoaded && _isA4ScrollMode ? Visibility.Visible : Visibility.Collapsed;
         PdfControlBar.Visibility = enabled && _hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
         PdfSidebar.Visibility = enabled && _hasPdfLoaded && _isPdfSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
