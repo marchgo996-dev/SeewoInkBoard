@@ -29,4 +29,11 @@
     <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Include="Tools\memreduct\memreduct\64\memreduct.exe" Condition="Exists('Tools\memreduct\memreduct\64\memreduct.exe')">
+      <Link>memreduct.exe</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>

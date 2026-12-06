@@ -1872,6 +1872,36 @@ public sealed class SeewoInkCanvas : FrameworkElement
         };
     }
 
+    // 静态冻结的套索与橡皮光标画刷/画笔（避免每次鼠标移动重复分配）
+    private static readonly SolidColorBrush LassoAccentBrush = CreateFrozenBrush(Color.FromRgb(56, 189, 248));
+    private static readonly SolidColorBrush LassoSelectFillBrush = CreateFrozenBrush(Color.FromArgb(26, 56, 189, 248));
+    private static readonly SolidColorBrush LassoBoxFillBrush = CreateFrozenBrush(Color.FromArgb(20, 56, 189, 248));
+    private static readonly Pen LassoSelectPen = CreateFrozenPen(LassoAccentBrush, 2.0, DashStyles.Dash);
+    private static readonly Pen LassoBoxPen = CreateFrozenPen(LassoAccentBrush, 1.8, DashStyles.Dash);
+    private static readonly Pen LassoHandlePen = CreateFrozenPen(LassoAccentBrush, 1.8);
+    private static readonly SolidColorBrush PalmEraserFillBrush = CreateFrozenBrush(Color.FromArgb(48, 56, 189, 248));
+    private static readonly Pen PalmEraserOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(220, 56, 189, 248)), 2.2, DashStyles.Dash);
+    private static readonly Pen PalmEraserInnerPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(120, 255, 255, 255)), 1.0);
+    private static readonly SolidColorBrush ActiveEraserFillBrush = CreateFrozenBrush(Color.FromArgb(60, 239, 68, 68));
+    private static readonly SolidColorBrush IdleEraserFillBrush = CreateFrozenBrush(Color.FromArgb(26, 255, 255, 255));
+    private static readonly Pen ActiveEraserPen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(239, 68, 68)), 1.8);
+    private static readonly Pen IdleEraserPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(210, 255, 255, 255)), 1.8);
+
+    private static SolidColorBrush CreateFrozenBrush(Color color)
+    {
+        var b = new SolidColorBrush(color);
+        b.Freeze();
+        return b;
+    }
+
+    private static Pen CreateFrozenPen(Brush brush, double thickness, DashStyle? dash = null)
+    {
+        var p = new Pen(brush, thickness);
+        if (dash != null) p.DashStyle = dash;
+        p.Freeze();
+        return p;
+    }
+
     private void RenderLassoOverlay()
     {
         using var dc = _overlayLayer.RenderOpen();
@@ -1880,9 +1910,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             if (IsRectLasso && !_rectLassoCurrent.IsEmpty)
             {
-                var fill = new SolidColorBrush(Color.FromArgb(26, 56, 189, 248));
-                var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
-                dc.DrawRectangle(fill, pen, _rectLassoCurrent);
+                dc.DrawRectangle(LassoSelectFillBrush, LassoSelectPen, _rectLassoCurrent);
             }
             else if (_lassoLoop.Count >= 2)
             {
@@ -1893,42 +1921,33 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     for (int i = 1; i < _lassoLoop.Count; i++)
                         ctx.LineTo(_lassoLoop[i], isStroked: true, isSmoothJoin: true);
                 }
-                var fill = new SolidColorBrush(Color.FromArgb(26, 56, 189, 248));
-                var pen = new Pen(new SolidColorBrush(Color.FromRgb(56, 189, 248)), 2.0) { DashStyle = DashStyles.Dash };
-                dc.DrawGeometry(fill, pen, sg);
+                sg.Freeze();
+                dc.DrawGeometry(LassoSelectFillBrush, LassoSelectPen, sg);
             }
         }
 
         Rect box = !_selectionBounds.IsEmpty ? _selectionBounds : _lastLassoRect;
         if (!box.IsEmpty && (_selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty))
         {
-            var accentBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
-            accentBrush.Freeze();
-            var fill = new SolidColorBrush(Color.FromArgb(20, 56, 189, 248));
-            fill.Freeze();
-            var pen = new Pen(accentBrush, 1.8) { DashStyle = DashStyles.Dash };
-            pen.Freeze();
-            dc.DrawRoundedRectangle(fill, pen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
+            dc.DrawRoundedRectangle(LassoBoxFillBrush, LassoBoxPen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
 
             // 选中笔迹时绘制经典 9 点控制手柄（8 个缩放点 + 顶部 1 个旋转点）
             if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
             {
-                var solidPen = new Pen(accentBrush, 1.8);
-                solidPen.Freeze();
                 Point topCenter = new(box.Left + box.Width * 0.5, box.Top);
                 Point rotPt = new(topCenter.X, box.Top - 28.0);
-                dc.DrawLine(solidPen, topCenter, rotPt);
+                dc.DrawLine(LassoHandlePen, topCenter, rotPt);
 
                 foreach (var (handle, pt) in GetLassoHandles(box))
                 {
                     if (handle == LassoHandle.Rotate)
                     {
-                        dc.DrawEllipse(Brushes.White, solidPen, pt, 6.5, 6.5);
-                        dc.DrawEllipse(accentBrush, null, pt, 2.2, 2.2);
+                        dc.DrawEllipse(Brushes.White, LassoHandlePen, pt, 6.5, 6.5);
+                        dc.DrawEllipse(LassoAccentBrush, null, pt, 2.2, 2.2);
                     }
                     else
                     {
-                        dc.DrawRoundedRectangle(Brushes.White, solidPen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
+                        dc.DrawRoundedRectangle(Brushes.White, LassoHandlePen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
                     }
                 }
             }
@@ -1942,16 +1961,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (isPalm)
         {
-            var fill = new SolidColorBrush(Color.FromArgb(48, 56, 189, 248));
-            var outerPen = new Pen(new SolidColorBrush(Color.FromArgb(220, 56, 189, 248)), 2.2) { DashStyle = DashStyles.Dash };
-            dc.DrawEllipse(fill, outerPen, pos, r, r);
-            dc.DrawEllipse(null, new Pen(new SolidColorBrush(Color.FromArgb(120, 255, 255, 255)), 1.0), pos, r * 0.72, r * 0.72);
+            dc.DrawEllipse(PalmEraserFillBrush, PalmEraserOuterPen, pos, r, r);
+            dc.DrawEllipse(null, PalmEraserInnerPen, pos, r * 0.72, r * 0.72);
         }
         else
         {
-            var fill = new SolidColorBrush(active ? Color.FromArgb(60, 239, 68, 68) : Color.FromArgb(26, 255, 255, 255));
-            var pen = new Pen(new SolidColorBrush(active ? Color.FromRgb(239, 68, 68) : Color.FromArgb(210, 255, 255, 255)), 1.8);
-            dc.DrawEllipse(fill, pen, pos, r, r);
+            dc.DrawEllipse(active ? ActiveEraserFillBrush : IdleEraserFillBrush, active ? ActiveEraserPen : IdleEraserPen, pos, r, r);
         }
     }
 
@@ -1977,72 +1992,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
             };
             pen.Freeze();
             dc.DrawGeometry(null, pen, stroke.CachedGeometry);
-            return;
-        }
-
-        if (stroke.PenStyle == PenStyle.Laser)
-        {
-            // 1. 外层柔光光晕（现在 isStroked=true 真正生效，光晕饱满包在笔迹外面！）
-            double t = Math.Max(stroke.BaseThickness, 4.0);
-            double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
-            double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
-
-            if (intensity > 0.01)
-            {
-                var outerHalo = new Pen(
-                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.22 * intensity), baseColor.R, baseColor.G, baseColor.B)),
-                    t * (1.6 + spread * 2.0))
-                {
-                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
-                };
-                dc.DrawGeometry(null, outerHalo, stroke.CachedGeometry);
-
-                var midHalo = new Pen(
-                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.42 * intensity), baseColor.R, baseColor.G, baseColor.B)),
-                    t * (0.85 + spread * 1.05))
-                {
-                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
-                };
-                dc.DrawGeometry(null, midHalo, stroke.CachedGeometry);
-
-                var innerHalo = new Pen(
-                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.68 * intensity), baseColor.R, baseColor.G, baseColor.B)),
-                    t * (0.35 + spread * 0.42))
-                {
-                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
-                };
-                dc.DrawGeometry(null, innerHalo, stroke.CachedGeometry);
-            }
-
-            // 2. 纯正本色带笔锋主体
-            var mainBrush = new SolidColorBrush(renderColor);
-            dc.DrawGeometry(mainBrush, null, stroke.CachedGeometry);
-
-            // 3. 沿着笔迹中心骨架绘制一条细的高亮光丝（不遮挡主体本色！）
-            var pts = stroke.SmoothedPoints;
-            if (pts.Count >= 2)
-            {
-                var centerGeo = new StreamGeometry();
-                using (var ctx = centerGeo.Open())
-                {
-                    ctx.BeginFigure(pts[0].Position, isFilled: false, isClosed: false);
-                    for (int i = 1; i < pts.Count; i++)
-                        ctx.LineTo(pts[i].Position, isStroked: true, isSmoothJoin: true);
-                }
-                centerGeo.Freeze();
-
-                // 细高亮光丝：极细（约 26% 线宽），高光向柔和亮白混合，淡出时同步自然消散
-                byte hr = (byte)Math.Clamp(baseColor.R + (255 - baseColor.R) * 0.78, 0, 255);
-                byte hg = (byte)Math.Clamp(baseColor.G + (255 - baseColor.G) * 0.78, 0, 255);
-                byte hb = (byte)Math.Clamp(baseColor.B + (255 - baseColor.B) * 0.78, 0, 255);
-                var corePen = new Pen(
-                    new SolidColorBrush(Color.FromArgb((byte)(a * 0.90), hr, hg, hb)),
-                    Math.Clamp(t * 0.26, 1.4, 3.6))
-                {
-                    LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
-                };
-                dc.DrawGeometry(null, corePen, centerGeo);
-            }
             return;
         }
 

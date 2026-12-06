@@ -1,0 +1,865 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using SeewoInkBoard.Dialogs;
+using SeewoInkBoard.Ink;
+using SeewoInkBoard.Services;
+
+namespace SeewoInkBoard;
+
+public partial class MainWindow
+{
+    private void BtnOpenMiniBoard_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_isMiniBoardOpen)
+            RetractMiniBoard();
+        else
+            PullDownMiniBoard();
+    }
+
+    private void PullDownMiniBoard()
+    {
+        _isMiniBoardOpen = true;
+        _pageBeforeMiniBoard = InkCanvas.CurrentPage;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double h = Math.Max(360, screenH - 104);
+        MiniBoardCurtain.Height = h;
+        MiniBoardCurtain.Visibility = Visibility.Visible;
+        InkCanvas.SetPage(_miniBoardPage);
+        if (InkCanvas.ToolMode == ToolMode.Cursor)
+            ApplyToolMode(ToolMode.Pen);
+
+        Color bg = _miniBoardColors[_miniBoardBgIndex];
+        double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
+        if (luma < 90 && InkCanvas.PenColor == Color.FromRgb(17, 24, 39))
+        {
+            InkCanvas.PenColor = Colors.White;
+            PenColorDot.Fill = Brushes.White;
+            RefreshPenPopoverPreview();
+        }
+
+        MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
+        MiniBoardSlideTransform.Y = -h - 20;
+        var anim = new DoubleAnimation(-h - 20, 0, TimeSpan.FromMilliseconds(260))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, anim);
+        UpdateToolbarState();
+    }
+
+    private void RetractMiniBoard()
+    {
+        _isMiniBoardOpen = false;
+        double h = MiniBoardCurtain.Height > 0 ? MiniBoardCurtain.Height : 720;
+        var restorePage = _pageBeforeMiniBoard ?? (_isWhiteboardMode ? _boardPages[_currentBoardPageIndex] : _screenPage);
+        InkCanvas.SetPage(restorePage);
+        _pageBeforeMiniBoard = null;
+
+        var anim = new DoubleAnimation(MiniBoardSlideTransform.Y, -h - 24, TimeSpan.FromMilliseconds(210))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+        };
+        anim.Completed += (_, _) =>
+        {
+            if (!_isMiniBoardOpen)
+                MiniBoardCurtain.Visibility = Visibility.Collapsed;
+        };
+        MiniBoardSlideTransform.BeginAnimation(TranslateTransform.YProperty, anim);
+        UpdateToolbarState();
+    }
+
+    private void BtnMiniBoardRetract_Click(object sender, RoutedEventArgs e) => RetractMiniBoard();
+
+    private void BtnMiniBoardBg_Click(object sender, RoutedEventArgs e)
+    {
+        _miniBoardBgIndex = (_miniBoardBgIndex + 1) % _miniBoardColors.Length;
+        Color bg = _miniBoardColors[_miniBoardBgIndex];
+        MiniBoardCurtain.Background = new SolidColorBrush(bg);
+
+        double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
+        if (luma > 165 && InkCanvas.PenColor == Colors.White)
+        {
+            InkCanvas.PenColor = Color.FromRgb(17, 24, 39);
+            PenColorDot.Fill = new SolidColorBrush(InkCanvas.PenColor);
+            RefreshPenPopoverPreview();
+        }
+        else if (luma < 90 && InkCanvas.PenColor == Color.FromRgb(17, 24, 39))
+        {
+            InkCanvas.PenColor = Colors.White;
+            PenColorDot.Fill = Brushes.White;
+            RefreshPenPopoverPreview();
+        }
+    }
+
+    private void MiniBoardHandle_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        _isDraggingMiniBoardHandle = true;
+        _miniBoardDragStartY = e.GetPosition(RootGrid).Y;
+        _miniBoardStartHeight = MiniBoardCurtain.Height;
+        ((UIElement)sender).CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void MiniBoardHandle_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isDraggingMiniBoardHandle) return;
+        double curY = e.GetPosition(RootGrid).Y;
+        double maxH = Math.Max(360, (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) - 96);
+        MiniBoardCurtain.Height = Math.Clamp(_miniBoardStartHeight + (curY - _miniBoardDragStartY), 240, maxH);
+        e.Handled = true;
+    }
+
+    private void MiniBoardHandle_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isDraggingMiniBoardHandle) return;
+        _isDraggingMiniBoardHandle = false;
+        ((UIElement)sender).ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    private void BtnOpenToolbarEditor_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new ToolbarEditorWindow(_settings.HiddenDockTools) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            _settings.HiddenDockTools = dlg.HiddenToolKeys;
+            SettingsPersistence.Save(_settings);
+            ApplyToolbarVisibility();
+            SnapDockToEdge(_settings.DockSnapMode, animate: true);
+            ShowToast("已更新底栏工具显示");
+        }
+    }
+
+    private void ApplyToolbarVisibility()
+    {
+        var hidden = new HashSet<string>(_settings.HiddenDockTools ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
+        BtnShape.Visibility = hidden.Contains("Shape") ? Visibility.Collapsed : Visibility.Visible;
+        BtnLasso.Visibility = hidden.Contains("Lasso") ? Visibility.Collapsed : Visibility.Visible;
+        BtnEraser.Visibility = hidden.Contains("Eraser") ? Visibility.Collapsed : Visibility.Visible;
+        BtnClear.Visibility = hidden.Contains("Clear") ? Visibility.Collapsed : Visibility.Visible;
+        Visibility undoVis = hidden.Contains("UndoRedo") ? Visibility.Collapsed : Visibility.Visible;
+        BtnUndo.Visibility = undoVis;
+        BtnRedo.Visibility = undoVis;
+        BtnWhiteboardMode.Visibility = hidden.Contains("Whiteboard") ? Visibility.Collapsed : Visibility.Visible;
+        BtnVisualizerDock.Visibility = hidden.Contains("Visualizer") ? Visibility.Collapsed : Visibility.Visible;
+        BtnPhoneCastDock.Visibility = hidden.Contains("PhoneCast") ? Visibility.Collapsed : Visibility.Visible;
+        BtnStickersDock.Visibility = hidden.Contains("Stickers") ? Visibility.Collapsed : Visibility.Visible;
+        BtnBackgroundPanel.Visibility = hidden.Contains("Background") ? Visibility.Collapsed : Visibility.Visible;
+        BtnTools.Visibility = hidden.Contains("Tools") ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void BtnOptimizeMemory_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var r = _memoryOptimizer.OptimizeNow();
+        UpdateToolsMemoryBadge();
+        string mode = r.UsedSystemClean ? "Mem Reduct 系统级清理" : "Mem Reduct 深度清理";
+        ShowToast($"{mode}：释放 {r.FreedMb:0.0} MB · 当前系统内存 {r.SystemLoadPercent}%（本软件 {r.CurrentProcMb:0} MB）");
+    }
+
+    private void ToolLasso_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (InkCanvas.ToolMode == ToolMode.Lasso)
+        {
+            InkCanvas.ClearSelection();
+            InkCanvas.IsRectLasso = !InkCanvas.IsRectLasso;
+            LassoBtnLabel.Text = InkCanvas.IsRectLasso ? "方框" : "套索";
+            ShowToast(InkCanvas.IsRectLasso
+                ? "已切换为方形套索（支持直接截屏与存为贴纸）"
+                : "已切换为自由套索");
+            return;
+        }
+
+        ApplyToolMode(ToolMode.Lasso);
+        LassoBtnLabel.Text = InkCanvas.IsRectLasso ? "方框" : "套索";
+        ShowToast(InkCanvas.IsRectLasso
+            ? "方形套索：框选后可直接截屏或存为贴纸（再点切换自由套索）"
+            : "套索模式：圈选笔迹后可拖动或存为贴纸（再点切换方形套索）");
+    }
+
+    private void BtnLassoDuplicate_Click(object sender, RoutedEventArgs e) => InkCanvas.DuplicateSelectedStrokes();
+    private void BtnLassoDelete_Click(object sender, RoutedEventArgs e) => InkCanvas.DeleteSelectedStrokes();
+    private void BtnLassoClear_Click(object sender, RoutedEventArgs e) => InkCanvas.ClearSelection();
+
+    private BitmapSource? CaptureLiveScreenRegion(Rect dipRect)
+    {
+        try
+        {
+            Point tl = PointToScreen(new Point(dipRect.Left, dipRect.Top));
+            Point br = PointToScreen(new Point(dipRect.Right, dipRect.Bottom));
+            int sx = (int)Math.Floor(tl.X);
+            int sy = (int)Math.Floor(tl.Y);
+            int sw = Math.Max(1, (int)Math.Ceiling(br.X - tl.X));
+            int sh = Math.Max(1, (int)Math.Ceiling(br.Y - tl.Y));
+
+            IntPtr screenDc = GetDC(IntPtr.Zero);
+            IntPtr memDc = CreateCompatibleDC(screenDc);
+            IntPtr hBmp = CreateCompatibleBitmap(screenDc, sw, sh);
+            IntPtr oldObj = SelectObject(memDc, hBmp);
+            try
+            {
+                BitBlt(memDc, 0, 0, sw, sh, screenDc, sx, sy, SRCCOPY | CAPTUREBLT);
+                var rawBmp = Imaging.CreateBitmapSourceFromHBitmap(
+                    hBmp, IntPtr.Zero, Int32Rect.Empty, BitmapSizeOptions.FromEmptyOptions());
+                // GDI BitBlt 抓取的 32 位桌面位图 Alpha 通道为 0，必须转换为不透明 Bgr32 否则在 WPF Image 中不可见
+                var opaque = new FormatConvertedBitmap(rawBmp, PixelFormats.Bgr32, null, 0);
+                opaque.Freeze();
+                return opaque;
+            }
+            finally
+            {
+                SelectObject(memDc, oldObj);
+                DeleteObject(hBmp);
+                DeleteDC(memDc);
+                ReleaseDC(IntPtr.Zero, screenDc);
+            }
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private BitmapSource? CaptureRegionBitmap(Rect screenRect)
+    {
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        var clamped = Rect.Intersect(screenRect, new Rect(0, 0, w, h));
+        if (clamped.IsEmpty || clamped.Width < 8 || clamped.Height < 8)
+            return null;
+
+        var uiVis = UiOverlayCanvas.Visibility;
+        var statusVis = StatusBadge.Visibility;
+        var toastVis = ToastBadge.Visibility;
+        var pptL = PptLeftFlipBtn.Visibility;
+        var pptR = PptRightFlipBtn.Visibility;
+
+        try
+        {
+            UiOverlayCanvas.Visibility = Visibility.Collapsed;
+            StatusBadge.Visibility = Visibility.Collapsed;
+            ToastBadge.Visibility = Visibility.Collapsed;
+            PptLeftFlipBtn.Visibility = Visibility.Collapsed;
+            PptRightFlipBtn.Visibility = Visibility.Collapsed;
+            RootGrid.UpdateLayout();
+
+            // 非白板模式（屏幕透明批注）：通过 GDI BitBlt 直接截取真实桌面画面 + 当前笔迹与贴纸
+            if (!_isWhiteboardMode && !_isMiniBoardOpen)
+            {
+                Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
+                return CaptureLiveScreenRegion(clamped);
+            }
+
+            int fullW = Math.Max(1, (int)Math.Round(w));
+            int fullH = Math.Max(1, (int)Math.Round(h));
+            var rtb = new RenderTargetBitmap(fullW, fullH, 96, 96, PixelFormats.Pbgra32);
+            rtb.Render(RootGrid);
+
+            int cropX = Math.Clamp((int)Math.Floor(clamped.X), 0, fullW - 1);
+            int cropY = Math.Clamp((int)Math.Floor(clamped.Y), 0, fullH - 1);
+            int cropW = Math.Clamp((int)Math.Ceiling(clamped.Width), 1, fullW - cropX);
+            int cropH = Math.Clamp((int)Math.Ceiling(clamped.Height), 1, fullH - cropY);
+
+            var cropped = new CroppedBitmap(rtb, new Int32Rect(cropX, cropY, cropW, cropH));
+            cropped.Freeze();
+            return cropped;
+        }
+        finally
+        {
+            UiOverlayCanvas.Visibility = uiVis;
+            StatusBadge.Visibility = statusVis;
+            ToastBadge.Visibility = toastVis;
+            PptLeftFlipBtn.Visibility = pptL;
+            PptRightFlipBtn.Visibility = pptR;
+        }
+    }
+
+    private void BtnLassoCopyImage_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null) return;
+
+        try
+        {
+            Clipboard.SetImage(bmp);
+            ShowToast("已复制选区截图到剪贴板");
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"复制失败：{ex.Message}");
+        }
+    }
+
+    private void BtnLassoSendToBoard_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        bool wasWhiteboard = _isWhiteboardMode;
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null)
+        {
+            ShowToast("选区截取失败，请重试");
+            return;
+        }
+
+        if (_isMiniBoardOpen)
+            RetractMiniBoard();
+
+        if (!_isWhiteboardMode)
+            SetWhiteboardMode(true);
+
+        PlaceBitmapOnCanvas(bmp, useOriginalSize: true, withFrame: true, offsetDelta: wasWhiteboard ? 24.0 : 0.0);
+        ShowToast("已衍至白板（套索/鼠标模式下可拖动，右键移除）");
+    }
+
+    private void BtnLassoScreenshot_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        // 先清除套索虚线框再截屏，避免把虚线框截进图片
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null) return;
+
+        var dlg = new SaveFileDialog
+        {
+            Title = "保存选区截图",
+            Filter = "PNG 图片 (*.png)|*.png",
+            FileName = $"选区截图_{DateTime.Now:yyyyMMdd_HHmmss}.png"
+        };
+        if (dlg.ShowDialog(this) == true)
+        {
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(bmp));
+            using var fs = new FileStream(dlg.FileName, FileMode.Create, FileAccess.Write);
+            encoder.Save(fs);
+            ShowToast($"已保存选区截图：{System.IO.Path.GetFileName(dlg.FileName)}");
+        }
+    }
+
+    private void BtnLassoSaveStickerWithBg_Click(object sender, RoutedEventArgs e)
+    {
+        Rect rect = InkCanvas.ActiveLassoScreenBounds;
+        if (rect.IsEmpty) return;
+
+        InkCanvas.ClearSelection();
+        var bmp = CaptureRegionBitmap(rect);
+        if (bmp == null) return;
+
+        StickerLibraryService.SaveSticker(_activeStickerFolder, bmp);
+        ShowToast($"已存为贴纸（含背景）→「{_activeStickerFolder}」");
+    }
+
+    private void BtnLassoSaveStickerInkOnly_Click(object sender, RoutedEventArgs e)
+    {
+        var bmp = InkCanvas.RenderSelectedStrokesToBitmap();
+        if (bmp == null)
+        {
+            ShowToast("选区内没有可保存的笔迹");
+            return;
+        }
+
+        StickerLibraryService.SaveSticker(_activeStickerFolder, bmp);
+        InkCanvas.ClearSelection();
+        ShowToast($"已存为透明贴纸（仅笔迹）→「{_activeStickerFolder}」");
+    }
+
+    private void BtnOpenStickers_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = StickerPopover.Visibility != Visibility.Visible;
+        CloseAllPopovers();
+        if (show)
+        {
+            _isStickerLibEditMode = false;
+            RefreshStickerPopover();
+            ShowPopoverAnimated(StickerPopover);
+        }
+        BtnStickersDock.IsChecked = show;
+    }
+
+    private void BtnStickerEditDone_Click(object sender, RoutedEventArgs e)
+    {
+        _isStickerLibEditMode = false;
+        RefreshStickerPopover();
+    }
+
+    private bool ConfirmDeleteSticker(string message)
+    {
+        if (!_settings.ConfirmBeforeDeleteSticker)
+            return true;
+        return MessageBox.Show(this, message, "删除贴纸", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+    }
+
+    private static void StartJiggleAnimation(RotateTransform rt)
+    {
+        var anim = new DoubleAnimation(-2.3, 2.3, TimeSpan.FromMilliseconds(115))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever
+        };
+        rt.BeginAnimation(RotateTransform.AngleProperty, anim);
+    }
+
+    private static void StopJiggleAnimation(RotateTransform rt)
+    {
+        rt.BeginAnimation(RotateTransform.AngleProperty, null);
+        rt.Angle = 0;
+    }
+
+    private static Border CreateRedCloseBadge(Action onClick)
+    {
+        var badge = new Border
+        {
+            Width = 22,
+            Height = 22,
+            CornerRadius = new CornerRadius(11),
+            Background = new SolidColorBrush(Color.FromRgb(239, 68, 68)),
+            BorderBrush = Brushes.White,
+            BorderThickness = new Thickness(1.6),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, -7, -7, 0),
+            Cursor = Cursors.Hand,
+            ToolTip = "点击删除贴纸",
+            Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 8, ShadowDepth = 2, Opacity = 0.35 },
+            Child = new TextBlock
+            {
+                Text = "×",
+                Foreground = Brushes.White,
+                FontSize = 14,
+                FontWeight = FontWeights.Bold,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, -1, 0, 0)
+            }
+        };
+        badge.MouseLeftButtonDown += (_, args) => { args.Handled = true; };
+        badge.MouseLeftButtonUp += (_, args) =>
+        {
+            args.Handled = true;
+            onClick();
+        };
+        return badge;
+    }
+
+    private void RefreshStickerPopover()
+    {
+        BtnStickerEditDone.Visibility = _isStickerLibEditMode ? Visibility.Visible : Visibility.Collapsed;
+
+        var folders = StickerLibraryService.GetFolders();
+        if (!folders.Contains(_activeStickerFolder) && folders.Count > 0)
+            _activeStickerFolder = folders[0];
+
+        StickerFoldersPanel.Children.Clear();
+        foreach (string folder in folders)
+        {
+            bool isActive = string.Equals(folder, _activeStickerFolder, StringComparison.OrdinalIgnoreCase);
+            var tab = new ToggleButton
+            {
+                Content = folder,
+                IsChecked = isActive,
+                Style = (Style)FindResource("ToolToggleStyle"),
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(0, 0, 6, 0),
+                FontSize = 11.5
+            };
+            string captured = folder;
+            tab.Click += (_, _) =>
+            {
+                _activeStickerFolder = captured;
+                _isStickerLibEditMode = false;
+                RefreshStickerPopover();
+            };
+            StickerFoldersPanel.Children.Add(tab);
+        }
+
+        StickerThumbPanel.Children.Clear();
+        var items = StickerLibraryService.GetStickers(_activeStickerFolder);
+        StickerEmptyHint.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+
+        foreach (var item in items)
+        {
+            var thumbBmp = StickerLibraryService.LoadBitmap(item.FilePath, 140);
+            if (thumbBmp == null) continue;
+
+            var rot = new RotateTransform(0);
+            var wrapper = new Grid
+            {
+                Width = 84,
+                Height = 84,
+                Margin = new Thickness(6),
+                RenderTransformOrigin = new Point(0.5, 0.5),
+                RenderTransform = rot
+            };
+
+            var card = new Border
+            {
+                Padding = new Thickness(6),
+                CornerRadius = new CornerRadius(10),
+                Background = (Brush)FindResource("PanelBgBrush"),
+                BorderBrush = (Brush)FindResource("CardBorderBrush"),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = _isStickerLibEditMode ? "点击右上角红叉删除" : "单击放置到画布 / 长按进入删除模式",
+                Child = new Image
+                {
+                    Source = thumbBmp,
+                    Stretch = Stretch.Uniform
+                }
+            };
+            wrapper.Children.Add(card);
+
+            string path = item.FilePath;
+            var holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
+            bool holdFired = false;
+            holdTimer.Tick += (_, _) =>
+            {
+                holdTimer.Stop();
+                holdFired = true;
+                if (!_isStickerLibEditMode)
+                {
+                    _isStickerLibEditMode = true;
+                    RefreshStickerPopover();
+                }
+            };
+
+            card.MouseLeftButtonDown += (_, _) =>
+            {
+                holdFired = false;
+                if (!_isStickerLibEditMode)
+                    holdTimer.Start();
+            };
+            card.MouseLeave += (_, _) => holdTimer.Stop();
+            card.MouseLeftButtonUp += (_, _) =>
+            {
+                holdTimer.Stop();
+                if (holdFired || _isStickerLibEditMode)
+                    return;
+                PlaceStickerOnCanvas(path);
+                HidePopoverAnimated(StickerPopover);
+                BtnStickersDock.IsChecked = false;
+            };
+            card.MouseRightButtonUp += (_, _) =>
+            {
+                if (ConfirmDeleteSticker("确定要删除这张贴纸吗？"))
+                {
+                    StickerLibraryService.DeleteSticker(path);
+                    RefreshStickerPopover();
+                    ShowToast("已删除贴纸");
+                }
+            };
+
+            if (_isStickerLibEditMode)
+            {
+                var closeBadge = CreateRedCloseBadge(() =>
+                {
+                    if (ConfirmDeleteSticker("确定要从贴纸夹中永久删除这张贴纸吗？"))
+                    {
+                        StickerLibraryService.DeleteSticker(path);
+                        RefreshStickerPopover();
+                        ShowToast("已删除贴纸");
+                    }
+                });
+                wrapper.Children.Add(closeBadge);
+                StartJiggleAnimation(rot);
+            }
+
+            StickerThumbPanel.Children.Add(wrapper);
+        }
+    }
+
+    private void BtnCreateStickerFolder_Click(object sender, RoutedEventArgs e)
+    {
+        string? created = StickerLibraryService.CreateFolder(NewStickerFolderBox.Text);
+        if (string.IsNullOrWhiteSpace(created))
+        {
+            ShowToast("请输入有效的贴纸夹名称");
+            return;
+        }
+        _activeStickerFolder = created;
+        NewStickerFolderBox.Text = string.Empty;
+        RefreshStickerPopover();
+        ShowToast($"已创建贴纸夹「{created}」");
+    }
+
+    private void PlaceStickerOnCanvas(string filePath)
+    {
+        var bmp = StickerLibraryService.LoadBitmap(filePath);
+        if (bmp == null) return;
+        PlaceBitmapOnCanvas(bmp, useOriginalSize: true, withFrame: false);
+        ShowToast("已按原大小放置贴纸（套索/鼠标模式下可拖动，右键删除）");
+    }
+
+    private void PlaceBitmapOnCanvas(BitmapSource bmp, bool useOriginalSize = true, bool withFrame = false, double offsetDelta = 0.0)
+    {
+        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+
+        double w = bmp.Width > 0 ? bmp.Width : bmp.PixelWidth;
+        double h = bmp.Height > 0 ? bmp.Height : bmp.PixelHeight;
+        if (!useOriginalSize)
+        {
+            double s = Math.Min(1.0, 260.0 / Math.Max(1.0, Math.Max(w, h)));
+            w *= s;
+            h *= s;
+        }
+        else
+        {
+            // 按原大小放置，仅在超出屏幕 92% 时等比收进可视区域
+            double fit = Math.Min(1.0, Math.Min((screenW * 0.92) / Math.Max(1.0, w), (screenH * 0.88) / Math.Max(1.0, h)));
+            w = Math.Max(32, w * fit);
+            h = Math.Max(32, h * fit);
+        }
+
+        var rot = new RotateTransform(0);
+        var hostGrid = new Grid
+        {
+            Width = w,
+            Height = h,
+            RenderTransformOrigin = new Point(0.5, 0.5),
+            RenderTransform = rot
+        };
+
+        var stickerBorder = new Border
+        {
+            Background = Brushes.Transparent,
+            BorderBrush = withFrame ? new SolidColorBrush(Color.FromArgb(140, 56, 189, 248)) : null,
+            BorderThickness = withFrame ? new Thickness(1.2) : new Thickness(0),
+            CornerRadius = withFrame ? new CornerRadius(6) : new CornerRadius(0),
+            Cursor = Cursors.SizeAll,
+            ToolTip = "拖动移动 / 长按出现晃动红叉删除",
+            Effect = withFrame
+                ? new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 16, ShadowDepth = 4, Opacity = 0.30 }
+                : null,
+            Child = new Image
+            {
+                Source = bmp,
+                Stretch = Stretch.Uniform
+            }
+        };
+        hostGrid.Children.Add(stickerBorder);
+
+        var closeBadge = CreateRedCloseBadge(() =>
+        {
+            if (ConfirmDeleteSticker("确定要删除画布上的这张贴纸吗？"))
+            {
+                StickerOverlayCanvas.Children.Remove(hostGrid);
+                ShowToast("已删除贴纸");
+            }
+        });
+        closeBadge.Visibility = Visibility.Collapsed;
+        hostGrid.Children.Add(closeBadge);
+
+        var holdTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        bool isJiggling = false;
+        holdTimer.Tick += (_, _) =>
+        {
+            holdTimer.Stop();
+            isJiggling = true;
+            _draggingSticker = null;
+            stickerBorder.ReleaseMouseCapture();
+            closeBadge.Visibility = Visibility.Visible;
+            StartJiggleAnimation(rot);
+        };
+
+        stickerBorder.MouseLeftButtonDown += (s, args) =>
+        {
+            if (isJiggling)
+            {
+                isJiggling = false;
+                closeBadge.Visibility = Visibility.Collapsed;
+                StopJiggleAnimation(rot);
+            }
+            _draggingSticker = hostGrid;
+            _stickerDragStart = args.GetPosition(StickerOverlayCanvas);
+            _stickerStartLeft = Canvas.GetLeft(hostGrid);
+            _stickerStartTop = Canvas.GetTop(hostGrid);
+            holdTimer.Start();
+            stickerBorder.CaptureMouse();
+            args.Handled = true;
+        };
+        stickerBorder.MouseMove += (s, args) =>
+        {
+            if (_draggingSticker == hostGrid && args.LeftButton == MouseButtonState.Pressed)
+            {
+                Point cur = args.GetPosition(StickerOverlayCanvas);
+                double dx = cur.X - _stickerDragStart.X;
+                double dy = cur.Y - _stickerDragStart.Y;
+                if (dx * dx + dy * dy > 36.0)
+                    holdTimer.Stop();
+                Canvas.SetLeft(hostGrid, _stickerStartLeft + dx);
+                Canvas.SetTop(hostGrid, _stickerStartTop + dy);
+                args.Handled = true;
+            }
+        };
+        stickerBorder.MouseLeftButtonUp += (s, args) =>
+        {
+            holdTimer.Stop();
+            if (_draggingSticker == hostGrid)
+            {
+                _draggingSticker = null;
+                stickerBorder.ReleaseMouseCapture();
+                args.Handled = true;
+            }
+        };
+        stickerBorder.MouseRightButtonUp += (s, args) =>
+        {
+            holdTimer.Stop();
+            if (ConfirmDeleteSticker("确定要删除画布上的这张贴纸吗？"))
+                StickerOverlayCanvas.Children.Remove(hostGrid);
+            args.Handled = true;
+        };
+
+        double left = (screenW - w) * 0.5 - StickerPanTransform.X + offsetDelta;
+        double top = (screenH - h) * 0.45 - StickerPanTransform.Y + offsetDelta;
+        Canvas.SetLeft(hostGrid, left);
+        Canvas.SetTop(hostGrid, top);
+        StickerOverlayCanvas.Children.Add(hostGrid);
+    }
+
+    private void BtnClearCanvasStickers_Click(object sender, RoutedEventArgs e)
+    {
+        StickerOverlayCanvas.Children.Clear();
+        ShowToast("已清空画布上的贴纸");
+    }
+
+    private void BtnOpenFlashcards_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_flashcardWindow != null && _flashcardWindow.IsLoaded)
+        {
+            _flashcardWindow.Activate();
+            return;
+        }
+        _flashcardWindow = new FlashcardWindow { Owner = this };
+        _flashcardWindow.Closed += (_, _) => _flashcardWindow = null;
+        _flashcardWindow.Show();
+    }
+
+    private void BtnOpenCountdown_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_countdownWindow != null && _countdownWindow.IsLoaded)
+        {
+            _countdownWindow.Activate();
+            return;
+        }
+        _countdownWindow = new CountdownWindow { Owner = this };
+        _countdownWindow.Closed += (_, _) => _countdownWindow = null;
+        _countdownWindow.Show();
+    }
+
+    private void BtnOpenRandomPicker_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_randomPickerWindow != null && _randomPickerWindow.IsLoaded)
+        {
+            _randomPickerWindow.Activate();
+            return;
+        }
+        _randomPickerWindow = new RandomPickerWindow { Owner = this };
+        _randomPickerWindow.Closed += (_, _) => _randomPickerWindow = null;
+        _randomPickerWindow.Show();
+    }
+
+    private void BtnToggleSpotlight_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        bool show = SpotlightLayer.Visibility != Visibility.Visible;
+        SpotlightLayer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+        {
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            _spotlightCenter = new Point(w * 0.5, h * 0.48);
+            UpdateSpotlightMask();
+        }
+    }
+
+    private void BtnCloseSpotlight_Click(object sender, RoutedEventArgs e)
+    {
+        SpotlightLayer.Visibility = Visibility.Collapsed;
+    }
+
+    private void Spotlight_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        _isSpotlightDragging = true;
+        _spotlightCenter = e.GetPosition(SpotlightLayer);
+        UpdateSpotlightMask();
+        SpotlightLayer.CaptureMouse();
+    }
+
+    private void Spotlight_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_isSpotlightDragging) return;
+        _spotlightCenter = e.GetPosition(SpotlightLayer);
+        UpdateSpotlightMask();
+    }
+
+    private void Spotlight_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!_isSpotlightDragging) return;
+        _isSpotlightDragging = false;
+        SpotlightLayer.ReleaseMouseCapture();
+    }
+
+    private void Spotlight_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        _spotlightRadius = Math.Clamp(_spotlightRadius + (e.Delta > 0 ? 18 : -18), 70, 440);
+        UpdateSpotlightMask();
+    }
+
+    private void UpdateSpotlightMask()
+    {
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        var full = new RectangleGeometry(new Rect(0, 0, w, h));
+        var hole = new EllipseGeometry(_spotlightCenter, _spotlightRadius, _spotlightRadius);
+        var combined = new CombinedGeometry(GeometryCombineMode.Exclude, full, hole);
+        combined.Freeze();
+        SpotlightMaskPath.Data = combined;
+    }
+
+    private void BtnOpenFunctionPlot_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new FunctionPlotWindow(InkCanvas.PenColor, InkCanvas.PenThickness)
+        {
+            Owner = this
+        };
+        if (dlg.ShowDialog() == true)
+        {
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            double plotW = Math.Min(w * 0.68, 980);
+            double plotH = Math.Min(h * 0.72, 760);
+            Rect plotRect = new((w - plotW) * 0.5, (h - plotH) * 0.46, plotW, plotH);
+
+            var strokes = dlg.BuildCanvasStrokes(plotRect);
+            InkCanvas.AddCommittedStrokes(strokes);
+            ShowToast($"已绘制函数 y = {dlg.Expression}");
+        }
+    }
+}
