@@ -1419,6 +1419,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_activeDirty)
         {
             _activeDirty = false;
+            // 在每个 VSync 帧实时计算当前笔划的希沃笔锋几何体（压感粗细 + 实时收尖）
+            if (_activeStroke != null && !_activeStroke.IsShape)
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+            foreach (var s in _multiTouchStrokes.Values)
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(s);
             RenderActiveLayer();
             return;
         }
@@ -1430,94 +1435,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
-    private static StreamGeometry BuildSmoothMidpointPolyline(List<InkSamplePoint> raw)
-    {
-        var geo = new StreamGeometry();
-        using (var ctx = geo.Open())
-        {
-            ctx.BeginFigure(raw[0].Position, isFilled: false, isClosed: false);
-            if (raw.Count == 2)
-            {
-                ctx.LineTo(raw[1].Position, isStroked: true, isSmoothJoin: true);
-            }
-            else
-            {
-                for (int i = 1; i < raw.Count - 1; i++)
-                {
-                    Point curr = raw[i].Position;
-                    Point next = raw[i + 1].Position;
-                    Point mid = new((curr.X + next.X) * 0.5, (curr.Y + next.Y) * 0.5);
-                    ctx.QuadraticBezierTo(curr, mid, isStroked: true, isSmoothJoin: true);
-                }
-                ctx.LineTo(raw[^1].Position, isStroked: true, isSmoothJoin: true);
-            }
-        }
-        geo.Freeze();
-        return geo;
-    }
-
-    private static void DrawFastLiveStroke(DrawingContext dc, InkStrokeData stroke)
-    {
-        if (stroke.IsShape || stroke.PenStyle == PenStyle.Tape)
-        {
-            if (stroke.CachedGeometry == null) return;
-            var b = new SolidColorBrush(stroke.EffectiveRenderColor);
-            b.Freeze();
-            if (stroke.IsShape)
-            {
-                var p = new Pen(b, stroke.BaseThickness)
-                {
-                    StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round,
-                    DashStyle = stroke.IsDashedShape ? DashStyles.Dash : DashStyles.Solid
-                };
-                p.Freeze();
-                dc.DrawGeometry(null, p, stroke.CachedGeometry);
-            }
-            else
-            {
-                dc.DrawGeometry(b, null, stroke.CachedGeometry);
-            }
-            return;
-        }
-
-        var raw = stroke.RawPoints;
-        if (raw.Count == 0) return;
-
-        var brush = new SolidColorBrush(stroke.EffectiveRenderColor);
-        brush.Freeze();
-        double w = stroke.PenStyle == PenStyle.Highlighter
-            ? Math.Max(stroke.BaseThickness * 2.8, 20.0)
-            : Math.Max(0.3, stroke.BaseThickness);
-
-        if (raw.Count == 1)
-        {
-            double r = w * 0.5;
-            dc.DrawEllipse(brush, null, raw[0].Position, r, r);
-            return;
-        }
-
-        var geo = BuildSmoothMidpointPolyline(raw);
-        var pen = new Pen(brush, w)
-        {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
-            LineJoin = PenLineJoin.Round
-        };
-        pen.Freeze();
-        dc.DrawGeometry(null, pen, geo);
-    }
-
     private void RenderActiveLayer()
     {
         using (var dc = _activeLayer.RenderOpen())
         {
             if (_activeStroke != null && _activeStroke.PenStyle != PenStyle.Laser)
-                DrawFastLiveStroke(dc, _activeStroke);
+                DrawStroke(dc, _activeStroke, 1.0);
             foreach (var s in _multiTouchStrokes.Values)
-                DrawFastLiveStroke(dc, s);
+                DrawStroke(dc, s, 1.0);
         }
 
-        // 激光笔实时书写时只重绘单条活动轨迹，已画完的历史激光轨迹零重绘！
+        // 激光笔实时书写时只重绘单条带笔锋活动轨迹，已画完的历史激光轨迹零重绘！
         if (_activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser)
             RenderLaserActiveLayer();
     }
@@ -1584,44 +1512,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
 
         using var dc = _laserActiveLayer.RenderOpen();
-        if (isWritingLaser && _activeStroke != null)
+        if (isWritingLaser && _activeStroke != null && _activeStroke.CachedGeometry != null)
         {
-            var raw = _activeStroke.RawPoints;
-            if (_activeStroke.IsShape && _activeStroke.CachedGeometry != null)
-            {
-                if (intensity > 0.01) DrawLaserGlow(dc, _activeStroke, intensity, spread);
-                DrawLaserBody(dc, _activeStroke, 1.0);
-            }
-            else if (raw.Count >= 2)
-            {
-                // 极速丝滑中点二次贝塞尔实时激光（对齐 VSync 出帧，顺滑不折角，抬笔瞬间转为带笔锋主体）
-                var geo = BuildSmoothMidpointPolyline(raw);
-
-                Color c = _activeStroke.Color;
-                double baseW = Math.Max(3.0, _activeStroke.BaseThickness);
-                if (intensity > 0.01)
-                {
-                    var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(92 * intensity, 0, 255), c.R, c.G, c.B));
-                    haloBrush.Freeze();
-                    var haloPen = new Pen(haloBrush, baseW * (1.65 + spread * 0.72)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-                    haloPen.Freeze();
-                    dc.DrawGeometry(null, haloPen, geo);
-                }
-                var mainBrush = new SolidColorBrush(c);
-                mainBrush.Freeze();
-                var mainPen = new Pen(mainBrush, baseW) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-                mainPen.Freeze();
-                dc.DrawGeometry(null, mainPen, geo);
-
-                byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
-                byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
-                byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
-                var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
-                coreBrush.Freeze();
-                var corePen = new Pen(coreBrush, Math.Clamp(baseW * 0.24, 1.2, 3.0)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-                corePen.Freeze();
-                dc.DrawGeometry(null, corePen, geo);
-            }
+            if (intensity > 0.01)
+                DrawLaserGlow(dc, _activeStroke, intensity, spread);
+            DrawLaserBody(dc, _activeStroke, 1.0);
         }
 
         if (_isLaserDotActive)
