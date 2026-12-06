@@ -117,6 +117,22 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public bool IsRectLasso { get; set; }
     public bool HasSelection => _selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty;
     public bool HasSelectedStrokes => _selectedStrokes.Count > 0;
+    public bool IsSingleCircleSelected => SingleSelectedShape?.ShapeMode == ToolMode.ShapeEllipse;
+    public bool IsSelectedCircleCenterShown => SingleSelectedShape?.ShowCircleCenterO == true;
+
+    public void ToggleSelectedCircleCenterO()
+    {
+        if (SingleSelectedShape is not { ShapeMode: ToolMode.ShapeEllipse } circle)
+            return;
+
+        CurrentPage.SaveUndoSnapshot();
+        circle.ShowCircleCenterO = !circle.ShowCircleCenterO;
+        RenderCommittedLayer();
+        RenderLassoOverlay();
+        SelectionChanged?.Invoke(this, HasSelection);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        StatusToastRequested?.Invoke(this, circle.ShowCircleCenterO ? "已添加圆心 O" : "已隐藏圆心 O");
+    }
     public Rect ActiveLassoScreenBounds
     {
         get
@@ -417,9 +433,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             _lastMovePosForHold = pos;
             _holdShapeTimer.Stop();
-            int delay = autoShapeMode
-                ? Math.Min(Settings.ShapeRecognition.HoldDelayMs, 340)
-                : Math.Clamp(Settings.ShapeRecognition.HoldDelayMs, 200, 1200);
+            int delay = Math.Clamp(Settings.ShapeRecognition.HoldDelayMs, 150, 1500);
             _holdShapeTimer.Interval = TimeSpan.FromMilliseconds(delay);
             _holdShapeTimer.Start();
         }
@@ -949,7 +963,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
             double shapeHitR = 18.0 / zoom;
 
-            // 1. 若当前已单选一个几何图形，优先检测是否按中它的原生顶点/端点控制柄
+            // 1. 若当前已单选一个几何图形，优先检测是否按中它的原生顶点/端点控制柄（若为圆，再检测是否轻点圆心切换圆心 O）
             if (SingleSelectedShape is { } curShape)
             {
                 int cpIdx = HitTestShapeControlPoint(curShape, pos, shapeHitR);
@@ -959,6 +973,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     _lassoTransformSavedUndo = false;
                     RenderLassoOverlay();
                     return;
+                }
+
+                if (curShape.ShapeMode == ToolMode.ShapeEllipse)
+                {
+                    var rBox = new Rect(curShape.ShapeStart, curShape.ShapeEnd);
+                    Point center = new(rBox.Left + rBox.Width * 0.5, rBox.Top + rBox.Height * 0.5);
+                    if (Math.Min(rBox.Width, rBox.Height) >= 38.0 / zoom && Distance(pos, center) <= 22.0 / zoom)
+                    {
+                        ToggleSelectedCircleCenterO();
+                        return;
+                    }
                 }
             }
 
@@ -2083,6 +2108,31 @@ public sealed class SeewoInkCanvas : FrameworkElement
             double rActive = 9.5 * invZoom;
             double rDot = 2.6 * invZoom;
 
+            // 圆/椭圆被套索点中时，在圆心位置显示可点击的「+O / 圆心」轻触靶标（点一下即添加/隐藏圆心 O）
+            if (selShape.ShapeMode == ToolMode.ShapeEllipse)
+            {
+                var cRect = new Rect(selShape.ShapeStart, selShape.ShapeEnd);
+                Point center = new(cRect.Left + cRect.Width * 0.5, cRect.Top + cRect.Height * 0.5);
+                if (!selShape.ShowCircleCenterO)
+                {
+                    dc.DrawEllipse(LassoSelectFillBrush, LassoSubtleGuidePen, center, 11.5 * invZoom, 11.5 * invZoom);
+                    dc.DrawEllipse(LassoAccentBrush, null, center, 2.5 * invZoom, 2.5 * invZoom);
+                    var hintFt = new FormattedText(
+                        "+O",
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        CircleMathTypeface,
+                        11.5 * invZoom,
+                        LassoAccentBrush,
+                        1.0);
+                    dc.DrawText(hintFt, new Point(center.X + 13 * invZoom, center.Y - hintFt.Height * 0.5));
+                }
+                else
+                {
+                    dc.DrawEllipse(null, LassoSubtleGuidePen, center, 11.0 * invZoom, 11.0 * invZoom);
+                }
+            }
+
             for (int i = 0; i < ctrlPts.Length; i++)
             {
                 bool active = i == _activeShapeControlIndex;
@@ -2146,6 +2196,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
+    private static readonly Typeface CircleMathTypeface = new(
+        new FontFamily("Times New Roman, Cambria Math, Georgia"),
+        FontStyles.Italic,
+        FontWeights.SemiBold,
+        FontStretches.Normal);
+
     private void DrawStroke(DrawingContext dc, InkStrokeData stroke, double opacityScale)
     {
         if (stroke.CachedGeometry == null)
@@ -2168,6 +2224,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
             };
             pen.Freeze();
             dc.DrawGeometry(null, pen, stroke.CachedGeometry);
+
+            if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.ShowCircleCenterO)
+            {
+                var rBox = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+                Point center = new(rBox.Left + rBox.Width * 0.5, rBox.Top + rBox.Height * 0.5);
+                double dotR = Math.Clamp(stroke.BaseThickness * 0.62, 2.8, 5.4);
+                dc.DrawEllipse(penBrush, null, center, dotR, dotR);
+
+                double fontSize = Math.Clamp(14.0 + stroke.BaseThickness * 1.1, 15.0, 28.0);
+                var ft = new FormattedText(
+                    "O",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    CircleMathTypeface,
+                    fontSize,
+                    penBrush,
+                    1.0);
+                dc.DrawText(ft, new Point(center.X + dotR + 4.5, center.Y + 1.0));
+            }
             return;
         }
 

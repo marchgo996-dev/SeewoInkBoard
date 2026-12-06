@@ -530,7 +530,7 @@
                                     </Grid.RowDefinitions>
 
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="停顿触发时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                    <Slider x:Name="HoldDelaySlider" Grid.Row="0" Grid.Column="1" Minimum="220" Maximum="900" ValueChanged="ShapeSlider_Changed"/>
+                                    <Slider x:Name="HoldDelaySlider" Grid.Row="0" Grid.Column="1" Minimum="150" Maximum="1500" ValueChanged="ShapeSlider_Changed"/>
                                     <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                         <TextBlock x:Name="HoldDelayText" Text="420 ms" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                     </Border>

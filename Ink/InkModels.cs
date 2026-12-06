@@ -348,6 +348,8 @@ public sealed class InkStrokeData
     public bool IsCustomPathClosed { get; set; }
     public bool IsRecognizedByHold { get; set; }
     public bool IsRecognizedPerfectCircle { get; set; }
+    /// <summary>圆/椭圆专属：是否在几何中心显示实心圆点与数学符号 O</summary>
+    public bool ShowCircleCenterO { get; set; }
     public bool IsRecognizedRegularPolygon { get; set; }
     public bool IsRecognizedRectangle { get; set; }
     public bool IsRecognizedDiamond { get; set; }

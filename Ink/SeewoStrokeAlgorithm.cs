@@ -1884,6 +1884,7 @@ public static class SeewoStrokeAlgorithm
             IsCustomPathClosed = src.IsCustomPathClosed,
             IsRecognizedByHold = src.IsRecognizedByHold,
             IsRecognizedPerfectCircle = src.IsRecognizedPerfectCircle,
+            ShowCircleCenterO = src.ShowCircleCenterO,
             IsRecognizedRegularPolygon = src.IsRecognizedRegularPolygon,
             IsRecognizedRectangle = src.IsRecognizedRectangle,
             IsRecognizedDiamond = src.IsRecognizedDiamond,

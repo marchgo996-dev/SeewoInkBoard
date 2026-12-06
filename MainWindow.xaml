@@ -491,9 +491,14 @@
 
                         <!-- 设置区：长按绘制规则形状 + 涂抹清除 + 更多笔设置 -->
                         <TextBlock Text="设置" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="2,0,0,8"/>
-                        <DockPanel Margin="2,0,2,10">
+                        <DockPanel Margin="2,0,2,6">
                             <CheckBox x:Name="PopChkHoldShape" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
                             <TextBlock Text="长按绘制规则形状" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <DockPanel Margin="2,0,2,10">
+                            <TextBlock Text="停顿识别时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="PopHoldDelayValueText" Text="420ms" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="44" TextAlignment="Right"/>
+                            <Slider x:Name="PopHoldDelaySlider" Minimum="150" Maximum="1500" IsSnapToTickEnabled="True" TickFrequency="10" Value="420" VerticalAlignment="Center" ValueChanged="PopHoldDelaySlider_ValueChanged"/>
                         </DockPanel>
                         <DockPanel Margin="2,0,2,6">
                             <CheckBox x:Name="PopChkScribbleErase" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
@@ -825,6 +830,7 @@
                         Padding="10,5">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock x:Name="LassoActionHintText" Text="已选区域：" Foreground="#FF38BDF8" FontSize="11" VerticalAlignment="Center" Margin="4,0,6,0"/>
+                        <Button x:Name="BtnLassoCircleCenterO" Visibility="Collapsed" Content="⊕ 圆心O" Style="{StaticResource PillButtonStyle}" Background="#2838BDF8" Foreground="#FF38BDF8" Padding="9,4" Click="BtnLassoCircleCenterO_Click" ToolTip="在圆/椭圆中心显示或隐藏圆心点 O"/>
                         <Button Content="复制截图" Style="{StaticResource PillButtonStyle}" Padding="8,4" Click="BtnLassoCopyImage_Click" ToolTip="将选区（含背景/贴纸/笔迹）复制到剪贴板"/>
                         <Button Content="衍至白板" Style="{StaticResource PillButtonStyle}" Padding="8,4" Click="BtnLassoSendToBoard_Click" ToolTip="将选区内容发送到白板作为可移动图片继续批注"/>
                         <Button Content="保存截图" Style="{StaticResource PillButtonStyle}" Padding="8,4" Click="BtnLassoScreenshot_Click" ToolTip="将选区保存为 PNG 文件"/>

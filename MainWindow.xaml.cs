@@ -193,6 +193,12 @@ public partial class MainWindow : Window
         {
             LassoActionBar.Visibility = hasSel ? Visibility.Visible : Visibility.Collapsed;
             bool hasStrokes = InkCanvas.HasSelectedStrokes;
+            bool isCircle = InkCanvas.IsSingleCircleSelected;
+            BtnLassoCircleCenterO.Visibility = isCircle ? Visibility.Visible : Visibility.Collapsed;
+            if (isCircle)
+            {
+                BtnLassoCircleCenterO.Content = InkCanvas.IsSelectedCircleCenterShown ? "✓ 隐藏圆心O" : "⊕ 添加圆心O";
+            }
             BtnLassoSaveStickerInkOnly.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDuplicate.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDelete.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
@@ -1149,6 +1155,9 @@ public partial class MainWindow : Window
         PopPressureSlider.Value = Math.Clamp(b.VelocitySensitivity, 0.4, 2.4);
         PopStabilitySlider.Value = Math.Clamp(b.DebouncePasses, 0, 6);
         PopChkHoldShape.IsChecked = _settings.ShapeRecognition.Enabled;
+        int holdMs = Math.Clamp(_settings.ShapeRecognition.HoldDelayMs, 150, 1500);
+        PopHoldDelaySlider.Value = holdMs;
+        PopHoldDelayValueText.Text = $"{holdMs}ms";
         PopChkScribbleErase.IsChecked = _settings.EnableScribbleErase;
         PopScribbleSlider.Value = Math.Clamp(_settings.ScribbleEraseReversals, 2, 10);
         PopScribbleValueText.Text = $"{Math.Clamp(_settings.ScribbleEraseReversals, 2, 10)} 次";
@@ -1293,6 +1302,20 @@ public partial class MainWindow : Window
             PenPopoverPreviewCore.StrokeThickness = Math.Clamp(previewThickness * 0.24, 1.2, 3.0);
             PenPopoverPreviewCore.Visibility = Visibility.Visible;
         }
+    }
+
+    private void PopHoldDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isUiReady) return;
+        int ms = Math.Clamp((int)Math.Round(e.NewValue / 10.0) * 10, 150, 1500);
+        _settings.ShapeRecognition.HoldDelayMs = ms;
+        PopHoldDelayValueText.Text = $"{ms}ms";
+        SettingsPersistence.Save(_settings);
+    }
+
+    private void BtnLassoCircleCenterO_Click(object sender, RoutedEventArgs e)
+    {
+        InkCanvas.ToggleSelectedCircleCenterO();
     }
 
     private void PopScribbleSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
