@@ -1821,36 +1821,53 @@ public static class SeewoStrokeAlgorithm
 
     #region 7. 实时曲线预览样本
 
-    public static Geometry BuildCurvePreviewGeometry(BrushCurveConfig cfg, double width, double height, double baseThickness)
+    public static Geometry BuildCurvePreviewGeometry(BrushCurveConfig cfg, double width, double height, double baseThickness, PenStyle style = PenStyle.SeewoCalligraphy)
+    {
+        return BuildCurvePreviewStroke(cfg, style, width, height, baseThickness).CachedGeometry ?? Geometry.Empty;
+    }
+
+    public static InkStrokeData BuildCurvePreviewStroke(BrushCurveConfig cfg, PenStyle style, double width, double height, double baseThickness)
     {
         var preview = new InkStrokeData
         {
-            BaseThickness = Math.Clamp(baseThickness, 0.5, 15.0),
-            PenStyle = PenStyle.SeewoCalligraphy,
+            BaseThickness = Math.Clamp(baseThickness, 0.3, 15.0),
+            PenStyle = style,
             CurveConfig = cfg.Clone()
         };
 
+        if (style == PenStyle.Tape)
+        {
+            double padX = 28.0;
+            double midY = height * 0.50;
+            TryAppendPoint(preview, new Point(padX, midY), 0, 0.5);
+            TryAppendPoint(preview, new Point(Math.Max(padX + 40.0, width - padX), midY), 100, 0.5);
+            FinalizeStroke(preview);
+            return preview;
+        }
+
         const int sampleCount = 38;
-        double padX = 18.0;
-        double usableW = Math.Max(40.0, width - padX * 2);
-        double midY = height * 0.52;
-        double ampY = Math.Max(6.0, height * 0.28);
+        double pad = 18.0;
+        double usableW = Math.Max(40.0, width - pad * 2);
+        double midY2 = height * 0.52;
+        double ampY = style == PenStyle.Highlighter
+            ? Math.Max(4.0, height * 0.14)
+            : Math.Max(6.0, height * 0.28);
 
         double timeMs = 0;
         for (int i = 0; i < sampleCount; i++)
         {
             double t = (double)i / (sampleCount - 1);
-            double x = padX + usableW * t;
+            double x = pad + usableW * t;
             // 故意加入一点微小手抖，让用户拖动“去抖轮数”滑块时能直观看到去抖变化！
             double jitter = (i % 2 == 0 ? 1.3 : -1.3) * (i > 2 && i < sampleCount - 2 ? 1.0 : 0.0);
-            double y = midY - Math.Sin(t * Math.PI * 1.65) * ampY + jitter;
+            double y = midY2 - Math.Sin(t * Math.PI * 1.65) * ampY + jitter;
             double dt = t < 0.22 ? 22.0 : (t < 0.55 ? 7.0 : (t < 0.72 ? 20.0 : 5.5));
             timeMs += dt;
             TryAppendPoint(preview, new Point(x, y), timeMs, 0.5);
         }
 
         FinalizeStroke(preview);
-        return preview.CachedGeometry ?? Geometry.Empty;
+        return preview;
     }
 
     #endregion

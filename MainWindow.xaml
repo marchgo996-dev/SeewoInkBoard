@@ -5,16 +5,13 @@
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
         Title="SeewoInkBoard - 类希沃笔锋教学白板"
         WindowStyle="None"
+        AllowsTransparency="True"
         Background="Transparent"
         Topmost="True"
         WindowState="Maximized"
         ResizeMode="NoResize"
         ShowInTaskbar="True"
         AllowDrop="True"
-        Stylus.IsPressAndHoldEnabled="False"
-        Stylus.IsFlicksEnabled="False"
-        Stylus.IsTapFeedbackEnabled="False"
-        Stylus.IsTouchFeedbackEnabled="False"
         Drop="Window_Drop"
         DragOver="Window_DragOver"
         KeyDown="Window_KeyDown"
@@ -303,8 +300,13 @@
                         <!-- 顶部当前笔型标题 + 实时笔迹曲线预览 -->
                         <TextBlock x:Name="PenPopoverTitleText" Text="钢笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" Margin="2,0,0,6"/>
                         <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Height="74" Margin="0,0,0,12" ClipToBounds="True">
-                            <Canvas Width="340" Height="72" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Canvas x:Name="PenPopoverPreviewCanvas" Width="340" Height="72" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock x:Name="PenPopoverPreviewSampleText" Text="Aa  示例文字预览  123" Foreground="{DynamicResource TextMutedBrush}" Opacity="0.45" FontSize="15" FontWeight="Medium" Canvas.Left="88" Canvas.Top="25" Visibility="Collapsed"/>
+                                <Path x:Name="PenPopoverPreviewGlowOuter" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Bevel" Visibility="Collapsed"/>
+                                <Path x:Name="PenPopoverPreviewGlowInner" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Bevel" Visibility="Collapsed"/>
                                 <Path x:Name="PenPopoverPreviewPath" Fill="{DynamicResource TextPrimaryBrush}"/>
+                                <Path x:Name="PenPopoverPreviewCore" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+                                <Ellipse x:Name="PenPopoverPreviewDot" Visibility="Collapsed"/>
                             </Canvas>
                         </Border>
 

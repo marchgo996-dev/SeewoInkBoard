@@ -9,7 +9,6 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
-using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SeewoInkBoard.Dialogs;
@@ -134,36 +133,6 @@ public partial class MainWindow : Window
 
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_NOACTIVATE = 0x08000000;
-    private const int WS_EX_LAYERED = 0x00080000;
-    private const int WS_EX_TRANSPARENT = 0x00000020;
-    private const int WM_STYLECHANGING = 0x007C;
-    private const int WM_NCHITTEST = 0x0084;
-    private const int HTTRANSPARENT = -1;
-
-    private bool _useWindowChromeRendering;
-    private bool _isPassThroughMode;
-    private bool _isWin32TransparentApplied;
-    private readonly DispatcherTimer _passThroughCursorTimer;
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT_WIN32
-    {
-        public int X;
-        public int Y;
-    }
-
-    [DllImport("user32.dll")]
-    private static extern bool GetCursorPos(out POINT_WIN32 lpPoint);
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct STYLESTRUCT
-    {
-        public int styleOld;
-        public int styleNew;
-    }
-
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmIsCompositionEnabled(out bool enabled);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -200,7 +169,6 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
-        ConfigureHardwareTransparentWindow();
         InitializeComponent();
         _isUiReady = true;
 
@@ -421,51 +389,11 @@ public partial class MainWindow : Window
         _colorLongPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         _colorLongPressTimer.Tick += OnColorLongPressTick;
 
-        _passThroughCursorTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(25) };
-        _passThroughCursorTimer.Tick += (_, _) => UpdateWin32PassThroughForCursor();
-
         SizeChanged += (_, _) =>
         {
             if (_isGridVisible)
                 RedrawTeachingGrid();
         };
-    }
-
-    private void ConfigureHardwareTransparentWindow()
-    {
-        bool dwmEnabled = false;
-        try { DwmIsCompositionEnabled(out dwmEnabled); } catch { }
-
-        if (dwmEnabled)
-        {
-            // 学习 InkCanvasForClass 的 PerformanceTransparentWin：
-            // 用 DWM WindowChrome 全屏玻璃帧替代 AllowsTransparency="True"，
-            // 彻底摆脱 WPF 软件分层窗口（UpdateLayeredWindow）回读瓶颈，开启真 Direct3D 硬件加速！
-            _useWindowChromeRendering = true;
-            WindowChrome.SetWindowChrome(this, new WindowChrome
-            {
-                GlassFrameThickness = WindowChrome.GlassFrameCompleteThickness,
-                CaptionHeight = 0,
-                CornerRadius = new CornerRadius(0),
-                ResizeBorderThickness = new Thickness(0)
-            });
-
-            var root = new FrameworkElementFactory(typeof(Border));
-            root.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
-            var decorator = new FrameworkElementFactory(typeof(System.Windows.Documents.AdornerDecorator));
-            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-            presenter.SetValue(UIElement.ClipToBoundsProperty, true);
-            decorator.AppendChild(presenter);
-            root.AppendChild(decorator);
-            Template = new ControlTemplate { TargetType = typeof(Window), VisualTree = root };
-            Background = Brushes.Transparent;
-        }
-        else
-        {
-            _useWindowChromeRendering = false;
-            AllowsTransparency = true;
-            Background = Brushes.Transparent;
-        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -474,123 +402,7 @@ public partial class MainWindow : Window
         // 设置 WS_EX_NOACTIVATE：批注时不抢占底层视频/PPT/浏览器窗口焦点，确保背景实时播放绝不定格！
         var hwnd = new WindowInteropHelper(this).Handle;
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-        int extra = _useWindowChromeRendering ? (WS_EX_NOACTIVATE | WS_EX_LAYERED) : WS_EX_NOACTIVATE;
-        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | extra);
-
-        if (_useWindowChromeRendering && HwndSource.FromHwnd(hwnd) is HwndSource source)
-        {
-            source.AddHook(WindowChromeHook);
-        }
-    }
-
-    private IntPtr WindowChromeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
-    {
-        if (msg == WM_STYLECHANGING && wParam.ToInt32() == GWL_EXSTYLE)
-        {
-            var ss = Marshal.PtrToStructure<STYLESTRUCT>(lParam);
-            ss.styleNew |= WS_EX_LAYERED;
-            Marshal.StructureToPtr(ss, lParam, false);
-            handled = true;
-        }
-        else if (msg == WM_NCHITTEST && _isPassThroughMode)
-        {
-            long val = lParam.ToInt64();
-            int sx = unchecked((short)(val & 0xFFFF));
-            int sy = unchecked((short)((val >> 16) & 0xFFFF));
-            Point pt = PointFromScreen(new Point(sx, sy));
-            if (!IsPointOverInteractiveUi(pt))
-            {
-                handled = true;
-                return new IntPtr(HTTRANSPARENT);
-            }
-        }
-        return IntPtr.Zero;
-    }
-
-    private bool IsPointOverInteractiveUi(Point windowPoint)
-    {
-        if (IsPointInElementBounds(DockContainer, windowPoint, 8)) return true;
-        if (IsPointInElementBounds(FloatingBall, windowPoint, 8)) return true;
-        if (IsPointInElementBounds(PptLeftFlipBtn, windowPoint, 6)) return true;
-        if (IsPointInElementBounds(PptRightFlipBtn, windowPoint, 6)) return true;
-        if (SpotlightLayer.Visibility == Visibility.Visible) return true;
-        if (StickerOverlayCanvas.Children.Count > 0)
-        {
-            foreach (UIElement child in StickerOverlayCanvas.Children)
-            {
-                if (child is FrameworkElement fe && IsPointInElementBounds(fe, windowPoint, 4))
-                    return true;
-            }
-        }
-        return false;
-    }
-
-    private bool IsPointInElementBounds(FrameworkElement el, Point windowPoint, double pad)
-    {
-        if (el.Visibility != Visibility.Visible || el.ActualWidth <= 0 || el.ActualHeight <= 0)
-            return false;
-        try
-        {
-            Point tl = el.TranslatePoint(new Point(0, 0), this);
-            Rect r = new(tl.X - pad, tl.Y - pad, el.ActualWidth + pad * 2, el.ActualHeight + pad * 2);
-            return r.Contains(windowPoint);
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private void SyncPassThroughMode(bool enabled)
-    {
-        _isPassThroughMode = enabled;
-        if (enabled)
-        {
-            if (!_passThroughCursorTimer.IsEnabled)
-                _passThroughCursorTimer.Start();
-            UpdateWin32PassThroughForCursor();
-        }
-        else
-        {
-            _passThroughCursorTimer.Stop();
-            SetWin32ClickThrough(false);
-        }
-    }
-
-    private void UpdateWin32PassThroughForCursor()
-    {
-        if (!_isPassThroughMode)
-        {
-            SetWin32ClickThrough(false);
-            return;
-        }
-
-        if (!GetCursorPos(out var ptScreen))
-            return;
-
-        try
-        {
-            Point winPt = PointFromScreen(new Point(ptScreen.X, ptScreen.Y));
-            bool overUi = IsPointOverInteractiveUi(winPt);
-            SetWin32ClickThrough(!overUi);
-        }
-        catch { }
-    }
-
-    private void SetWin32ClickThrough(bool clickThrough)
-    {
-        if (_isWin32TransparentApplied == clickThrough)
-            return;
-
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero) return;
-
-        int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-        int next = clickThrough
-            ? (exStyle | WS_EX_TRANSPARENT)
-            : (exStyle & ~WS_EX_TRANSPARENT);
-        SetWindowLong(hwnd, GWL_EXSTYLE, next);
-        _isWin32TransparentApplied = clickThrough;
+        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE);
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -986,7 +798,6 @@ public partial class MainWindow : Window
             InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
         }
 
-        SyncPassThroughMode(!_isWhiteboardMode && !_isMiniBoardOpen && mode == ToolMode.Cursor);
         StickerOverlayCanvas.IsHitTestVisible = mode is ToolMode.Lasso or ToolMode.Cursor;
         UpdateStatusBadge();
     }
@@ -994,7 +805,6 @@ public partial class MainWindow : Window
     private void SetWhiteboardMode(bool enabled)
     {
         _isWhiteboardMode = enabled;
-        SyncPassThroughMode(!enabled && !_isMiniBoardOpen && InkCanvas.ToolMode == ToolMode.Cursor);
         InkCanvas.IsWhiteboardMode = enabled;
         BtnWhiteboardMode.IsChecked = enabled;
         bool wasBoard = WhiteboardBgLayer.Visibility == Visibility.Visible;
@@ -1383,7 +1193,6 @@ public partial class MainWindow : Window
     private void ApplyToolbarVisibility()
     {
         var hidden = new HashSet<string>(_settings.HiddenDockTools ?? new List<string>(), StringComparer.OrdinalIgnoreCase);
-        BtnCursor.Visibility = hidden.Contains("Cursor") ? Visibility.Collapsed : Visibility.Visible;
         BtnShape.Visibility = hidden.Contains("Shape") ? Visibility.Collapsed : Visibility.Visible;
         BtnLasso.Visibility = hidden.Contains("Lasso") ? Visibility.Collapsed : Visibility.Visible;
         BtnEraser.Visibility = hidden.Contains("Eraser") ? Visibility.Collapsed : Visibility.Visible;
@@ -2187,11 +1996,60 @@ public partial class MainWindow : Window
 
     private void RefreshPenPopoverPreview()
     {
-        PenPopoverPreviewPath.Data = SeewoStrokeAlgorithm.BuildCurvePreviewGeometry(
-            _settings.Brush, 340, 72, Math.Clamp(InkCanvas.PenThickness * 1.1, 0.5, 13.0));
-
+        PenStyle style = InkCanvas.PenStyle;
         Color c = InkCanvas.PenColor;
-        byte alpha = InkCanvas.PenStyle switch
+
+        // 重置各笔型专属图层
+        PenPopoverPreviewSampleText.Visibility = (style == PenStyle.Highlighter || style == PenStyle.Tape)
+            ? Visibility.Visible : Visibility.Collapsed;
+        PenPopoverPreviewGlowOuter.Visibility = Visibility.Collapsed;
+        PenPopoverPreviewGlowInner.Visibility = Visibility.Collapsed;
+        PenPopoverPreviewCore.Visibility = Visibility.Collapsed;
+        PenPopoverPreviewDot.Visibility = Visibility.Collapsed;
+        PenPopoverPreviewPath.Visibility = Visibility.Visible;
+        PenPopoverPreviewPath.Stroke = null;
+        PenPopoverPreviewPath.StrokeThickness = 0;
+
+        // 激光笔·点状模式：直接预览发光激光点
+        if (style == PenStyle.Laser && _settings.Laser.Mode == LaserMode.Dot)
+        {
+            PenPopoverPreviewPath.Visibility = Visibility.Collapsed;
+            double intensity = Math.Clamp(_settings.Laser.HaloIntensity, 0.0, 1.0);
+            double spread = Math.Clamp(_settings.Laser.HaloSpread, 0.5, 4.0);
+            double r = Math.Clamp(Math.Max(InkCanvas.PenThickness * 1.1, 6.0) * (1.1 + spread * 0.65), 14.0, 32.0);
+            var haloBrush = new RadialGradientBrush
+            {
+                GradientStops = new GradientStopCollection
+                {
+                    new GradientStop(Colors.White, 0.0),
+                    new GradientStop(Color.FromArgb(255, c.R, c.G, c.B), 0.30),
+                    new GradientStop(Color.FromArgb((byte)(180 * intensity), c.R, c.G, c.B), 0.62),
+                    new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0)
+                }
+            };
+            haloBrush.Freeze();
+            PenPopoverPreviewDot.Width = r * 2;
+            PenPopoverPreviewDot.Height = r * 2;
+            PenPopoverPreviewDot.Fill = haloBrush;
+            Canvas.SetLeft(PenPopoverPreviewDot, 170.0 - r);
+            Canvas.SetTop(PenPopoverPreviewDot, 36.0 - r);
+            PenPopoverPreviewDot.Visibility = Visibility.Visible;
+            return;
+        }
+
+        double previewThickness = style switch
+        {
+            PenStyle.Highlighter => Math.Clamp(InkCanvas.PenThickness * 0.72, 3.0, 10.5),
+            PenStyle.Tape => Math.Clamp(InkCanvas.PenThickness * 0.85, 5.5, 11.5),
+            PenStyle.Laser => Math.Clamp(InkCanvas.PenThickness * 0.95, 2.5, 11.5),
+            _ => Math.Clamp(InkCanvas.PenThickness * 1.1, 0.3, 13.0)
+        };
+
+        var previewStroke = SeewoStrokeAlgorithm.BuildCurvePreviewStroke(
+            _settings.Brush, style, 340, 72, previewThickness);
+        PenPopoverPreviewPath.Data = previewStroke.CachedGeometry ?? Geometry.Empty;
+
+        byte alpha = style switch
         {
             PenStyle.Highlighter => (byte)Math.Clamp(_settings.HighlighterOpacity * 255, 60, 225),
             PenStyle.Tape => 245,
@@ -2200,6 +2058,66 @@ public partial class MainWindow : Window
         var fill = new SolidColorBrush(Color.FromArgb(alpha, c.R, c.G, c.B));
         fill.Freeze();
         PenPopoverPreviewPath.Fill = fill;
+
+        // 胶带：增加细腻虚线边框提示“可轻点揭开”
+        if (style == PenStyle.Tape)
+        {
+            var edge = new SolidColorBrush(Color.FromArgb(130, 255, 255, 255));
+            edge.Freeze();
+            PenPopoverPreviewPath.Stroke = edge;
+            PenPopoverPreviewPath.StrokeThickness = 1.0;
+            PenPopoverPreviewPath.StrokeDashArray = new DoubleCollection { 4, 3 };
+        }
+        else
+        {
+            PenPopoverPreviewPath.StrokeDashArray = null;
+        }
+
+        // 激光笔·拖尾模式：双层柔光外晕 + 主体 + 中心高亮白芯
+        if (style == PenStyle.Laser && previewStroke.SmoothedPoints.Count >= 3)
+        {
+            var pts = previewStroke.SmoothedPoints;
+            var centerGeo = new StreamGeometry();
+            using (var ctx = centerGeo.Open())
+            {
+                int endIdx = Math.Max(2, pts.Count - 1);
+                ctx.BeginFigure(pts[0].Position, false, false);
+                for (int i = 1; i < endIdx; i++)
+                    ctx.LineTo(pts[i].Position, true, true);
+            }
+            centerGeo.Freeze();
+
+            double intensity = Math.Clamp(_settings.Laser.HaloIntensity, 0.0, 1.0);
+            double spread = Math.Clamp(_settings.Laser.HaloSpread, 0.5, 4.0);
+            double baseW = Math.Max(3.0, previewThickness);
+
+            if (intensity > 0.01)
+            {
+                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(62 * intensity, 0, 255), c.R, c.G, c.B));
+                outerBrush.Freeze();
+                PenPopoverPreviewGlowOuter.Data = centerGeo;
+                PenPopoverPreviewGlowOuter.Stroke = outerBrush;
+                PenPopoverPreviewGlowOuter.StrokeThickness = baseW * (1.7 + spread * 0.75);
+                PenPopoverPreviewGlowOuter.Visibility = Visibility.Visible;
+
+                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(115 * intensity, 0, 255), c.R, c.G, c.B));
+                innerBrush.Freeze();
+                PenPopoverPreviewGlowInner.Data = centerGeo;
+                PenPopoverPreviewGlowInner.Stroke = innerBrush;
+                PenPopoverPreviewGlowInner.StrokeThickness = baseW * (1.1 + spread * 0.35);
+                PenPopoverPreviewGlowInner.Visibility = Visibility.Visible;
+            }
+
+            byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
+            byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
+            byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
+            var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
+            coreBrush.Freeze();
+            PenPopoverPreviewCore.Data = centerGeo;
+            PenPopoverPreviewCore.Stroke = coreBrush;
+            PenPopoverPreviewCore.StrokeThickness = Math.Clamp(previewThickness * 0.24, 1.2, 3.0);
+            PenPopoverPreviewCore.Visibility = Visibility.Visible;
+        }
     }
 
     private void PopScribbleSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -3385,7 +3303,6 @@ public partial class MainWindow : Window
 
     private void StopAndClearVideo()
     {
-        _passThroughCursorTimer.Stop();
         _videoProgressTimer.Stop();
         BgVideo.Stop();
         BgVideo.Source = null;
