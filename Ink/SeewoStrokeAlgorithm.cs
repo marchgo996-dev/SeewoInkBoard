@@ -14,7 +14,7 @@ namespace SeewoInkBoard.Ink;
 /// </summary>
 public static class SeewoStrokeAlgorithm
 {
-    private const double InterpolationStep = 5.2;
+    private const double InterpolationStep = 2.4;
 
     #region 1. 采样与速度压感
 
@@ -413,7 +413,7 @@ public static class SeewoStrokeAlgorithm
         if (leftPts.Count == 0)
         {
             var p = points[0];
-            double r = Math.Max(p.Radius, 0.15);
+            double r = Math.Max(p.Radius, 0.8);
             var ell = new EllipseGeometry(p.Position, r, r);
             ell.Freeze();
             stroke.CachedGeometry = ell;
@@ -421,19 +421,19 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        int outlinePasses = Math.Clamp(stroke.CurveConfig.OutlineSmoothPasses, 0, 2);
+        int outlinePasses = Math.Clamp(stroke.CurveConfig.OutlineSmoothPasses, 0, 4);
         var smoothLeft = SmoothPointsOnly(leftPts, outlinePasses);
         var smoothRight = SmoothPointsOnly(rightPts, outlinePasses);
 
-        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 12);
+        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 16);
         poly.AddRange(smoothLeft);
 
-        // 尾部外凸半圆封帽（轻量化 4 段，零冗余三角形）
+        // 尾部外凸半圆封帽（永不内凹）
         Point endP = points[n - 1].Position;
         Point endPrev = points[Math.Max(0, n - 3)].Position;
         double endR = Math.Max(smoothR[n - 1], 0.015);
         double endAngle = Math.Atan2(endP.Y - endPrev.Y, endP.X - endPrev.X);
-        const int capSteps = 4;
+        const int capSteps = 8;
         for (int i = 1; i < capSteps; i++)
         {
             double a = endAngle + Math.PI / 2.0 - (Math.PI * i) / capSteps;
@@ -456,67 +456,33 @@ public static class SeewoStrokeAlgorithm
             poly.Add(new Point(startP.X + Math.Cos(a) * startR, startP.Y + Math.Sin(a) * startR));
         }
 
-        // 高性能闭合多边形（直接 PolyLineTo + isStroked=false：比逐段 QuadraticBezierTo 减少约 40 倍三角面，彻底告别多笔迹掉帧！）
+        // 闭合中点二次贝塞尔连接，实现 C1 连续丝滑边缘
         var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
         using (var ctx = geo.Open())
         {
-            if (poly.Count >= 3)
+            int m = poly.Count;
+            if (m >= 3)
             {
-                ctx.BeginFigure(poly[0], isFilled: true, isClosed: true);
-                ctx.PolyLineTo(poly, isStroked: false, isSmoothJoin: false);
+                Point firstMid = Midpoint(poly[m - 1], poly[0]);
+                ctx.BeginFigure(firstMid, isFilled: true, isClosed: true);
+                for (int i = 0; i < m; i++)
+                {
+                    Point curr = poly[i];
+                    Point next = poly[(i + 1) % m];
+                    ctx.QuadraticBezierTo(curr, Midpoint(curr, next), isStroked: true, isSmoothJoin: true);
+                }
             }
-            else if (poly.Count > 0)
+            else if (m > 0)
             {
                 ctx.BeginFigure(poly[0], isFilled: true, isClosed: true);
-                for (int i = 1; i < poly.Count; i++)
-                    ctx.LineTo(poly[i], isStroked: false, isSmoothJoin: false);
+                for (int i = 1; i < m; i++)
+                    ctx.LineTo(poly[i], isStroked: true, isSmoothJoin: true);
             }
         }
 
         geo.Freeze();
         stroke.CachedGeometry = geo;
         stroke.Bounds = geo.Bounds;
-    }
-
-    /// <summary>
-    /// 实时书写单段 O(1) 增量胶囊片元（书写过程中不重建整条笔迹，画任意长线条都零掉帧）
-    /// </summary>
-    public static StreamGeometry BuildLiveSegmentGeometry(InkSamplePoint a, InkSamplePoint b)
-    {
-        double dx = b.Position.X - a.Position.X;
-        double dy = b.Position.Y - a.Position.Y;
-        double len = Math.Sqrt(dx * dx + dy * dy);
-        double ra = Math.Max(a.Radius, 0.15);
-        double rb = Math.Max(b.Radius, 0.15);
-
-        var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
-        using (var ctx = geo.Open())
-        {
-            if (len < 0.2)
-            {
-                double r = Math.Max(ra, rb);
-                ctx.BeginFigure(new Point(b.Position.X - r, b.Position.Y), true, true);
-                ctx.ArcTo(new Point(b.Position.X + r, b.Position.Y), new Size(r, r), 0, false, SweepDirection.Clockwise, false, false);
-                ctx.ArcTo(new Point(b.Position.X - r, b.Position.Y), new Size(r, r), 0, false, SweepDirection.Clockwise, false, false);
-            }
-            else
-            {
-                double nx = -dy / len;
-                double ny = dx / len;
-                Point p1 = new(a.Position.X + nx * ra, a.Position.Y + ny * ra);
-                Point p2 = new(b.Position.X + nx * rb, b.Position.Y + ny * rb);
-                Point p3 = new(b.Position.X - nx * rb, b.Position.Y - ny * rb);
-                Point p4 = new(a.Position.X - nx * ra, a.Position.Y - ny * ra);
-
-                ctx.BeginFigure(p1, isFilled: true, isClosed: true);
-                ctx.LineTo(p2, false, false);
-                ctx.ArcTo(p3, new Size(rb, rb), 0, false, SweepDirection.Clockwise, false, false);
-                ctx.LineTo(p4, false, false);
-                ctx.ArcTo(p1, new Size(ra, ra), 0, false, SweepDirection.Clockwise, false, false);
-            }
-        }
-        geo.Freeze();
-        return geo;
     }
 
     #endregion

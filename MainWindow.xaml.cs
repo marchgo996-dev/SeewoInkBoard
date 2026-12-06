@@ -9,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
+using System.Windows.Shell;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using SeewoInkBoard.Dialogs;
@@ -133,6 +134,23 @@ public partial class MainWindow : Window
 
     private const int GWL_EXSTYLE = -20;
     private const int WS_EX_NOACTIVATE = 0x08000000;
+    private const int WS_EX_LAYERED = 0x00080000;
+    private const int WM_STYLECHANGING = 0x007C;
+    private const int WM_NCHITTEST = 0x0084;
+    private const int HTTRANSPARENT = -1;
+
+    private bool _useWindowChromeRendering;
+    private bool _isPassThroughMode;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct STYLESTRUCT
+    {
+        public int styleOld;
+        public int styleNew;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmIsCompositionEnabled(out bool enabled);
 
     [DllImport("user32.dll")]
     private static extern int GetWindowLong(IntPtr hwnd, int index);
@@ -169,6 +187,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        ConfigureHardwareTransparentWindow();
         InitializeComponent();
         _isUiReady = true;
 
@@ -396,13 +415,80 @@ public partial class MainWindow : Window
         };
     }
 
+    private void ConfigureHardwareTransparentWindow()
+    {
+        bool dwmEnabled = false;
+        try { DwmIsCompositionEnabled(out dwmEnabled); } catch { }
+
+        if (dwmEnabled)
+        {
+            // 学习 InkCanvasForClass 的 PerformanceTransparentWin：
+            // 用 DWM WindowChrome 全屏玻璃帧替代 AllowsTransparency="True"，
+            // 彻底摆脱 WPF 软件分层窗口（UpdateLayeredWindow）回读瓶颈，开启真 Direct3D 硬件加速！
+            _useWindowChromeRendering = true;
+            WindowChrome.SetWindowChrome(this, new WindowChrome
+            {
+                GlassFrameThickness = WindowChrome.GlassFrameCompleteThickness,
+                CaptionHeight = 0,
+                CornerRadius = new CornerRadius(0),
+                ResizeBorderThickness = new Thickness(0)
+            });
+
+            var root = new FrameworkElementFactory(typeof(Border));
+            root.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(BackgroundProperty));
+            var decorator = new FrameworkElementFactory(typeof(System.Windows.Documents.AdornerDecorator));
+            var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
+            presenter.SetValue(UIElement.ClipToBoundsProperty, true);
+            decorator.AppendChild(presenter);
+            root.AppendChild(decorator);
+            Template = new ControlTemplate { TargetType = typeof(Window), VisualTree = root };
+            Background = Brushes.Transparent;
+        }
+        else
+        {
+            _useWindowChromeRendering = false;
+            AllowsTransparency = true;
+            Background = Brushes.Transparent;
+        }
+    }
+
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
         // 设置 WS_EX_NOACTIVATE：批注时不抢占底层视频/PPT/浏览器窗口焦点，确保背景实时播放绝不定格！
         var hwnd = new WindowInteropHelper(this).Handle;
         int exStyle = GetWindowLong(hwnd, GWL_EXSTYLE);
-        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | WS_EX_NOACTIVATE);
+        int extra = _useWindowChromeRendering ? (WS_EX_NOACTIVATE | WS_EX_LAYERED) : WS_EX_NOACTIVATE;
+        SetWindowLong(hwnd, GWL_EXSTYLE, exStyle | extra);
+
+        if (_useWindowChromeRendering && HwndSource.FromHwnd(hwnd) is HwndSource source)
+        {
+            source.AddHook(WindowChromeHook);
+        }
+    }
+
+    private IntPtr WindowChromeHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_STYLECHANGING && wParam.ToInt32() == GWL_EXSTYLE)
+        {
+            var ss = Marshal.PtrToStructure<STYLESTRUCT>(lParam);
+            ss.styleNew |= WS_EX_LAYERED;
+            Marshal.StructureToPtr(ss, lParam, false);
+            handled = true;
+        }
+        else if (msg == WM_NCHITTEST && _isPassThroughMode)
+        {
+            long val = lParam.ToInt64();
+            int sx = unchecked((short)(val & 0xFFFF));
+            int sy = unchecked((short)((val >> 16) & 0xFFFF));
+            Point pt = PointFromScreen(new Point(sx, sy));
+            if (InputHitTest(pt) == null)
+            {
+                handled = true;
+                return new IntPtr(HTTRANSPARENT);
+            }
+        }
+        return IntPtr.Zero;
     }
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
@@ -798,6 +884,7 @@ public partial class MainWindow : Window
             InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
         }
 
+        _isPassThroughMode = !_isWhiteboardMode && !_isMiniBoardOpen && mode == ToolMode.Cursor;
         StickerOverlayCanvas.IsHitTestVisible = mode is ToolMode.Lasso or ToolMode.Cursor;
         UpdateStatusBadge();
     }
@@ -805,6 +892,7 @@ public partial class MainWindow : Window
     private void SetWhiteboardMode(bool enabled)
     {
         _isWhiteboardMode = enabled;
+        _isPassThroughMode = !enabled && !_isMiniBoardOpen && InkCanvas.ToolMode == ToolMode.Cursor;
         InkCanvas.IsWhiteboardMode = enabled;
         BtnWhiteboardMode.IsChecked = enabled;
         bool wasBoard = WhiteboardBgLayer.Visibility == Visibility.Visible;
