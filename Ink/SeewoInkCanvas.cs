@@ -563,7 +563,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_multiTouchStrokes.TryGetValue(id, out var stroke))
         {
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && now - _lastActiveRenderMs >= 12.0)
+            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && now - _lastActiveRenderMs >= 16.0)
             {
                 _lastActiveRenderMs = now;
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
@@ -1158,7 +1158,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             ResetHoldTimer(pos);
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure) && now - _lastActiveRenderMs >= 12.0)
+            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure) && now - _lastActiveRenderMs >= 16.0)
             {
                 _lastActiveRenderMs = now;
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
@@ -1416,23 +1416,33 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     #region Rendering (True O(1) RenderTargetBitmap Backing Buffers)
 
+    private double _bufferScale = 1.0;
+
     private bool EnsureBackingBitmaps(bool forceRebake = false)
     {
-        int w = Math.Max(1, (int)Math.Ceiling(ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth));
-        int h = Math.Max(1, (int)Math.Ceiling(ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight));
+        double viewW = Math.Max(1.0, ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+        double viewH = Math.Max(1.0, ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
+        // 高分屏自动限制离屏位图长边 <= 1600px，像素带宽直降 2~4 倍，优先保全满帧流畅度
+        double scale = Math.Min(1.0, 1600.0 / Math.Max(viewW, viewH));
+        int w = Math.Max(1, (int)Math.Ceiling(viewW * scale));
+        int h = Math.Max(1, (int)Math.Ceiling(viewH * scale));
 
         if (_committedBitmap == null || _laserCommittedBitmap == null || _bufferWidth != w || _bufferHeight != h)
         {
             _bufferWidth = w;
             _bufferHeight = h;
+            _bufferScale = scale;
             _committedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
             _laserCommittedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
 
+            RenderOptions.SetBitmapScalingMode(_committedLayer, BitmapScalingMode.LowQuality);
+            RenderOptions.SetBitmapScalingMode(_laserCommittedLayer, BitmapScalingMode.LowQuality);
+
             using (var dc = _committedLayer.RenderOpen())
-                dc.DrawImage(_committedBitmap, new Rect(0, 0, w, h));
+                dc.DrawImage(_committedBitmap, new Rect(0, 0, viewW, viewH));
 
             using (var dc = _laserCommittedLayer.RenderOpen())
-                dc.DrawImage(_laserCommittedBitmap, new Rect(0, 0, w, h));
+                dc.DrawImage(_laserCommittedBitmap, new Rect(0, 0, viewW, viewH));
 
             if (forceRebake && CurrentPage.Strokes.Count > 0)
                 RenderCommittedLayer();
@@ -1453,13 +1463,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        // O(1) 直接将这 1 条新笔迹叠加光栅化到离屏位图，绝不触碰之前的历史笔迹！
+        // O(1) 直接将这 1 条新笔迹叠加光栅化到轻量离屏位图，绝不触碰之前的历史笔迹！
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
+            if (_bufferScale < 0.999)
+                dc.PushTransform(new ScaleTransform(_bufferScale, _bufferScale));
             dc.PushTransform(_viewportTransform);
             DrawStroke(dc, stroke, 1.0);
             dc.Pop();
+            if (_bufferScale < 0.999)
+                dc.Pop();
         }
         _committedBitmap.Render(dv);
     }
@@ -1483,10 +1497,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
+            if (_bufferScale < 0.999)
+                dc.PushTransform(new ScaleTransform(_bufferScale, _bufferScale));
             dc.PushTransform(_viewportTransform);
             foreach (var stroke in CurrentPage.Strokes)
                 DrawStroke(dc, stroke, 1.0);
             dc.Pop();
+            if (_bufferScale < 0.999)
+                dc.Pop();
         }
         _committedBitmap.Render(dv);
     }
@@ -1557,11 +1575,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
+            if (_bufferScale < 0.999)
+                dc.PushTransform(new ScaleTransform(_bufferScale, _bufferScale));
             dc.PushTransform(_viewportTransform);
             if (intensity > 0.01)
                 DrawLaserGlow(dc, stroke, intensity, spread);
             DrawLaserBody(dc, stroke, 1.0);
             dc.Pop();
+            if (_bufferScale < 0.999)
+                dc.Pop();
         }
         _laserCommittedBitmap.Render(dv);
     }

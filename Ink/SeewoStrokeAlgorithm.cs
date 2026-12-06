@@ -14,7 +14,7 @@ namespace SeewoInkBoard.Ink;
 /// </summary>
 public static class SeewoStrokeAlgorithm
 {
-    private const double InterpolationStep = 2.4;
+    private const double InterpolationStep = 5.0;
 
     #region 1. 采样与速度压感
 
@@ -370,21 +370,19 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        // 3 轮半径邻域平滑（保留末端笔尖锐度，避免平滑把收尖磨钝）
+        // 1 轮轻量半径平滑（兼顾丝滑与极速帧率）
         var smoothR = new double[n];
         for (int i = 0; i < n; i++) smoothR[i] = points[i].Radius;
-        for (int pass = 0; pass < 3; pass++)
+        if (n >= 3)
         {
-            var tmp = (double[])smoothR.Clone();
+            var tmp = new double[n];
+            tmp[0] = smoothR[0];
+            tmp[n - 1] = smoothR[n - 1];
             for (int i = 1; i < n - 1; i++)
-            {
                 tmp[i] = smoothR[i - 1] * 0.25 + smoothR[i] * 0.5 + smoothR[i + 1] * 0.25;
-            }
-            Array.Copy(tmp, smoothR, n);
-            if (n >= 2)
-                smoothR[n - 1] = Math.Min(smoothR[n - 1], points[n - 1].Radius);
-            if (n >= 3)
-                smoothR[n - 2] = Math.Min(smoothR[n - 2], points[n - 2].Radius * 1.15);
+            smoothR = tmp;
+            smoothR[n - 1] = Math.Min(smoothR[n - 1], points[n - 1].Radius);
+            smoothR[n - 2] = Math.Min(smoothR[n - 2], points[n - 2].Radius * 1.15);
         }
 
         var leftPts = new List<Point>(n);
@@ -421,19 +419,19 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        int outlinePasses = Math.Clamp(stroke.CurveConfig.OutlineSmoothPasses, 0, 4);
+        int outlinePasses = stroke.IsFinalized ? Math.Clamp(stroke.CurveConfig.OutlineSmoothPasses, 0, 2) : 1;
         var smoothLeft = SmoothPointsOnly(leftPts, outlinePasses);
         var smoothRight = SmoothPointsOnly(rightPts, outlinePasses);
 
-        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 16);
+        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 10);
         poly.AddRange(smoothLeft);
 
-        // 尾部外凸半圆封帽（永不内凹）
+        // 尾部外凸半圆封帽（4 段轻量封帽）
         Point endP = points[n - 1].Position;
         Point endPrev = points[Math.Max(0, n - 3)].Position;
         double endR = Math.Max(smoothR[n - 1], 0.015);
         double endAngle = Math.Atan2(endP.Y - endPrev.Y, endP.X - endPrev.X);
-        const int capSteps = 8;
+        const int capSteps = 4;
         for (int i = 1; i < capSteps; i++)
         {
             double a = endAngle + Math.PI / 2.0 - (Math.PI * i) / capSteps;
@@ -456,27 +454,20 @@ public static class SeewoStrokeAlgorithm
             poly.Add(new Point(startP.X + Math.Cos(a) * startR, startP.Y + Math.Sin(a) * startR));
         }
 
-        // 闭合中点二次贝塞尔连接，实现 C1 连续丝滑边缘
+        // 流畅优先：直接闭合 PolyLineTo（零贝塞尔细分开销，保留完整连续笔锋外形，帧率大幅提升）
         var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
         using (var ctx = geo.Open())
         {
-            int m = poly.Count;
-            if (m >= 3)
-            {
-                Point firstMid = Midpoint(poly[m - 1], poly[0]);
-                ctx.BeginFigure(firstMid, isFilled: true, isClosed: true);
-                for (int i = 0; i < m; i++)
-                {
-                    Point curr = poly[i];
-                    Point next = poly[(i + 1) % m];
-                    ctx.QuadraticBezierTo(curr, Midpoint(curr, next), isStroked: true, isSmoothJoin: true);
-                }
-            }
-            else if (m > 0)
+            if (poly.Count >= 3)
             {
                 ctx.BeginFigure(poly[0], isFilled: true, isClosed: true);
-                for (int i = 1; i < m; i++)
-                    ctx.LineTo(poly[i], isStroked: true, isSmoothJoin: true);
+                ctx.PolyLineTo(poly, isStroked: false, isSmoothJoin: false);
+            }
+            else if (poly.Count > 0)
+            {
+                ctx.BeginFigure(poly[0], isFilled: true, isClosed: true);
+                for (int i = 1; i < poly.Count; i++)
+                    ctx.LineTo(poly[i], isStroked: false, isSmoothJoin: false);
             }
         }
 
