@@ -17,24 +17,16 @@ namespace SeewoInkBoard.Ink;
 public sealed class SeewoInkCanvas : FrameworkElement
 {
     private readonly VisualCollection _visuals;
-    private readonly DrawingVisual _committedLayer = new();
+    private readonly ContainerVisual _committedLayer = new();
+    private readonly ContainerVisual _activeSegmentsLayer = new();
     private readonly DrawingVisual _activeLayer = new();
-    private readonly DrawingVisual _laserCommittedLayer = new();
+    private readonly ContainerVisual _laserCommittedLayer = new();
     private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
 
-    // 真正 O(1) 增量离屏位图缓冲：写第 1 笔和第 2000 笔耗时完全相同，绝不触发 WPF 全屏矢量重绘！
-    private RenderTargetBitmap? _committedBitmap;
-    private RenderTargetBitmap? _laserCommittedBitmap;
-    private int _bufferWidth;
-    private int _bufferHeight;
-    private double _bakedZoom = 1.0;
-    private Vector _bakedPan = new(0, 0);
-    private readonly ScaleTransform _committedDeltaScale = new(1.0, 1.0);
-    private readonly TranslateTransform _committedDeltaPan = new();
-    private readonly TransformGroup _committedDeltaTransform = new();
-
-    private double _lastActiveRenderMs;
+    private SolidColorBrush? _activeLiveBrush;
+    private Pen? _activeLaserHaloPen;
+    private Pen? _activeLaserCorePen;
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
     private readonly TranslateTransform _panTransform = new();
     private readonly TransformGroup _viewportTransform = new();
@@ -143,6 +135,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _visuals = new VisualCollection(this)
         {
             _committedLayer,
+            _activeSegmentsLayer,
             _activeLayer,
             _laserCommittedLayer,
             _laserActiveLayer,
@@ -152,16 +145,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _viewportTransform.Children.Add(_zoomTransform);
         _viewportTransform.Children.Add(_panTransform);
 
-        _committedDeltaTransform.Children.Add(_committedDeltaScale);
-        _committedDeltaTransform.Children.Add(_committedDeltaPan);
-
-        _committedLayer.Transform = _committedDeltaTransform;
+        _committedLayer.Transform = _viewportTransform;
+        _activeSegmentsLayer.Transform = _viewportTransform;
         _activeLayer.Transform = _viewportTransform;
-        _laserCommittedLayer.Transform = _committedDeltaTransform;
+        _laserCommittedLayer.Transform = _viewportTransform;
         _laserActiveLayer.Transform = _viewportTransform;
         _overlayLayer.Transform = _viewportTransform;
-
-        SizeChanged += (_, _) => EnsureBackingBitmaps(forceRebake: true);
 
         Focusable = false;
         IsManipulationEnabled = false;
@@ -199,6 +188,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         CurrentPage = page;
         ApplyPanTransform();
         RenderCommittedLayer();
+        _activeSegmentsLayer.Children.Clear();
         ClearVisual(_activeLayer);
         ClearVisual(_overlayLayer);
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -243,13 +233,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _zoomTransform.ScaleY = z;
         _panTransform.X = CurrentPage.PanOffset.X;
         _panTransform.Y = CurrentPage.PanOffset.Y;
-
-        // 同步离屏位图层的增量平移缩放（漫游/双指缩放过程中零重绘）
-        double relScale = z / Math.Max(0.1, _bakedZoom);
-        _committedDeltaScale.ScaleX = relScale;
-        _committedDeltaScale.ScaleY = relScale;
-        _committedDeltaPan.X = CurrentPage.PanOffset.X - _bakedPan.X * relScale;
-        _committedDeltaPan.Y = CurrentPage.PanOffset.Y - _bakedPan.Y * relScale;
 
         PanOffsetChanged?.Invoke(this, CurrentPage.PanOffset);
         ViewportChanged?.Invoke(this, (z, CurrentPage.PanOffset));
@@ -430,6 +413,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (SeewoStrokeAlgorithm.TryRecognizeShape(_activeStroke, cfg, out string recognizedLabel))
         {
+            _activeSegmentsLayer.Children.Clear();
+            ClearVisual(_laserActiveLayer);
             RenderActiveLayer();
             StatusToastRequested?.Invoke(this, $"已自动识别：{recognizedLabel}");
         }
@@ -563,11 +548,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_multiTouchStrokes.TryGetValue(id, out var stroke))
         {
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && now - _lastActiveRenderMs >= 12.0)
+            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && stroke.RawPoints.Count >= 2)
             {
-                _lastActiveRenderMs = now;
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
-                RenderActiveLayer();
+                AppendLiveSegmentVisual(stroke, stroke.RawPoints[^2], stroke.RawPoints[^1]);
             }
             e.Handled = true;
         }
@@ -599,6 +582,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_multiTouchStrokes.TryGetValue(id, out var finished))
         {
             _multiTouchStrokes.Remove(id);
+            if (_multiTouchStrokes.Count == 0)
+                _activeSegmentsLayer.Children.Clear();
             SeewoStrokeAlgorithm.FinalizeStroke(finished);
             CurrentPage.SaveUndoSnapshot();
             CurrentPage.Strokes.Add(finished);
@@ -1004,14 +989,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
             ShapeEnd = pos
         };
 
+        _activeSegmentsLayer.Children.Clear();
+        PrepareLiveBrushes(_activeStroke);
+
         if (_activeStroke.IsShape)
         {
             SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
+            RenderActiveLayer();
+        }
+        else if (_activeStroke.PenStyle == PenStyle.Tape)
+        {
+            SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+            RenderActiveLayer();
         }
         else
         {
             SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
-            SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+            if (_activeStroke.RawPoints.Count > 0)
+                AppendLiveSegmentVisual(_activeStroke, _activeStroke.RawPoints[0], _activeStroke.RawPoints[0]);
         }
 
         if (isLaser && _laserTrails.Count > 0)
@@ -1019,8 +1015,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _laserGroupFadeStartMs = _clock.Elapsed.TotalMilliseconds;
             _laserCommittedLayer.Opacity = 1.0;
         }
-
-        RenderActiveLayer();
     }
 
     private void ContinueInput(Point pos, double pressure)
@@ -1158,11 +1152,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             ResetHoldTimer(pos);
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure) && now - _lastActiveRenderMs >= 12.0)
+            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure))
             {
-                _lastActiveRenderMs = now;
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
-                RenderActiveLayer();
+                if (_activeStroke.PenStyle == PenStyle.Tape)
+                {
+                    SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+                    RenderActiveLayer();
+                }
+                else if (_activeStroke.RawPoints.Count >= 2)
+                {
+                    // O(1) 实时增量追加单段片元，书写任意长曲线零重建、零掉帧！
+                    AppendLiveSegmentVisual(_activeStroke, _activeStroke.RawPoints[^2], _activeStroke.RawPoints[^1]);
+                }
             }
         }
     }
@@ -1269,7 +1270,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isDrawing = false;
         var finished = _activeStroke;
         _activeStroke = null;
+        _activeSegmentsLayer.Children.Clear();
         ClearVisual(_activeLayer);
+        ClearVisual(_laserActiveLayer);
 
         // 智能图形画笔模式：松手时若尚未触发停顿识别，再尝试一次自动识别
         if (ToolMode == ToolMode.AutoShape && !finished.IsShape)
@@ -1414,81 +1417,83 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderCommittedLayer();
     }
 
-    #region Rendering (True O(1) RenderTargetBitmap Backing Buffers)
+    #region Rendering (Direct GPU Hardware Pipeline: O(1) Incremental Live + Lightweight PolyLineTo Visuals)
 
-    private bool EnsureBackingBitmaps(bool forceRebake = false)
+    private void PrepareLiveBrushes(InkStrokeData stroke)
     {
-        int w = Math.Max(1, (int)Math.Ceiling(ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth));
-        int h = Math.Max(1, (int)Math.Ceiling(ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight));
+        var mainColor = stroke.EffectiveRenderColor;
+        _activeLiveBrush = new SolidColorBrush(mainColor);
+        _activeLiveBrush.Freeze();
 
-        if (_committedBitmap == null || _laserCommittedBitmap == null || _bufferWidth != w || _bufferHeight != h)
+        if (stroke.PenStyle == PenStyle.Laser)
         {
-            _bufferWidth = w;
-            _bufferHeight = h;
-            _committedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
-            _laserCommittedBitmap = new RenderTargetBitmap(w, h, 96, 96, PixelFormats.Pbgra32);
+            double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
+            double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+            double baseW = Math.Max(3.0, stroke.BaseThickness);
 
-            using (var dc = _committedLayer.RenderOpen())
-                dc.DrawImage(_committedBitmap, new Rect(0, 0, w, h));
+            var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(92 * intensity, 0, 255), mainColor.R, mainColor.G, mainColor.B));
+            haloBrush.Freeze();
+            _activeLaserHaloPen = new Pen(haloBrush, baseW * (1.65 + spread * 0.72))
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            };
+            _activeLaserHaloPen.Freeze();
 
-            using (var dc = _laserCommittedLayer.RenderOpen())
-                dc.DrawImage(_laserCommittedBitmap, new Rect(0, 0, w, h));
-
-            if (forceRebake && CurrentPage.Strokes.Count > 0)
-                RenderCommittedLayer();
-            return true;
+            byte hr = (byte)Math.Clamp(mainColor.R + (255 - mainColor.R) * 0.82, 0, 255);
+            byte hg = (byte)Math.Clamp(mainColor.G + (255 - mainColor.G) * 0.82, 0, 255);
+            byte hb = (byte)Math.Clamp(mainColor.B + (255 - mainColor.B) * 0.82, 0, 255);
+            var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
+            coreBrush.Freeze();
+            _activeLaserCorePen = new Pen(coreBrush, Math.Clamp(baseW * 0.24, 1.2, 3.0))
+            {
+                LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            };
+            _activeLaserCorePen.Freeze();
         }
-        return false;
+        else
+        {
+            _activeLaserHaloPen = null;
+            _activeLaserCorePen = null;
+        }
+    }
+
+    private void AppendLiveSegmentVisual(InkStrokeData stroke, InkSamplePoint a, InkSamplePoint b)
+    {
+        var brush = _activeLiveBrush ?? new SolidColorBrush(stroke.EffectiveRenderColor);
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            if (stroke.PenStyle == PenStyle.Laser)
+            {
+                if (_activeLaserHaloPen != null)
+                    dc.DrawLine(_activeLaserHaloPen, a.Position, b.Position);
+                var segGeo = SeewoStrokeAlgorithm.BuildLiveSegmentGeometry(a, b);
+                dc.DrawGeometry(brush, null, segGeo);
+                if (_activeLaserCorePen != null)
+                    dc.DrawLine(_activeLaserCorePen, a.Position, b.Position);
+            }
+            else
+            {
+                var segGeo = SeewoStrokeAlgorithm.BuildLiveSegmentGeometry(a, b);
+                dc.DrawGeometry(brush, null, segGeo);
+            }
+        }
+        _activeSegmentsLayer.Children.Add(dv);
     }
 
     private void AppendCommittedStrokeVisual(InkStrokeData stroke)
     {
-        EnsureBackingBitmaps();
-        if (_committedBitmap == null) return;
-
-        // 若用户漫游/缩放偏离了烘焙视口，先按当前视口同步一次底图
-        if (Math.Abs(_bakedZoom - CurrentPage.ZoomFactor) > 0.01 || (_bakedPan - CurrentPage.PanOffset).Length > 2.0)
-        {
-            RenderCommittedLayer();
-            return;
-        }
-
-        // O(1) 直接将这 1 条新笔迹叠加光栅化到离屏位图，绝不触碰之前的历史笔迹！
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
-        {
-            dc.PushTransform(_viewportTransform);
             DrawStroke(dc, stroke, 1.0);
-            dc.Pop();
-        }
-        _committedBitmap.Render(dv);
+        _committedLayer.Children.Add(dv);
     }
 
     private void RenderCommittedLayer()
     {
-        EnsureBackingBitmaps();
-        if (_committedBitmap == null) return;
-
-        _bakedZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-        _bakedPan = CurrentPage.PanOffset;
-        _committedDeltaScale.ScaleX = 1.0;
-        _committedDeltaScale.ScaleY = 1.0;
-        _committedDeltaPan.X = 0;
-        _committedDeltaPan.Y = 0;
-
-        _committedBitmap.Clear();
-        if (CurrentPage.Strokes.Count == 0)
-            return;
-
-        var dv = new DrawingVisual();
-        using (var dc = dv.RenderOpen())
-        {
-            dc.PushTransform(_viewportTransform);
-            foreach (var stroke in CurrentPage.Strokes)
-                DrawStroke(dc, stroke, 1.0);
-            dc.Pop();
-        }
-        _committedBitmap.Render(dv);
+        _committedLayer.Children.Clear();
+        foreach (var stroke in CurrentPage.Strokes)
+            AppendCommittedStrokeVisual(stroke);
     }
 
     private void RenderActiveLayer()
@@ -1526,12 +1531,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (alpha <= 0.01)
             {
                 _laserTrails.Clear();
-                _laserCommittedBitmap?.Clear();
+                _laserCommittedLayer.Children.Clear();
                 _laserCommittedLayer.Opacity = 1.0;
             }
             else
             {
-                // 纯 GPU 合成单张位图透明度淡出：无论画了多少条激光，全程 O(1) 零重绘！
                 _laserCommittedLayer.Opacity = alpha;
             }
         }
@@ -1543,13 +1547,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void RenderLaserLayer() => RenderLaserActiveLayer();
 
     /// <summary>
-    /// O(1) 直接将这 1 条新激光叠加绘制到离屏位图，绝不重绘历史激光轨迹
+    /// O(1) 追加单条轻量化激光 Visual 到 GPU 容器（无软件位图回读、无全屏缓存失效）
     /// </summary>
     private void AppendLaserCommittedTrail(InkStrokeData stroke)
     {
-        EnsureBackingBitmaps();
-        if (_laserCommittedBitmap == null) return;
-
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         _laserCommittedLayer.Opacity = 1.0;
@@ -1557,13 +1558,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
         {
-            dc.PushTransform(_viewportTransform);
             if (intensity > 0.01)
                 DrawLaserGlow(dc, stroke, intensity, spread);
             DrawLaserBody(dc, stroke, 1.0);
-            dc.Pop();
         }
-        _laserCommittedBitmap.Render(dv);
+        _laserCommittedLayer.Children.Add(dv);
     }
 
     private void RenderLaserActiveLayer()
