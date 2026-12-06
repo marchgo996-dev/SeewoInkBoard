@@ -275,6 +275,44 @@ public static class SeewoStrokeAlgorithm
         BuildGeometryFromFittedPoints(stroke, fitted);
     }
 
+    /// <summary>
+    /// 仅为指定原始点切片构建独立笔迹几何体（用于超长笔划 O(1) 分块烘焙与活动尾段实时计算）
+    /// </summary>
+    public static Geometry? BuildSliceGeometry(
+        InkStrokeData stroke,
+        int startRawIndex,
+        int count,
+        bool applyTailTaper)
+    {
+        int total = stroke.RawPoints.Count;
+        if (total == 0 || count <= 0 || startRawIndex >= total)
+            return null;
+
+        int end = Math.Min(total, startRawIndex + count);
+        var slice = stroke.RawPoints.GetRange(startRawIndex, end - startRawIndex);
+        if (slice.Count == 0)
+            return null;
+
+        var fitted = CatmullRomFit(slice, stroke.CurveConfig.DebouncePasses);
+        if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
+        {
+            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig);
+        }
+
+        var temp = new InkStrokeData
+        {
+            Color = stroke.Color,
+            BaseThickness = stroke.BaseThickness,
+            PenStyle = stroke.PenStyle,
+            ShapeMode = stroke.ShapeMode,
+            HighlighterAlpha = stroke.HighlighterAlpha,
+            CurveConfig = stroke.CurveConfig,
+            IsFinalized = !applyTailTaper
+        };
+        BuildGeometryFromFittedPoints(temp, fitted);
+        return temp.CachedGeometry;
+    }
+
     public static void FinalizeStroke(InkStrokeData stroke)
     {
         stroke.IsFinalized = true;

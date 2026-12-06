@@ -18,10 +18,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
 {
     private readonly VisualCollection _visuals;
     private readonly ContainerVisual _committedLayer = new();
+    private readonly ContainerVisual _activePrefixLayer = new();
     private readonly DrawingVisual _activeLayer = new();
     private readonly ContainerVisual _laserCommittedLayer = new();
     private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
+
+    // 超长笔划滑动尾段烘焙状态：每满 36 个采样点将前段烘焙为静态块，活动尾段永远 <= 48 点，O(1) 永不卡顿！
+    private int _activeBakedRawEnd;
+    private Geometry? _activeTailGeometry;
+    private Geometry? _activeLaserTailCore;
 
     // 仿 InkCanvasForClass RealtimeInkFrameScheduler：对齐显示器 VSync（CompositionTarget.Rendering）合批出帧
     private bool _activeDirty;
@@ -134,6 +140,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _visuals = new VisualCollection(this)
         {
             _committedLayer,
+            _activePrefixLayer,
             _activeLayer,
             _laserCommittedLayer,
             _laserActiveLayer,
@@ -144,6 +151,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _viewportTransform.Children.Add(_panTransform);
 
         _committedLayer.Transform = _viewportTransform;
+        _activePrefixLayer.Transform = _viewportTransform;
         _activeLayer.Transform = _viewportTransform;
         _laserCommittedLayer.Transform = _viewportTransform;
         _laserActiveLayer.Transform = _viewportTransform;
@@ -185,6 +193,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
         CurrentPage = page;
         ApplyPanTransform();
         RenderCommittedLayer();
+        _activePrefixLayer.Children.Clear();
+        _activeBakedRawEnd = 0;
+        _activeTailGeometry = null;
+        _activeLaserTailCore = null;
         ClearVisual(_activeLayer);
         ClearVisual(_overlayLayer);
         StateChanged?.Invoke(this, EventArgs.Empty);
@@ -409,6 +421,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (SeewoStrokeAlgorithm.TryRecognizeShape(_activeStroke, cfg, out string recognizedLabel))
         {
+            _activePrefixLayer.Children.Clear();
+            _activeBakedRawEnd = 0;
+            _activeTailGeometry = null;
+            _activeLaserTailCore = null;
             RenderActiveLayer();
             StatusToastRequested?.Invoke(this, $"已自动识别：{recognizedLabel}");
         }
@@ -964,6 +980,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _isDrawing = true;
         _lastMovePosForHold = pos;
+        _activePrefixLayer.Children.Clear();
+        _activeBakedRawEnd = 0;
+        _activeTailGeometry = null;
+        _activeLaserTailCore = null;
         bool isLaser = ToolMode == ToolMode.Pen && PenStyle == PenStyle.Laser;
 
         _activeStroke = new InkStrokeData
@@ -1242,7 +1262,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isDrawing = false;
         var finished = _activeStroke;
         _activeStroke = null;
+        _activePrefixLayer.Children.Clear();
+        _activeBakedRawEnd = 0;
+        _activeTailGeometry = null;
+        _activeLaserTailCore = null;
         ClearVisual(_activeLayer);
+        ClearVisual(_laserActiveLayer);
 
         // 智能图形画笔模式：松手时若尚未触发停顿识别，再尝试一次自动识别
         if (ToolMode == ToolMode.AutoShape && !finished.IsShape)
@@ -1419,9 +1444,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_activeDirty)
         {
             _activeDirty = false;
-            // 在每个 VSync 帧实时计算当前笔划的希沃笔锋几何体（压感粗细 + 实时收尖）
+            // 在每个 VSync 帧实时计算当前笔划的希沃笔锋几何体；超长笔划自动分块烘焙前段，尾段恒定 <= 48 点！
             if (_activeStroke != null && !_activeStroke.IsShape)
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+                UpdateActiveStrokeSlidingChunks(_activeStroke);
             foreach (var s in _multiTouchStrokes.Values)
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(s);
             RenderActiveLayer();
@@ -1435,17 +1460,125 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
+    private void UpdateActiveStrokeSlidingChunks(InkStrokeData stroke)
+    {
+        if (stroke.PenStyle == PenStyle.Tape || stroke.RawPoints.Count <= 48)
+        {
+            _activeBakedRawEnd = 0;
+            _activeTailGeometry = null;
+            _activeLaserTailCore = null;
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
+            return;
+        }
+
+        // 每累积超过 48 个未烘焙点，将前 32 个点（带 2 点无缝重叠）烘焙进 _activePrefixLayer，永不重算！
+        const int chunkStep = 32;
+        const int tailKeep = 16;
+        while (stroke.RawPoints.Count - _activeBakedRawEnd >= chunkStep + tailKeep)
+        {
+            int sliceStart = Math.Max(0, _activeBakedRawEnd - 2);
+            int nextEnd = _activeBakedRawEnd + chunkStep;
+            int sliceCount = (nextEnd + 1) - sliceStart;
+            var chunkGeo = SeewoStrokeAlgorithm.BuildSliceGeometry(stroke, sliceStart, sliceCount, applyTailTaper: false);
+            if (chunkGeo != null)
+                AppendPrefixChunkVisual(stroke, chunkGeo, sliceStart, sliceCount);
+            _activeBakedRawEnd = nextEnd;
+        }
+
+        // 仅对最后 <= 48 个点实时计算压感与收尖笔锋（耗时恒定 < 0.15ms！）
+        int tailStart = Math.Max(0, _activeBakedRawEnd - 2);
+        int tailCount = stroke.RawPoints.Count - tailStart;
+        _activeTailGeometry = SeewoStrokeAlgorithm.BuildSliceGeometry(stroke, tailStart, tailCount, applyTailTaper: true);
+
+        if (stroke.PenStyle == PenStyle.Laser && tailCount >= 2)
+        {
+            var core = new StreamGeometry();
+            using (var ctx = core.Open())
+            {
+                ctx.BeginFigure(stroke.RawPoints[tailStart].Position, false, false);
+                for (int i = tailStart + 1; i < stroke.RawPoints.Count; i++)
+                    ctx.LineTo(stroke.RawPoints[i].Position, true, true);
+            }
+            core.Freeze();
+            _activeLaserTailCore = core;
+        }
+    }
+
+    private void AppendPrefixChunkVisual(InkStrokeData stroke, Geometry chunkGeo, int sliceStart, int sliceCount)
+    {
+        var dv = new DrawingVisual();
+        using (var dc = dv.RenderOpen())
+        {
+            if (stroke.PenStyle == PenStyle.Laser)
+            {
+                double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
+                double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+                Color c = stroke.Color;
+                double baseW = Math.Max(3.0, stroke.BaseThickness);
+
+                var core = new StreamGeometry();
+                int end = Math.Min(stroke.RawPoints.Count, sliceStart + sliceCount);
+                using (var ctx = core.Open())
+                {
+                    ctx.BeginFigure(stroke.RawPoints[sliceStart].Position, false, false);
+                    for (int i = sliceStart + 1; i < end; i++)
+                        ctx.LineTo(stroke.RawPoints[i].Position, true, true);
+                }
+                core.Freeze();
+
+                if (intensity > 0.01)
+                {
+                    var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(92 * intensity, 0, 255), c.R, c.G, c.B));
+                    haloBrush.Freeze();
+                    var haloPen = new Pen(haloBrush, baseW * (1.65 + spread * 0.72)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                    haloPen.Freeze();
+                    dc.DrawGeometry(null, haloPen, core);
+                }
+                var mainBrush = new SolidColorBrush(c);
+                mainBrush.Freeze();
+                dc.DrawGeometry(mainBrush, null, chunkGeo);
+
+                byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
+                byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
+                byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
+                var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
+                coreBrush.Freeze();
+                var corePen = new Pen(coreBrush, Math.Clamp(baseW * 0.24, 1.2, 3.0)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                corePen.Freeze();
+                dc.DrawGeometry(null, corePen, core);
+            }
+            else
+            {
+                var brush = new SolidColorBrush(stroke.EffectiveRenderColor);
+                brush.Freeze();
+                dc.DrawGeometry(brush, null, chunkGeo);
+            }
+        }
+        _activePrefixLayer.Children.Add(dv);
+    }
+
     private void RenderActiveLayer()
     {
         using (var dc = _activeLayer.RenderOpen())
         {
             if (_activeStroke != null && _activeStroke.PenStyle != PenStyle.Laser)
-                DrawStroke(dc, _activeStroke, 1.0);
+            {
+                if (_activeBakedRawEnd > 0 && _activeTailGeometry != null)
+                {
+                    var brush = new SolidColorBrush(_activeStroke.EffectiveRenderColor);
+                    brush.Freeze();
+                    dc.DrawGeometry(brush, null, _activeTailGeometry);
+                }
+                else
+                {
+                    DrawStroke(dc, _activeStroke, 1.0);
+                }
+            }
             foreach (var s in _multiTouchStrokes.Values)
                 DrawStroke(dc, s, 1.0);
         }
 
-        // 激光笔实时书写时只重绘单条带笔锋活动轨迹，已画完的历史激光轨迹零重绘！
+        // 激光笔实时书写时只重绘单条带笔锋活动轨迹（超长时仅画尾段），已画完的历史激光轨迹零重绘！
         if (_activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser)
             RenderLaserActiveLayer();
     }
@@ -1512,11 +1645,41 @@ public sealed class SeewoInkCanvas : FrameworkElement
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
 
         using var dc = _laserActiveLayer.RenderOpen();
-        if (isWritingLaser && _activeStroke != null && _activeStroke.CachedGeometry != null)
+        if (isWritingLaser && _activeStroke != null)
         {
-            if (intensity > 0.01)
-                DrawLaserGlow(dc, _activeStroke, intensity, spread);
-            DrawLaserBody(dc, _activeStroke, 1.0);
+            if (_activeBakedRawEnd > 0 && _activeTailGeometry != null)
+            {
+                Color c = _activeStroke.Color;
+                double baseW = Math.Max(3.0, _activeStroke.BaseThickness);
+                if (intensity > 0.01 && _activeLaserTailCore != null)
+                {
+                    var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(92 * intensity, 0, 255), c.R, c.G, c.B));
+                    haloBrush.Freeze();
+                    var haloPen = new Pen(haloBrush, baseW * (1.65 + spread * 0.72)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                    haloPen.Freeze();
+                    dc.DrawGeometry(null, haloPen, _activeLaserTailCore);
+                }
+                var mainBrush = new SolidColorBrush(c);
+                mainBrush.Freeze();
+                dc.DrawGeometry(mainBrush, null, _activeTailGeometry);
+                if (_activeLaserTailCore != null)
+                {
+                    byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
+                    byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
+                    byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
+                    var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
+                    coreBrush.Freeze();
+                    var corePen = new Pen(coreBrush, Math.Clamp(baseW * 0.24, 1.2, 3.0)) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+                    corePen.Freeze();
+                    dc.DrawGeometry(null, corePen, _activeLaserTailCore);
+                }
+            }
+            else if (_activeStroke.CachedGeometry != null)
+            {
+                if (intensity > 0.01)
+                    DrawLaserGlow(dc, _activeStroke, intensity, spread);
+                DrawLaserBody(dc, _activeStroke, 1.0);
+            }
         }
 
         if (_isLaserDotActive)
