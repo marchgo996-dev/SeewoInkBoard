@@ -19,14 +19,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly VisualCollection _visuals;
     private readonly DrawingVisual _committedLayer = new();
     private readonly DrawingVisual _activeLayer = new();
-    private readonly DrawingVisual _laserGlowLayer = new();
-    private readonly DrawingVisual _laserLayer = new();
+    private readonly DrawingVisual _laserCommittedLayer = new();
+    private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
-    private readonly System.Windows.Media.Effects.BlurEffect _laserBlurEffect = new()
-    {
-        Radius = 14,
-        RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
-    };
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
     private readonly TranslateTransform _panTransform = new();
     private readonly TransformGroup _viewportTransform = new();
@@ -59,6 +54,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     }
 
     private readonly List<LaserTrail> _laserTrails = new();
+    private double _laserGroupFadeStartMs;
+    private double _laserGroupFadeDurationMs = 1250.0;
     private InkStrokeData? _activeStroke;
     private bool _isDrawing;
     private bool _isLaserDotActive;
@@ -134,8 +131,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             _committedLayer,
             _activeLayer,
-            _laserGlowLayer,
-            _laserLayer,
+            _laserCommittedLayer,
+            _laserActiveLayer,
             _overlayLayer
         };
 
@@ -144,9 +141,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _committedLayer.Transform = _viewportTransform;
         _activeLayer.Transform = _viewportTransform;
-        _laserGlowLayer.Transform = _viewportTransform;
-        // 去掉全屏 BlurEffect（每帧全屏模糊是激光笔多了卡顿的根源），改用纯矢量多层柔光描边
-        _laserLayer.Transform = _viewportTransform;
+        _laserCommittedLayer.Transform = _viewportTransform;
+        _laserActiveLayer.Transform = _viewportTransform;
         _overlayLayer.Transform = _viewportTransform;
 
         Focusable = false;
@@ -992,10 +988,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (isLaser && _laserTrails.Count > 0)
         {
-            double now = _clock.Elapsed.TotalMilliseconds;
-            foreach (var trail in _laserTrails)
-                trail.CreatedAtMs = now;
-            RenderLaserLayer();
+            _laserGroupFadeStartMs = _clock.Elapsed.TotalMilliseconds;
+            _laserCommittedLayer.Opacity = 1.0;
         }
 
         RenderActiveLayer();
@@ -1308,20 +1302,19 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (finished.PenStyle == PenStyle.Laser)
         {
             double now = _clock.Elapsed.TotalMilliseconds;
-            foreach (var existing in _laserTrails)
-            {
-                existing.CreatedAtMs = now;
-            }
+            _laserGroupFadeStartMs = now;
+            _laserGroupFadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000);
 
             _laserTrails.Add(new LaserTrail
             {
                 Stroke = finished,
                 CreatedAtMs = now,
-                FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
+                FadeDurationMs = _laserGroupFadeDurationMs
             });
+            ClearVisual(_laserActiveLayer);
+            RenderLaserCommittedLayer();
             if (!_laserTimer.IsEnabled)
                 _laserTimer.Start();
-            RenderLaserLayer();
             return;
         }
 
@@ -1410,90 +1403,93 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 DrawStroke(dc, s, 1.0);
         }
 
-        // 激光笔实时书写时直接走双层光晕通道，确保书写当下就有柔光光晕+实时笔锋！
+        // 激光笔实时书写时只重绘单条活动轨迹，已画完的历史激光轨迹零重绘！
         if (_activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser)
-            RenderLaserLayer();
+            RenderLaserActiveLayer();
     }
 
     private void OnLaserTick(object? sender, EventArgs e)
     {
         double now = _clock.Elapsed.TotalMilliseconds;
-
-        // 多笔联动常亮：只要有一条激光笔正在书写，其他已画出的激光轨迹就保持常亮绝不消失！
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
+
+        // 书写过程中历史激光保持常亮，直接改 Opacity=1.0（零重绘！）
         if (isWritingLaser)
         {
-            foreach (var trail in _laserTrails)
-            {
-                trail.CreatedAtMs = now;
-            }
-        }
-        else
-        {
-            _laserTrails.RemoveAll(t => now - t.CreatedAtMs >= t.FadeDurationMs);
+            _laserGroupFadeStartMs = now;
+            _laserCommittedLayer.Opacity = 1.0;
+            return;
         }
 
-        RenderLaserLayer();
+        if (_laserTrails.Count > 0)
+        {
+            double elapsed = now - _laserGroupFadeStartMs;
+            double alpha = Math.Clamp(1.0 - (elapsed / Math.Max(200.0, _laserGroupFadeDurationMs)), 0.0, 1.0);
+            if (alpha <= 0.01)
+            {
+                _laserTrails.Clear();
+                ClearVisual(_laserCommittedLayer);
+                _laserCommittedLayer.Opacity = 1.0;
+            }
+            else
+            {
+                // 纯 GPU 合成透明度淡出：无论画了多少条激光，淡出过程零矢量重绘、零内存分配！
+                _laserCommittedLayer.Opacity = alpha;
+            }
+        }
 
         if (_laserTrails.Count == 0 && !_isLaserDotActive && !isWritingLaser)
             _laserTimer.Stop();
     }
 
-    private void RenderLaserLayer()
+    private void RenderLaserLayer() => RenderLaserActiveLayer();
+
+    private void RenderLaserCommittedLayer()
     {
-        double now = _clock.Elapsed.TotalMilliseconds;
-        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
-        // 上限 18px 高性能 GPU 模糊，多条激光同时显示依然流畅不掉帧
-        _laserBlurEffect.Radius = Math.Clamp(5.0 + spread * 4.5, 4.0, 18.0);
+        _laserCommittedLayer.Opacity = 1.0;
 
-        // Layer A: GPU 高斯模糊柔光外光晕层（完全贴合真实笔锋粗细，绝不糊成粗圆条！）
-        using (var gdc = _laserGlowLayer.RenderOpen())
-        {
-            if (intensity > 0.01)
-            {
-                foreach (var trail in _laserTrails)
-                {
-                    double alpha = isWritingLaser ? 1.0 : Math.Clamp(1.0 - ((now - trail.CreatedAtMs) / trail.FadeDurationMs), 0.0, 1.0);
-                    DrawLaserGlow(gdc, trail.Stroke, alpha * intensity, spread);
-                }
-                if (isWritingLaser && _activeStroke != null)
-                {
-                    DrawLaserGlow(gdc, _activeStroke, intensity, spread);
-                }
-            }
-        }
-
-        // Layer B: 清晰锐利的带笔锋激光主体 + 中间细高亮光丝
-        using (var dc = _laserLayer.RenderOpen())
+        using var dc = _laserCommittedLayer.RenderOpen();
+        if (intensity > 0.01)
         {
             foreach (var trail in _laserTrails)
-            {
-                double alpha = isWritingLaser ? 1.0 : Math.Clamp(1.0 - ((now - trail.CreatedAtMs) / trail.FadeDurationMs), 0.0, 1.0);
-                DrawLaserBody(dc, trail.Stroke, alpha);
-            }
-            if (isWritingLaser && _activeStroke != null)
-            {
-                DrawLaserBody(dc, _activeStroke, 1.0);
-            }
+                DrawLaserGlow(dc, trail.Stroke, intensity, spread);
+        }
+        foreach (var trail in _laserTrails)
+            DrawLaserBody(dc, trail.Stroke, 1.0);
+    }
 
-            if (_isLaserDotActive)
+    private void RenderLaserActiveLayer()
+    {
+        double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
+        double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
+
+        using var dc = _laserActiveLayer.RenderOpen();
+        if (isWritingLaser && _activeStroke != null)
+        {
+            if (intensity > 0.01)
+                DrawLaserGlow(dc, _activeStroke, intensity, spread);
+            DrawLaserBody(dc, _activeStroke, 1.0);
+        }
+
+        if (_isLaserDotActive)
+        {
+            Color c = PenColor;
+            double r = Math.Max(PenThickness * 1.1, 6.0);
+            var haloBrush = new RadialGradientBrush
             {
-                Color c = PenColor;
-                double r = Math.Max(PenThickness * 1.1, 6.0);
-                var haloBrush = new RadialGradientBrush
+                GradientStops = new GradientStopCollection
                 {
-                    GradientStops = new GradientStopCollection
-                    {
-                        new GradientStop(Colors.White, 0.0),
-                        new GradientStop(Color.FromArgb(255, c.R, c.G, c.B), 0.30),
-                        new GradientStop(Color.FromArgb((byte)(180 * intensity), c.R, c.G, c.B), 0.62),
-                        new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0)
-                    }
-                };
-                dc.DrawEllipse(haloBrush, null, _laserDotPos, r * (1.2 + spread * 1.1), r * (1.2 + spread * 1.1));
-            }
+                    new GradientStop(Colors.White, 0.0),
+                    new GradientStop(Color.FromArgb(255, c.R, c.G, c.B), 0.30),
+                    new GradientStop(Color.FromArgb((byte)(180 * intensity), c.R, c.G, c.B), 0.62),
+                    new GradientStop(Color.FromArgb(0, c.R, c.G, c.B), 1.0)
+                }
+            };
+            haloBrush.Freeze();
+            dc.DrawEllipse(haloBrush, null, _laserDotPos, r * (1.2 + spread * 1.1), r * (1.2 + spread * 1.1));
         }
     }
 
