@@ -57,16 +57,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public event EventHandler<Vector>? PanOffsetChanged;
     public event EventHandler<(double Zoom, Vector Pan)>? ViewportChanged;
 
-    private sealed class LaserTrail
-    {
-        public required InkStrokeData Stroke { get; init; }
-        public double CreatedAtMs { get; set; }
-        public double FadeDurationMs { get; init; }
-    }
-
-    private readonly List<LaserTrail> _laserTrails = new();
-    private double _laserGroupFadeStartMs;
-    private double _laserGroupFadeDurationMs = 1250.0;
+    private readonly List<LaserPenEngine.LaserPenTrail> _laserPenTrails = new();
+    private LaserPenEngine.LaserPenTrail? _activeLaserTrail;
     private InkStrokeData? _activeStroke;
     private bool _isDrawing;
     private bool _isLaserDotActive;
@@ -1008,19 +1000,24 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
         else if (isLaser)
         {
-            SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
-            _activeStroke.CachedGeometry = BuildLaserPathGeometry(_activeStroke.RawPoints);
+            double now = _clock.Elapsed.TotalMilliseconds;
+            _activeLaserTrail = new LaserPenEngine.LaserPenTrail
+            {
+                Color = PenColor,
+                MaxWidth = Math.Max(4.0, PenThickness),
+                DelayMs = Math.Clamp(Settings.Laser.FadeDurationMs, 260.0, 3000.0),
+                HaloIntensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0),
+                HaloSpread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0),
+                IsActive = true
+            };
+            _activeLaserTrail.Points.Add(new LaserPenEngine.LaserPoint(pos.X, pos.Y, now));
+            _laserPenTrails.Add(_activeLaserTrail);
+            EnsureRenderingSubscribed();
         }
         else
         {
             SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
             SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
-        }
-
-        if (isLaser && _laserTrails.Count > 0)
-        {
-            _laserGroupFadeStartMs = _clock.Elapsed.TotalMilliseconds;
-            _laserCommittedLayer.Opacity = 1.0;
         }
 
         RenderActiveLayer();
@@ -1156,6 +1153,24 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
             }
             RenderActiveLayer();
+        }
+        else if (_activeStroke.PenStyle == PenStyle.Laser && _activeLaserTrail != null)
+        {
+            double now = _clock.Elapsed.TotalMilliseconds;
+            var pts = _activeLaserTrail.Points;
+            if (pts.Count == 0)
+            {
+                pts.Add(new LaserPenEngine.LaserPoint(pos.X, pos.Y, now));
+            }
+            else
+            {
+                var last = pts[^1];
+                double dx = pos.X - last.X;
+                double dy = pos.Y - last.Y;
+                if (dx * dx + dy * dy >= 2.25)
+                    pts.Add(new LaserPenEngine.LaserPoint(pos.X, pos.Y, now));
+            }
+            EnsureRenderingSubscribed();
         }
         else
         {
@@ -1311,7 +1326,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _activeTailGeometry = null;
         _activeLaserTailCore = null;
         ClearVisual(_activeLayer);
-        ClearVisual(_laserActiveLayer);
+        if (finished.PenStyle != PenStyle.Laser)
+            ClearVisual(_laserActiveLayer);
 
         // 智能图形画笔模式：松手时若尚未触发停顿识别，再尝试一次自动识别
         if (ToolMode == ToolMode.AutoShape && !finished.IsShape)
@@ -1371,21 +1387,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (finished.PenStyle == PenStyle.Laser)
         {
-            double now = _clock.Elapsed.TotalMilliseconds;
-            _laserGroupFadeStartMs = now;
-            _laserGroupFadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000);
-
-            if (!finished.IsShape)
-                finished.CachedGeometry = BuildLaserPathGeometry(finished.RawPoints);
-
-            _laserTrails.Add(new LaserTrail
+            if (_activeLaserTrail != null)
             {
-                Stroke = finished,
-                CreatedAtMs = now,
-                FadeDurationMs = _laserGroupFadeDurationMs
-            });
-            ClearVisual(_laserActiveLayer);
-            AppendLaserCommittedTrail(finished);
+                _activeLaserTrail.IsActive = false;
+                _activeLaserTrail = null;
+            }
             EnsureRenderingSubscribed();
             return;
         }
@@ -1490,52 +1496,33 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void OnCompositionTargetRendering(object? sender, EventArgs e)
     {
-        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
-
         if (_activeDirty)
         {
             _activeDirty = false;
-            if (_activeStroke != null && !_activeStroke.IsShape)
+            if (_activeStroke != null && !_activeStroke.IsShape && _activeStroke.PenStyle != PenStyle.Laser)
             {
-                if (_activeStroke.PenStyle == PenStyle.Laser)
-                    _activeStroke.CachedGeometry = BuildLaserPathGeometry(_activeStroke.RawPoints);
-                else
-                    UpdateActiveStrokeSlidingChunks(_activeStroke);
+                UpdateActiveStrokeSlidingChunks(_activeStroke);
             }
             foreach (var s in _multiTouchStrokes.Values)
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(s);
             RenderActiveLayer();
         }
 
-        // 重写后的激光笔淡出：直接对齐 120Hz VSync 帧回调，纯 GPU 缓出透明度淡出
-        if (_laserTrails.Count > 0)
+        // SilentTiger/laser-pen 120Hz VSync 彗星拖尾实时衰减与渲染
+        if (_laserPenTrails.Count > 0)
         {
             double now = _clock.Elapsed.TotalMilliseconds;
-            if (isWritingLaser)
+            for (int i = _laserPenTrails.Count - 1; i >= 0; i--)
             {
-                _laserGroupFadeStartMs = now;
-                _laserCommittedLayer.Opacity = 1.0;
+                var trail = _laserPenTrails[i];
+                LaserPenEngine.DrainPoints(trail.Points, now, trail.DelayMs);
+                if (!trail.IsActive && trail.Points.Count == 0)
+                    _laserPenTrails.RemoveAt(i);
             }
-            else
-            {
-                double t = Math.Clamp((now - _laserGroupFadeStartMs) / Math.Max(250.0, _laserGroupFadeDurationMs), 0.0, 1.0);
-                // 前 25% 保持清晰高亮，后 75% 平滑二次缓出淡去，教学视觉更自然
-                double fadeT = t <= 0.25 ? 0.0 : (t - 0.25) / 0.75;
-                double alpha = Math.Clamp(1.0 - fadeT * fadeT, 0.0, 1.0);
-                if (alpha <= 0.01)
-                {
-                    _laserTrails.Clear();
-                    _laserCommittedLayer.Children.Clear();
-                    _laserCommittedLayer.Opacity = 1.0;
-                }
-                else
-                {
-                    _laserCommittedLayer.Opacity = alpha;
-                }
-            }
+            RenderLaserActiveLayer();
         }
 
-        if (!_activeDirty && !_isDrawing && _multiTouchStrokes.Count == 0 && _laserTrails.Count == 0 && !_isLaserDotActive)
+        if (!_activeDirty && !_isDrawing && _multiTouchStrokes.Count == 0 && _laserPenTrails.Count == 0 && !_isLaserDotActive)
         {
             _isRenderingSubscribed = false;
             CompositionTarget.Rendering -= OnCompositionTargetRendering;
@@ -1806,17 +1793,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void RenderLaserActiveLayer()
     {
+        double now = _clock.Elapsed.TotalMilliseconds;
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
-        bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
 
         using var dc = _laserActiveLayer.RenderOpen();
-        if (isWritingLaser && _activeStroke != null && _activeStroke.CachedGeometry != null)
+        for (int i = 0; i < _laserPenTrails.Count; i++)
         {
-            Point? tip = !_activeStroke.IsShape && _activeStroke.RawPoints.Count > 0
-                ? _activeStroke.RawPoints[^1].Position
-                : null;
-            DrawLaserBeam(dc, _activeStroke.CachedGeometry, _activeStroke.Color, _activeStroke.BaseThickness, intensity, spread, tip);
+            LaserPenEngine.RenderTrail(dc, _laserPenTrails[i], now);
         }
 
         if (_isLaserDotActive)
