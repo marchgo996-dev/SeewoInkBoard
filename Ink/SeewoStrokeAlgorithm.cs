@@ -457,7 +457,8 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        int outlinePasses = stroke.IsFinalized ? Math.Clamp(stroke.CurveConfig.OutlineSmoothPasses, 0, 2) : 1;
+        // 实时与落笔使用完全一致的 1 轮平滑，确保松手零变形、所见即所得，同时最大化帧率
+        const int outlinePasses = 1;
         var smoothLeft = SmoothPointsOnly(leftPts, outlinePasses);
         var smoothRight = SmoothPointsOnly(rightPts, outlinePasses);
 

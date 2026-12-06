@@ -1,5 +1,8 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 
 namespace SeewoInkBoard;
@@ -8,6 +11,12 @@ public partial class App : Application
 {
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 解锁高刷新率渲染管线（默认 60Hz -> 120Hz）并确保使用 Direct3D 硬件渲染
+        RenderOptions.ProcessRenderMode = RenderMode.Default;
+        Timeline.DesiredFrameRateProperty.OverrideMetadata(
+            typeof(Timeline),
+            new FrameworkPropertyMetadata { DefaultValue = 120 });
+
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
         base.OnStartup(e);

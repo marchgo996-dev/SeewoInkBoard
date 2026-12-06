@@ -24,8 +24,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly DrawingVisual _laserActiveLayer = new();
     private readonly DrawingVisual _overlayLayer = new();
 
-    // 超长笔划滑动尾段烘焙状态：每满 36 个采样点将前段烘焙为静态块，活动尾段永远 <= 48 点，O(1) 永不卡顿！
+    // 超长笔划滑动尾段烘焙状态：每满 32 个采样点将前段烘焙为静态块，活动尾段永远 <= 48 点，O(1) 永不卡顿且松手零变形！
     private int _activeBakedRawEnd;
+    private readonly List<Geometry> _activePrefixGeometries = new();
     private Geometry? _activeTailGeometry;
     private Geometry? _activeLaserTailCore;
 
@@ -160,7 +161,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Focusable = false;
         IsManipulationEnabled = false;
 
-        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
         _laserTimer.Tick += OnLaserTick;
 
         _holdShapeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
@@ -194,6 +195,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         ApplyPanTransform();
         RenderCommittedLayer();
         _activePrefixLayer.Children.Clear();
+        _activePrefixGeometries.Clear();
         _activeBakedRawEnd = 0;
         _activeTailGeometry = null;
         _activeLaserTailCore = null;
@@ -422,6 +424,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (SeewoStrokeAlgorithm.TryRecognizeShape(_activeStroke, cfg, out string recognizedLabel))
         {
             _activePrefixLayer.Children.Clear();
+            _activePrefixGeometries.Clear();
             _activeBakedRawEnd = 0;
             _activeTailGeometry = null;
             _activeLaserTailCore = null;
@@ -981,6 +984,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isDrawing = true;
         _lastMovePosForHold = pos;
         _activePrefixLayer.Children.Clear();
+        _activePrefixGeometries.Clear();
         _activeBakedRawEnd = 0;
         _activeTailGeometry = null;
         _activeLaserTailCore = null;
@@ -1262,7 +1266,42 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isDrawing = false;
         var finished = _activeStroke;
         _activeStroke = null;
+        bool hadChunks = _activeBakedRawEnd > 0;
+        if (hadChunks && !finished.IsShape)
+        {
+            // 若松手前还有最后几个未刷新的点，先补算一次尾段
+            if (_activeDirty)
+            {
+                _activeDirty = false;
+                UpdateActiveStrokeSlidingChunks(finished);
+            }
+            // 直接把已实时烘焙的前缀块 + 尾段合成为最终几何体，松手 100% 零变形、零重算！
+            var group = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var g in _activePrefixGeometries)
+                group.Children.Add(g);
+            if (_activeTailGeometry != null)
+                group.Children.Add(_activeTailGeometry);
+            group.Freeze();
+            finished.CachedGeometry = group;
+            finished.Bounds = group.Bounds;
+            finished.SmoothedPoints = new List<InkSamplePoint>(finished.RawPoints);
+            finished.IsFinalized = true;
+        }
+        else if (!finished.IsShape && _activeDirty)
+        {
+            _activeDirty = false;
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(finished);
+            finished.IsFinalized = true;
+        }
+        else
+        {
+            finished.IsFinalized = true;
+            if (finished.CachedGeometry == null)
+                SeewoStrokeAlgorithm.FinalizeStroke(finished);
+        }
+
         _activePrefixLayer.Children.Clear();
+        _activePrefixGeometries.Clear();
         _activeBakedRawEnd = 0;
         _activeTailGeometry = null;
         _activeLaserTailCore = null;
@@ -1283,8 +1322,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 StatusToastRequested?.Invoke(this, $"智能图形：{recognizedLabel}");
             }
         }
-
-        SeewoStrokeAlgorithm.FinalizeStroke(finished);
 
         // 胶带轻点切换揭开/遮盖状态（类似 GoodNotes 胶带复习）
         if (finished.PenStyle == PenStyle.Tape && finished.RawPoints.Count > 0)
@@ -1481,7 +1518,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
             int sliceCount = (nextEnd + 1) - sliceStart;
             var chunkGeo = SeewoStrokeAlgorithm.BuildSliceGeometry(stroke, sliceStart, sliceCount, applyTailTaper: false);
             if (chunkGeo != null)
+            {
+                _activePrefixGeometries.Add(chunkGeo);
                 AppendPrefixChunkVisual(stroke, chunkGeo, sliceStart, sliceCount);
+            }
             _activeBakedRawEnd = nextEnd;
         }
 
