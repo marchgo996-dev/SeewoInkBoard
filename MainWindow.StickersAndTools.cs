@@ -1302,12 +1302,23 @@ public partial class MainWindow
     private void BtnOpenFunctionPlot_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
-        var dlg = new FunctionPlotWindow(InkCanvas.PenColor, InkCanvas.PenThickness)
+        bool hasAxes = InkCanvas.HasAnyAxesOnCurrentPage;
+        var dlg = new FunctionPlotWindow(InkCanvas.PenColor, InkCanvas.PenThickness, hasAxes)
         {
             Owner = this
         };
         if (dlg.ShowDialog() == true)
         {
+            if (dlg.MergeIntoExistingAxes && InkCanvas.HasAnyAxesOnCurrentPage)
+            {
+                if (InkCanvas.ToolMode == ToolMode.Cursor)
+                    ApplyToolMode(ToolMode.Pen);
+                InkCanvas.BeginPickAxesOriginForFunction(
+                    targetAxes => dlg.BuildMergedFunctionStroke(targetAxes),
+                    dlg.Expression);
+                return;
+            }
+
             double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
             double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
             double plotW = Math.Min(w * 0.68, 980);

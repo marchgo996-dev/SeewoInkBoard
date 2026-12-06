@@ -212,11 +212,12 @@ public partial class MainWindow : Window
         {
             LassoActionBar.Visibility = hasSel ? Visibility.Visible : Visibility.Collapsed;
             bool hasStrokes = InkCanvas.HasSelectedStrokes;
-            bool isCircle = InkCanvas.IsSingleCircleSelected;
-            BtnLassoCircleCenterO.Visibility = isCircle ? Visibility.Visible : Visibility.Collapsed;
-            if (isCircle)
+            bool isOriginTarget = InkCanvas.IsSingleOriginTargetSelected;
+            BtnLassoCircleCenterO.Visibility = isOriginTarget ? Visibility.Visible : Visibility.Collapsed;
+            if (isOriginTarget)
             {
-                BtnLassoCircleCenterO.Content = InkCanvas.IsSelectedCircleCenterShown ? "✓ 隐藏圆心O" : "⊕ 添加圆心O";
+                string label = InkCanvas.IsSingleAxesSelected ? "原点O" : "圆心O";
+                BtnLassoCircleCenterO.Content = InkCanvas.IsSelectedCircleCenterShown ? $"✓ 隐藏{label}" : $"⊕ 添加{label}";
             }
             BtnLassoSaveStickerInkOnly.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDuplicate.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
@@ -1972,7 +1973,11 @@ public partial class MainWindow : Window
         }
         else if (e.Key == Key.Escape)
         {
-            if (InkCanvas.IsReplayingInk)
+            if (InkCanvas.IsPickingAxesOrigin)
+            {
+                InkCanvas.CancelPickAxesOrigin();
+            }
+            else if (InkCanvas.IsReplayingInk)
             {
                 InkCanvas.StopInkReplay();
             }

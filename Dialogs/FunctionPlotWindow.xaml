@@ -122,8 +122,9 @@
 
             <!-- 底部操作 -->
             <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
-                <Button Content="取消" Style="{StaticResource PillButtonStyle}" Width="76" Click="BtnCancel_Click"/>
-                <Button x:Name="BtnPlot" Content="绘制到画布" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Width="108" Click="BtnPlot_Click"/>
+                <Button Content="取消" Style="{StaticResource PillButtonStyle}" Width="72" Click="BtnCancel_Click"/>
+                <Button x:Name="BtnMergePlot" Content="点选坐标系 O 合并" Visibility="Collapsed" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="12,5" Margin="4,0" Click="BtnMergePlot_Click" ToolTip="关闭弹窗后，直接点击画布上已有坐标系的原点 O，将函数合并绘入该坐标系"/>
+                <Button x:Name="BtnPlot" Content="绘制到画布" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Width="108" Click="BtnPlot_Click"/>
             </StackPanel>
         </Grid>
     </Border>

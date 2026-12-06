@@ -386,8 +386,16 @@ public sealed class InkStrokeData
     public bool IsCustomPathClosed { get; set; }
     public bool IsRecognizedByHold { get; set; }
     public bool IsRecognizedPerfectCircle { get; set; }
-    /// <summary>圆/椭圆专属：是否在几何中心显示实心圆点与数学符号 O</summary>
+    /// <summary>圆/椭圆是否显示圆心点 O，或坐标系是否显示原点 O</summary>
     public bool ShowCircleCenterO { get; set; }
+    /// <summary>坐标系/函数原点在 ShapeStart..ShapeEnd 包围盒中的相对位置 (0..1)</summary>
+    public double AxesOriginRatioX { get; set; } = 0.5;
+    public double AxesOriginRatioY { get; set; } = 0.5;
+    /// <summary>坐标系逻辑坐标范围（用于函数合并绘制）</summary>
+    public double AxesXMin { get; set; } = -10.0;
+    public double AxesXMax { get; set; } = 10.0;
+    public double AxesYMin { get; set; } = -8.0;
+    public double AxesYMax { get; set; } = 8.0;
     public bool IsRecognizedRegularPolygon { get; set; }
     public bool IsRecognizedRectangle { get; set; }
     public bool IsRecognizedDiamond { get; set; }

@@ -20,13 +20,15 @@ public partial class FunctionPlotWindow : Window
     public double YMin { get; private set; } = -6;
     public double YMax { get; private set; } = 6;
     public bool IncludeAxes => ChkIncludeAxes.IsChecked == true;
+    public bool MergeIntoExistingAxes { get; private set; }
     public MathExpressionEvaluator? CompiledEvaluator { get; private set; }
 
-    public FunctionPlotWindow(Color curveColor, double curveThickness)
+    public FunctionPlotWindow(Color curveColor, double curveThickness, bool hasExistingAxes = false)
     {
         _curveColor = curveColor;
         _curveThickness = curveThickness;
         InitializeComponent();
+        BtnMergePlot.Visibility = hasExistingAxes ? Visibility.Visible : Visibility.Collapsed;
         PreviewCurvePath.Stroke = new SolidColorBrush(curveColor == Color.FromRgb(17, 24, 39) ? Color.FromRgb(56, 189, 248) : curveColor);
         _isReady = true;
         UpdatePreview();
@@ -158,6 +160,9 @@ public partial class FunctionPlotWindow : Window
         if (CompiledEvaluator == null)
             return result;
 
+        double oxRatio = Math.Clamp((0 - XMin) / Math.Max(1e-6, XMax - XMin), 0.0, 1.0);
+        double oyRatio = Math.Clamp((YMax - 0) / Math.Max(1e-6, YMax - YMin), 0.0, 1.0);
+
         if (IncludeAxes)
         {
             var axesGeo = BuildCleanAxesForRange(canvasPlotRect, XMin, XMax, YMin, YMax, 12);
@@ -167,6 +172,15 @@ public partial class FunctionPlotWindow : Window
                 BaseThickness = Math.Max(2.2, _curveThickness * 0.42),
                 PenStyle = PenStyle.Ballpoint,
                 ShapeMode = ToolMode.ShapeAxes,
+                ShapeStart = canvasPlotRect.TopLeft,
+                ShapeEnd = canvasPlotRect.BottomRight,
+                ShowCircleCenterO = true,
+                AxesOriginRatioX = oxRatio,
+                AxesOriginRatioY = oyRatio,
+                AxesXMin = XMin,
+                AxesXMax = XMax,
+                AxesYMin = YMin,
+                AxesYMax = YMax,
                 CachedGeometry = axesGeo,
                 Bounds = axesGeo.Bounds,
                 IsFinalized = true
@@ -182,6 +196,14 @@ public partial class FunctionPlotWindow : Window
             BaseThickness = Math.Max(3.0, _curveThickness * 0.72),
             PenStyle = PenStyle.Ballpoint,
             ShapeMode = ToolMode.CustomFunction,
+            ShapeStart = canvasPlotRect.TopLeft,
+            ShapeEnd = canvasPlotRect.BottomRight,
+            AxesOriginRatioX = oxRatio,
+            AxesOriginRatioY = oyRatio,
+            AxesXMin = XMin,
+            AxesXMax = XMax,
+            AxesYMin = YMin,
+            AxesYMax = YMax,
             CachedGeometry = curveGeo,
             Bounds = bounds,
             IsFinalized = true
@@ -190,9 +212,60 @@ public partial class FunctionPlotWindow : Window
         return result;
     }
 
+    /// <summary>
+    /// 直接按目标坐标系的范围与原点位置绘制函数曲线，合并进同一坐标系（不重复绘制坐标轴）
+    /// </summary>
+    public InkStrokeData? BuildMergedFunctionStroke(InkStrokeData targetAxes)
+    {
+        if (CompiledEvaluator == null)
+            return null;
+
+        Rect targetRect = new(targetAxes.ShapeStart, targetAxes.ShapeEnd);
+        if (targetRect.Width < 20 || targetRect.Height < 20)
+            targetRect = targetAxes.Bounds;
+        if (targetRect.Width < 20 || targetRect.Height < 20)
+            return null;
+
+        double xMin = targetAxes.AxesXMax > targetAxes.AxesXMin ? targetAxes.AxesXMin : XMin;
+        double xMax = targetAxes.AxesXMax > targetAxes.AxesXMin ? targetAxes.AxesXMax : XMax;
+        double yMin = targetAxes.AxesYMax > targetAxes.AxesYMin ? targetAxes.AxesYMin : YMin;
+        double yMax = targetAxes.AxesYMax > targetAxes.AxesYMin ? targetAxes.AxesYMax : YMax;
+
+        var curveGeo = MathExpressionEvaluator.BuildFunctionGeometry(CompiledEvaluator, targetRect, xMin, xMax, yMin, yMax, 750);
+        var bounds = curveGeo.Bounds;
+        bounds.Inflate(_curveThickness + 6, _curveThickness + 6);
+        return new InkStrokeData
+        {
+            Color = _curveColor,
+            BaseThickness = Math.Max(3.0, _curveThickness * 0.72),
+            PenStyle = PenStyle.Ballpoint,
+            ShapeMode = ToolMode.CustomFunction,
+            ShapeStart = targetRect.TopLeft,
+            ShapeEnd = targetRect.BottomRight,
+            AxesOriginRatioX = targetAxes.AxesOriginRatioX,
+            AxesOriginRatioY = targetAxes.AxesOriginRatioY,
+            AxesXMin = xMin,
+            AxesXMax = xMax,
+            AxesYMin = yMin,
+            AxesYMax = yMax,
+            CachedGeometry = curveGeo,
+            Bounds = bounds,
+            IsFinalized = true
+        };
+    }
+
     private void BtnCancel_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = false;
+        Close();
+    }
+
+    private void BtnMergePlot_Click(object sender, RoutedEventArgs e)
+    {
+        if (CompiledEvaluator == null)
+            return;
+        MergeIntoExistingAxes = true;
+        DialogResult = true;
         Close();
     }
 
@@ -200,6 +273,7 @@ public partial class FunctionPlotWindow : Window
     {
         if (CompiledEvaluator == null)
             return;
+        MergeIntoExistingAxes = false;
         DialogResult = true;
         Close();
     }

@@ -127,21 +127,59 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public bool IsRectLasso { get; set; }
     public bool HasSelection => _selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty;
     public bool HasSelectedStrokes => _selectedStrokes.Count > 0;
+    public bool HasAnyAxesOnCurrentPage => CurrentPage.Strokes.Any(s => s.ShapeMode == ToolMode.ShapeAxes);
     public bool IsSingleCircleSelected => SingleSelectedShape?.ShapeMode == ToolMode.ShapeEllipse;
+    public bool IsSingleAxesSelected => SingleSelectedShape?.ShapeMode == ToolMode.ShapeAxes;
+    public bool IsSingleOriginTargetSelected => SingleSelectedShape?.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes;
     public bool IsSelectedCircleCenterShown => SingleSelectedShape?.ShowCircleCenterO == true;
+
+    private Func<InkStrokeData, InkStrokeData?>? _pendingFunctionMergeBuilder;
+    private string _pendingFunctionMergeLabel = string.Empty;
+    public bool IsPickingAxesOrigin => _pendingFunctionMergeBuilder != null;
+
+    public static Point GetAxesOriginPoint(InkStrokeData stroke)
+    {
+        var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+        if (r.Width < 4 || r.Height < 4)
+            r = stroke.Bounds;
+        return new Point(
+            r.Left + r.Width * Math.Clamp(stroke.AxesOriginRatioX, 0.0, 1.0),
+            r.Top + r.Height * Math.Clamp(stroke.AxesOriginRatioY, 0.0, 1.0));
+    }
 
     public void ToggleSelectedCircleCenterO()
     {
-        if (SingleSelectedShape is not { ShapeMode: ToolMode.ShapeEllipse } circle)
+        if (SingleSelectedShape is not { ShapeMode: ToolMode.ShapeEllipse or ToolMode.ShapeAxes } shape)
             return;
 
         CurrentPage.SaveUndoSnapshot();
-        circle.ShowCircleCenterO = !circle.ShowCircleCenterO;
+        shape.ShowCircleCenterO = !shape.ShowCircleCenterO;
         RenderCommittedLayer();
         RenderLassoOverlay();
         SelectionChanged?.Invoke(this, HasSelection);
         StateChanged?.Invoke(this, EventArgs.Empty);
-        StatusToastRequested?.Invoke(this, circle.ShowCircleCenterO ? "已添加圆心 O" : "已隐藏圆心 O");
+        string name = shape.ShapeMode == ToolMode.ShapeAxes ? "原点 O" : "圆心 O";
+        StatusToastRequested?.Invoke(this, shape.ShowCircleCenterO ? $"已添加{name}" : $"已隐藏{name}");
+    }
+
+    public void BeginPickAxesOriginForFunction(Func<InkStrokeData, InkStrokeData?> builder, string exprLabel)
+    {
+        ClearSelection();
+        _pendingFunctionMergeBuilder = builder;
+        _pendingFunctionMergeLabel = exprLabel;
+        RenderPickAxesOriginOverlay();
+        StatusToastRequested?.Invoke(this, $"请点击目标坐标系的原点 O，将 y = {exprLabel} 合并绘入（按 Esc 取消）");
+    }
+
+    public void CancelPickAxesOrigin(bool notify = true)
+    {
+        if (_pendingFunctionMergeBuilder == null)
+            return;
+        _pendingFunctionMergeBuilder = null;
+        _pendingFunctionMergeLabel = string.Empty;
+        ClearVisual(_overlayLayer);
+        if (notify)
+            StatusToastRequested?.Invoke(this, "已取消合并坐标系");
     }
     public Rect ActiveLassoScreenBounds
     {
@@ -1130,8 +1168,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         base.OnMouseLeave(e);
-        // 仅清理悬停橡皮光标，绝不能在鼠标移向底部操作条时误清已选中的套索区域！
-        if (!_isErasing && !_isPalmErasing && !_isLaserDotActive && !HasSelection && !_isLassoSelecting)
+        // 仅清理悬停橡皮光标，绝不能在鼠标移向底部操作条时误清已选中的套索区域或原点合并目标！
+        if (!_isErasing && !_isPalmErasing && !_isLaserDotActive && !HasSelection && !_isLassoSelecting && !IsPickingAxesOrigin)
             ClearVisual(_overlayLayer);
     }
 
@@ -1170,12 +1208,66 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isReplayingInk)
             StopInkReplay();
 
+        // 若处于「画函数点选已有坐标系原点 O 合并」模式，点击任意坐标系原点 O 直接合并绘入
+        if (_pendingFunctionMergeBuilder != null)
+        {
+            double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+            double hitR = 42.0 / z;
+            InkStrokeData? hitAxes = null;
+            double bestDist = hitR;
+            foreach (var s in CurrentPage.Strokes)
+            {
+                if (s.ShapeMode != ToolMode.ShapeAxes) continue;
+                double d = Distance(pos, GetAxesOriginPoint(s));
+                if (d <= bestDist)
+                {
+                    bestDist = d;
+                    hitAxes = s;
+                }
+            }
+
+            if (hitAxes != null)
+            {
+                var curve = _pendingFunctionMergeBuilder(hitAxes);
+                string label = _pendingFunctionMergeLabel;
+                _pendingFunctionMergeBuilder = null;
+                _pendingFunctionMergeLabel = string.Empty;
+                ClearVisual(_overlayLayer);
+
+                if (curve != null)
+                {
+                    CurrentPage.SaveUndoSnapshot();
+                    hitAxes.ShowCircleCenterO = true;
+                    CurrentPage.Strokes.Add(curve);
+                    RenderCommittedLayer();
+                    StateChanged?.Invoke(this, EventArgs.Empty);
+                    StatusToastRequested?.Invoke(this, $"已将 y = {label} 合并至目标坐标系 O");
+                }
+            }
+            else
+            {
+                StatusToastRequested?.Invoke(this, "请点击高亮的坐标系原点 O 进行合并（按 Esc 取消）");
+            }
+            return;
+        }
+
         if (ToolMode == ToolMode.Lasso)
         {
             double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
             double shapeHitR = 18.0 / zoom;
 
-            // 1. 若当前已单选一个几何图形，优先检测是否按中它的原生顶点/端点控制柄（若为圆，再检测是否轻点圆心切换圆心 O）
+            // 0. 若当前选中的是坐标系或函数曲线，点击画布上另一个坐标系的原点 O 直接对齐合并坐标系！
+            if (_selectedStrokes.Any(s => s.ShapeMode is ToolMode.ShapeAxes or ToolMode.CustomFunction))
+            {
+                InkStrokeData? mergeTarget = FindOtherAxesAtOrigin(pos, 32.0 / zoom);
+                if (mergeTarget != null)
+                {
+                    MergeSelectedIntoAxes(mergeTarget);
+                    return;
+                }
+            }
+
+            // 1. 若当前已单选一个几何图形，优先检测是否按中它的原生顶点/端点控制柄（若为圆/坐标系，再检测是否轻点圆心/原点切换 O）
             if (SingleSelectedShape is { } curShape)
             {
                 int cpIdx = HitTestShapeControlPoint(curShape, pos, shapeHitR);
@@ -1192,6 +1284,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     var rBox = new Rect(curShape.ShapeStart, curShape.ShapeEnd);
                     Point center = new(rBox.Left + rBox.Width * 0.5, rBox.Top + rBox.Height * 0.5);
                     if (Math.Min(rBox.Width, rBox.Height) >= 38.0 / zoom && Distance(pos, center) <= 22.0 / zoom)
+                    {
+                        ToggleSelectedCircleCenterO();
+                        return;
+                    }
+                }
+                else if (curShape.ShapeMode == ToolMode.ShapeAxes)
+                {
+                    Point origin = GetAxesOriginPoint(curShape);
+                    if (Distance(pos, origin) <= 24.0 / zoom)
                     {
                         ToggleSelectedCircleCenterO();
                         return;
@@ -2359,11 +2460,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
             double rActive = 9.5 * invZoom;
             double rDot = 2.6 * invZoom;
 
-            // 圆/椭圆被套索点中时，在圆心位置显示可点击的「+O / 圆心」轻触靶标（点一下即添加/隐藏圆心 O）
-            if (selShape.ShapeMode == ToolMode.ShapeEllipse)
+            // 圆/椭圆或坐标系被套索点中时，在圆心/原点位置显示可点击的「+O」轻触靶标（点一下即添加/隐藏 O）
+            if (selShape.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes)
             {
-                var cRect = new Rect(selShape.ShapeStart, selShape.ShapeEnd);
-                Point center = new(cRect.Left + cRect.Width * 0.5, cRect.Top + cRect.Height * 0.5);
+                Point center = selShape.ShapeMode == ToolMode.ShapeAxes
+                    ? GetAxesOriginPoint(selShape)
+                    : new Point(
+                        Math.Min(selShape.ShapeStart.X, selShape.ShapeEnd.X) + Math.Abs(selShape.ShapeEnd.X - selShape.ShapeStart.X) * 0.5,
+                        Math.Min(selShape.ShapeStart.Y, selShape.ShapeEnd.Y) + Math.Abs(selShape.ShapeEnd.Y - selShape.ShapeStart.Y) * 0.5);
                 if (!selShape.ShowCircleCenterO)
                 {
                     dc.DrawEllipse(_lassoSelectFillBrush, _lassoSubtleGuidePen, center, 11.5 * invZoom, 11.5 * invZoom);
@@ -2383,6 +2487,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     dc.DrawEllipse(null, _lassoSubtleGuidePen, center, 11.0 * invZoom, 11.0 * invZoom);
                 }
             }
+
+            if (selShape.ShapeMode is ToolMode.ShapeAxes or ToolMode.CustomFunction)
+                DrawOtherAxesMergeTargets(dc, invZoom);
 
             for (int i = 0; i < ctrlPts.Length; i++)
             {
@@ -2444,6 +2551,106 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     }
                 }
             }
+
+            if (_selectedStrokes.Any(s => s.ShapeMode is ToolMode.ShapeAxes or ToolMode.CustomFunction))
+            {
+                double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+                DrawOtherAxesMergeTargets(dc, invZoom);
+            }
+        }
+    }
+
+    private InkStrokeData? FindOtherAxesAtOrigin(Point pos, double hitRadius)
+    {
+        InkStrokeData? best = null;
+        double bestDist = hitRadius;
+        foreach (var s in CurrentPage.Strokes)
+        {
+            if (s.ShapeMode != ToolMode.ShapeAxes || _selectedStrokes.Contains(s))
+                continue;
+            double d = Distance(pos, GetAxesOriginPoint(s));
+            if (d <= bestDist)
+            {
+                bestDist = d;
+                best = s;
+            }
+        }
+        return best;
+    }
+
+    private void MergeSelectedIntoAxes(InkStrokeData targetAxes)
+    {
+        var sourceAnchorStroke = _selectedStrokes.FirstOrDefault(s => s.ShapeMode == ToolMode.ShapeAxes)
+            ?? _selectedStrokes.FirstOrDefault(s => s.ShapeMode == ToolMode.CustomFunction);
+        if (sourceAnchorStroke == null)
+            return;
+
+        Point srcOrigin = GetAxesOriginPoint(sourceAnchorStroke);
+        Point dstOrigin = GetAxesOriginPoint(targetAxes);
+        Vector shift = dstOrigin - srcOrigin;
+
+        CurrentPage.SaveUndoSnapshot();
+        targetAxes.ShowCircleCenterO = true;
+
+        foreach (var s in _selectedStrokes.ToList())
+        {
+            if (s.ShapeMode == ToolMode.ShapeAxes)
+            {
+                CurrentPage.Strokes.Remove(s);
+            }
+            else
+            {
+                SeewoStrokeAlgorithm.TranslateStroke(s, shift);
+            }
+        }
+
+        ClearSelection();
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        StatusToastRequested?.Invoke(this, "已对齐原点 O 并合并坐标系");
+    }
+
+    private void DrawOtherAxesMergeTargets(DrawingContext dc, double invZoom)
+    {
+        foreach (var s in CurrentPage.Strokes)
+        {
+            if (s.ShapeMode != ToolMode.ShapeAxes || _selectedStrokes.Contains(s))
+                continue;
+            Point origin = GetAxesOriginPoint(s);
+            dc.DrawEllipse(_lassoSelectFillBrush, _lassoHandlePen, origin, 16.0 * invZoom, 16.0 * invZoom);
+            dc.DrawEllipse(_lassoAccentBrush, null, origin, 3.5 * invZoom, 3.5 * invZoom);
+            var ft = new FormattedText(
+                "点 O 合并",
+                System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                CircleMathTypeface,
+                11.5 * invZoom,
+                _lassoAccentBrush,
+                1.0);
+            dc.DrawText(ft, new Point(origin.X + 18 * invZoom, origin.Y - ft.Height * 0.5));
+        }
+    }
+
+    private void RenderPickAxesOriginOverlay()
+    {
+        using var dc = _overlayLayer.RenderOpen();
+        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        foreach (var s in CurrentPage.Strokes)
+        {
+            if (s.ShapeMode != ToolMode.ShapeAxes)
+                continue;
+            Point origin = GetAxesOriginPoint(s);
+            dc.DrawEllipse(_lassoSelectFillBrush, _lassoHandlePen, origin, 20.0 * invZoom, 20.0 * invZoom);
+            dc.DrawEllipse(_lassoAccentBrush, null, origin, 4.2 * invZoom, 4.2 * invZoom);
+            var ft = new FormattedText(
+                "点击 O 合并",
+                System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                CircleMathTypeface,
+                12.5 * invZoom,
+                _lassoAccentBrush,
+                1.0);
+            dc.DrawText(ft, new Point(origin.X + 22 * invZoom, origin.Y - ft.Height * 0.5));
         }
     }
 
@@ -2506,6 +2713,23 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     penBrush,
                     1.0);
                 dc.DrawText(ft, new Point(center.X + dotR + 4.5, center.Y + 1.0));
+            }
+            else if (stroke.ShapeMode == ToolMode.ShapeAxes && stroke.ShowCircleCenterO)
+            {
+                Point origin = GetAxesOriginPoint(stroke);
+                double dotR = Math.Clamp(stroke.BaseThickness * 0.72, 2.8, 5.2);
+                dc.DrawEllipse(penBrush, null, origin, dotR, dotR);
+
+                double fontSize = Math.Clamp(14.5 + stroke.BaseThickness * 1.1, 15.0, 26.0);
+                var ft = new FormattedText(
+                    "O",
+                    System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight,
+                    CircleMathTypeface,
+                    fontSize,
+                    penBrush,
+                    1.0);
+                dc.DrawText(ft, new Point(origin.X - ft.Width - dotR - 4.0, origin.Y + 2.0));
             }
             return;
         }
