@@ -17,8 +17,12 @@ namespace SeewoInkBoard.Ink;
 public sealed class SeewoInkCanvas : FrameworkElement
 {
     private readonly VisualCollection _visuals;
-    private readonly DrawingVisual _committedLayer = new();
+    private readonly ContainerVisual _committedLayer = new()
+    {
+        CacheMode = new BitmapCache { EnableClearType = false, RenderAtScale = 1.0 }
+    };
     private readonly DrawingVisual _activeLayer = new();
+    private double _lastActiveRenderMs;
     private readonly ContainerVisual _laserCommittedLayer = new()
     {
         CacheMode = new BitmapCache { EnableClearType = false, RenderAtScale = 1.0 }
@@ -539,8 +543,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_multiTouchStrokes.TryGetValue(id, out var stroke))
         {
-            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, _clock.Elapsed.TotalMilliseconds, 0.5))
+            double now = _clock.Elapsed.TotalMilliseconds;
+            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, now, 0.5) && now - _lastActiveRenderMs >= 12.0)
             {
+                _lastActiveRenderMs = now;
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
                 RenderActiveLayer();
             }
@@ -577,7 +583,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             SeewoStrokeAlgorithm.FinalizeStroke(finished);
             CurrentPage.SaveUndoSnapshot();
             CurrentPage.Strokes.Add(finished);
-            RenderCommittedLayer();
+            AppendCommittedStrokeVisual(finished);
             RenderActiveLayer();
             StateChanged?.Invoke(this, EventArgs.Empty);
             ReleaseTouchCapture(e.TouchDevice);
@@ -1132,8 +1138,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
         else
         {
             ResetHoldTimer(pos);
-            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure))
+            double now = _clock.Elapsed.TotalMilliseconds;
+            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, now, pressure) && now - _lastActiveRenderMs >= 12.0)
             {
+                _lastActiveRenderMs = now;
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
                 RenderActiveLayer();
             }
@@ -1323,7 +1331,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         CurrentPage.SaveUndoSnapshot();
         CurrentPage.Strokes.Add(finished);
-        RenderCommittedLayer();
+        AppendCommittedStrokeVisual(finished);
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1389,11 +1397,19 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     #region Rendering
 
+    private void AppendCommittedStrokeVisual(InkStrokeData stroke)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+            DrawStroke(dc, stroke, 1.0);
+        _committedLayer.Children.Add(visual);
+    }
+
     private void RenderCommittedLayer()
     {
-        using var dc = _committedLayer.RenderOpen();
+        _committedLayer.Children.Clear();
         foreach (var stroke in CurrentPage.Strokes)
-            DrawStroke(dc, stroke, 1.0);
+            AppendCommittedStrokeVisual(stroke);
     }
 
     private void RenderActiveLayer()
