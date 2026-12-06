@@ -635,6 +635,11 @@ public partial class MainWindow : Window
     {
         ThemeManager.Apply(theme);
         _phoneCastServer.ActiveTheme = theme;
+        if (TryFindResource("AccentBrush") is SolidColorBrush accentBrush)
+        {
+            InkCanvas.ApplyThemeAccent(accentBrush.Color);
+            GeometryOverlay.ApplyThemeAccent(accentBrush.Color);
+        }
 
         double corner = theme == ToolbarTheme.MacFrosted
             ? Math.Max(24.0, Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0))
@@ -1023,7 +1028,7 @@ public partial class MainWindow : Window
         if (_isPalmActive)
         {
             StatusText.Text = "手掌擦除中...";
-            ModeDot.Fill = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            ModeDot.Fill = TryFindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue;
             return;
         }
 
@@ -1069,11 +1074,7 @@ public partial class MainWindow : Window
         StatusText.Text = $"{modeName} · {toolName}";
         ModeDot.Fill = InkCanvas.ToolMode == ToolMode.Cursor
             ? new SolidColorBrush(Color.FromRgb(156, 163, 175))
-            : (_isPptActive && !_isWhiteboardMode
-                ? new SolidColorBrush(Color.FromRgb(249, 115, 22))
-                : (_hasVideoBackground && _isWhiteboardMode
-                    ? new SolidColorBrush(Color.FromRgb(59, 130, 246))
-                    : new SolidColorBrush(Color.FromRgb(34, 197, 94))));
+            : (TryFindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue);
     }
 
     private void CloseAllPopovers()

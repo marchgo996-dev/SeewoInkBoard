@@ -966,13 +966,13 @@
                         HorizontalAlignment="Center"
                         Margin="0,0,0,8"
                         Background="{DynamicResource DockBgBrush}"
-                        BorderBrush="#4438BDF8"
+                        BorderBrush="{DynamicResource AccentBrush}"
                         BorderThickness="1"
                         CornerRadius="14"
                         Padding="10,5">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="LassoActionHintText" Text="已选区域：" Foreground="#FF38BDF8" FontSize="11" VerticalAlignment="Center" Margin="4,0,6,0"/>
-                        <Button x:Name="BtnLassoCircleCenterO" Visibility="Collapsed" Content="⊕ 圆心O" Style="{StaticResource PillButtonStyle}" Background="#2838BDF8" Foreground="#FF38BDF8" Padding="9,4" Click="BtnLassoCircleCenterO_Click" ToolTip="在圆/椭圆中心显示或隐藏圆心点 O"/>
+                        <TextBlock x:Name="LassoActionHintText" Text="已选区域：" Foreground="{DynamicResource AccentBrush}" FontSize="11" VerticalAlignment="Center" Margin="4,0,6,0"/>
+                        <Button x:Name="BtnLassoCircleCenterO" Visibility="Collapsed" Content="⊕ 圆心O" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="9,4" Click="BtnLassoCircleCenterO_Click" ToolTip="在圆/椭圆中心显示或隐藏圆心点 O"/>
                         <Button Content="复制截图" Style="{StaticResource PillButtonStyle}" Padding="8,4" Click="BtnLassoCopyImage_Click" ToolTip="将选区（含背景/贴纸/笔迹）复制到剪贴板"/>
                         <Button Content="衍至白板" Style="{StaticResource PillButtonStyle}" Padding="8,4" Click="BtnLassoSendToBoard_Click" ToolTip="将选区内容发送到白板作为可移动图片继续批注"/>
                         <Button Content="保存截图" Style="{StaticResource PillButtonStyle}" Padding="8,4" Click="BtnLassoScreenshot_Click" ToolTip="将选区保存为 PNG 文件"/>

@@ -64,18 +64,32 @@ public sealed class GeometryToolsOverlay : FrameworkElement
 
     private static readonly Typeface UiTypeface = new(new FontFamily("Consolas, Microsoft YaHei UI, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
     private static readonly SolidColorBrush BodyFillBrush = Freeze(new SolidColorBrush(Color.FromArgb(216, 248, 250, 252)));
-    private static readonly SolidColorBrush BodyBorderBrush = Freeze(new SolidColorBrush(Color.FromArgb(235, 37, 99, 235)));
     private static readonly SolidColorBrush TickMajorBrush = Freeze(new SolidColorBrush(Color.FromRgb(15, 23, 42)));
     private static readonly SolidColorBrush TickMinorBrush = Freeze(new SolidColorBrush(Color.FromArgb(170, 51, 65, 85)));
-    private static readonly SolidColorBrush AccentFillBrush = Freeze(new SolidColorBrush(Color.FromRgb(37, 99, 235)));
-    private static readonly SolidColorBrush AccentSoftBrush = Freeze(new SolidColorBrush(Color.FromArgb(38, 37, 99, 235)));
     private static readonly SolidColorBrush DangerFillBrush = Freeze(new SolidColorBrush(Color.FromRgb(239, 68, 68)));
-    private static readonly SolidColorBrush RayBrush = Freeze(new SolidColorBrush(Color.FromRgb(249, 115, 22)));
-    private static readonly Pen BorderPen = FreezePen(BodyBorderBrush, 2.0);
     private static readonly Pen TickMajorPen = FreezePen(TickMajorBrush, 1.5);
     private static readonly Pen TickMedPen = FreezePen(TickMinorBrush, 1.15);
     private static readonly Pen TickMinorPen = FreezePen(TickMinorBrush, 0.85);
-    private static readonly Pen RayPen = FreezePen(RayBrush, 2.2);
+
+    // 主题自适应强调色画刷/画笔（直尺边框、旋钮、量角器测角线与读数胶囊全部随主题色统一）
+    private SolidColorBrush BodyBorderBrush = Freeze(new SolidColorBrush(Color.FromArgb(235, 37, 99, 235)));
+    private SolidColorBrush AccentFillBrush = Freeze(new SolidColorBrush(Color.FromRgb(37, 99, 235)));
+    private SolidColorBrush AccentSoftBrush = Freeze(new SolidColorBrush(Color.FromArgb(38, 37, 99, 235)));
+    private SolidColorBrush RayBrush = Freeze(new SolidColorBrush(Color.FromRgb(37, 99, 235)));
+    private Pen BorderPen = FreezePen(Freeze(new SolidColorBrush(Color.FromArgb(235, 37, 99, 235))), 2.0);
+    private Pen RayPen = FreezePen(Freeze(new SolidColorBrush(Color.FromRgb(37, 99, 235))), 2.2);
+
+    public void ApplyThemeAccent(Color accent)
+    {
+        BodyBorderBrush = Freeze(new SolidColorBrush(Color.FromArgb(230, accent.R, accent.G, accent.B)));
+        AccentFillBrush = Freeze(new SolidColorBrush(accent));
+        AccentSoftBrush = Freeze(new SolidColorBrush(Color.FromArgb(38, accent.R, accent.G, accent.B)));
+        RayBrush = AccentFillBrush;
+        BorderPen = FreezePen(BodyBorderBrush, 2.0);
+        RayPen = FreezePen(RayBrush, 2.2);
+        if (IsRulerVisible || IsProtractorVisible)
+            Redraw();
+    }
 
     public bool IsRulerVisible { get; private set; }
     public bool IsProtractorVisible { get; private set; }
@@ -668,7 +682,7 @@ public sealed class GeometryToolsOverlay : FrameworkElement
             : $"∠ {Math.Round(_protractorRayDeg):0}°";
         var badgeFt = MakeText(label, 12, RayBrush);
         double bw = badgeFt.Width + 18;
-        dc.DrawRoundedRectangle(Freeze(new SolidColorBrush(Color.FromArgb(40, 249, 115, 22))), null, new Rect(-bw * 0.5, -innerR * 0.62 - 12, bw, 24), 12, 12);
+        dc.DrawRoundedRectangle(AccentSoftBrush, null, new Rect(-bw * 0.5, -innerR * 0.62 - 12, bw, 24), 12, 12);
         dc.DrawText(badgeFt, new Point(-badgeFt.Width * 0.5, -innerR * 0.62 - badgeFt.Height * 0.5));
 
         // 左下关闭按钮

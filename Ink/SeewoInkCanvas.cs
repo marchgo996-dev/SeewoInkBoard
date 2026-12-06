@@ -88,6 +88,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private Point _lastMovePosForHold;
     private double _activeEraserRadius = 22.0;
     private int? _palmTouchId;
+    private int? _touchEraserId;
 
     private enum LassoHandle
     {
@@ -598,6 +599,21 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
+        // 橡皮擦模式下直接按触控接触面积动态调整橡皮大小（面积越大橡皮越大）
+        if (ToolMode == ToolMode.Eraser && !_isTwoFingerPanning)
+        {
+            _isErasing = true;
+            _touchEraserId = id;
+            _eraserDidRemoveAny = false;
+            _activeEraserRadius = CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0);
+            _lastEraserPos = logicalPos;
+            RenderEraserCursor(logicalPos, true, isPalm: false);
+            TryEraseSegment(logicalPos, logicalPos, _activeEraserRadius);
+            e.TouchDevice.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
         _activeTouchPoints[id] = screenPos;
 
         // 白板 / 投屏模式双指缩放 + 拖动判定（两指距离 < 420px 判定为单人双指手势；距离更远则判定为多人同时书写！）
@@ -655,8 +671,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isPalmErasing && _palmTouchId == id)
         {
-            _activeEraserRadius = CalculatePalmRadius(tp.Bounds);
+            double targetR = CalculatePalmRadius(tp.Bounds);
+            _activeEraserRadius = _activeEraserRadius * 0.62 + targetR * 0.38;
             RenderEraserCursor(logicalPos, true, isPalm: true);
+            TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
+            _lastEraserPos = logicalPos;
+            e.Handled = true;
+            return;
+        }
+
+        if (_isErasing && _touchEraserId == id)
+        {
+            double targetR = CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0);
+            _activeEraserRadius = _activeEraserRadius * 0.62 + targetR * 0.38;
+            RenderEraserCursor(logicalPos, true, isPalm: false);
             TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
             _lastEraserPos = logicalPos;
             e.Handled = true;
@@ -720,6 +748,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isPalmErasing && _palmTouchId == id)
         {
             EndPalmErase();
+            ReleaseTouchCapture(e.TouchDevice);
+            e.Handled = true;
+            return;
+        }
+
+        if (_isErasing && _touchEraserId == id)
+        {
+            _isErasing = false;
+            _touchEraserId = null;
+            ClearVisual(_overlayLayer);
+            if (_eraserDidRemoveAny)
+                StateChanged?.Invoke(this, EventArgs.Empty);
             ReleaseTouchCapture(e.TouchDevice);
             e.Handled = true;
             return;
@@ -795,7 +835,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return Math.Max(bounds.Width, bounds.Height) >= thr || bounds.Width * bounds.Height >= thr * thr * 0.85;
     }
 
-    private static double CalculatePalmRadius(Rect bounds) => Math.Clamp(Math.Max(bounds.Width, bounds.Height) * 0.58, 30.0, 120.0);
+    private double CalculateAreaDrivenRadius(double contactW, double contactH, double minRadius, double maxRadius)
+    {
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double areaR = Math.Sqrt(Math.Max(0, contactW * contactH) / Math.PI) * 1.18;
+        double maxR = Math.Max(contactW, contactH) * 0.60;
+        double logicalR = Math.Max(areaR, maxR) / zoom;
+        return Math.Clamp(logicalR, minRadius, maxRadius);
+    }
+
+    private double CalculatePalmRadius(Rect bounds) =>
+        CalculateAreaDrivenRadius(bounds.Width, bounds.Height, Math.Max(Settings.EraserRadius, 28.0), 185.0);
 
     private void StartPalmErase(Point pos, double radius, int? touchId)
     {
@@ -882,7 +932,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isPalmErasing && _palmTouchId == null)
         {
             if (TryGetStylusPalmRadius(pts, out double palmRadius))
-                _activeEraserRadius = palmRadius;
+                _activeEraserRadius = _activeEraserRadius * 0.62 + palmRadius * 0.38;
             RenderEraserCursor(pos, true, isPalm: true);
             TryEraseSegment(_lastEraserPos, pos, _activeEraserRadius);
             _lastEraserPos = pos;
@@ -892,6 +942,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (!IsAnyInputActive)
             return;
+
+        if (_isErasing && ToolMode == ToolMode.Eraser && TryGetStylusContactRadius(pts, Settings.EraserRadius, out double stylusEraserR))
+        {
+            _activeEraserRadius = _activeEraserRadius * 0.62 + stylusEraserR * 0.38;
+        }
 
         if (Settings.EnablePalmEraser && _isDrawing && TryGetStylusPalmRadius(pts, out double detectedPalm))
         {
@@ -932,12 +987,24 @@ public sealed class SeewoInkCanvas : FrameworkElement
         double w = last.HasProperty(StylusPointProperties.Width) ? last.GetPropertyValue(StylusPointProperties.Width) : 0;
         double h = last.HasProperty(StylusPointProperties.Height) ? last.GetPropertyValue(StylusPointProperties.Height) : 0;
         double maxDim = Math.Max(w, h);
-        if (maxDim >= Settings.PalmThresholdPx)
+        if (maxDim >= Settings.PalmThresholdPx || w * h >= Settings.PalmThresholdPx * Settings.PalmThresholdPx * 0.85)
         {
-            radius = Math.Clamp(maxDim * 0.55, 32.0, 120.0);
+            radius = CalculateAreaDrivenRadius(w, h, Math.Max(Settings.EraserRadius, 30.0), 185.0);
             return true;
         }
         return false;
+    }
+
+    private bool TryGetStylusContactRadius(StylusPointCollection pts, double minRadius, out double radius)
+    {
+        radius = minRadius;
+        if (pts.Count == 0) return false;
+        var last = pts[^1];
+        double w = last.HasProperty(StylusPointProperties.Width) ? last.GetPropertyValue(StylusPointProperties.Width) : 0;
+        double h = last.HasProperty(StylusPointProperties.Height) ? last.GetPropertyValue(StylusPointProperties.Height) : 0;
+        if (Math.Max(w, h) <= 4.0) return false;
+        radius = CalculateAreaDrivenRadius(w, h, minRadius, 185.0);
+        return true;
     }
 
     #endregion
@@ -2178,23 +2245,49 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return bestIdx;
     }
 
-    // 静态冻结的套索与橡皮光标画刷/画笔（避免每次鼠标移动重复分配）
-    private static readonly SolidColorBrush LassoAccentBrush = CreateFrozenBrush(Color.FromRgb(56, 189, 248));
-    private static readonly SolidColorBrush ShapeVertexActiveBrush = CreateFrozenBrush(Color.FromRgb(249, 115, 22));
-    private static readonly SolidColorBrush LassoSelectFillBrush = CreateFrozenBrush(Color.FromArgb(26, 56, 189, 248));
-    private static readonly SolidColorBrush LassoBoxFillBrush = CreateFrozenBrush(Color.FromArgb(20, 56, 189, 248));
-    private static readonly Pen LassoSelectPen = CreateFrozenPen(LassoAccentBrush, 2.0, DashStyles.Dash);
-    private static readonly Pen LassoBoxPen = CreateFrozenPen(LassoAccentBrush, 1.8, DashStyles.Dash);
-    private static readonly Pen LassoSubtleGuidePen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(130, 56, 189, 248)), 1.3, DashStyles.Dash);
-    private static readonly Pen LassoHandlePen = CreateFrozenPen(LassoAccentBrush, 2.0);
-    private static readonly Pen ShapeVertexActivePen = CreateFrozenPen(ShapeVertexActiveBrush, 2.4);
-    private static readonly SolidColorBrush PalmEraserFillBrush = CreateFrozenBrush(Color.FromArgb(48, 56, 189, 248));
-    private static readonly Pen PalmEraserOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(220, 56, 189, 248)), 2.2, DashStyles.Dash);
-    private static readonly Pen PalmEraserInnerPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(120, 255, 255, 255)), 1.0);
-    private static readonly SolidColorBrush ActiveEraserFillBrush = CreateFrozenBrush(Color.FromArgb(60, 239, 68, 68));
-    private static readonly SolidColorBrush IdleEraserFillBrush = CreateFrozenBrush(Color.FromArgb(26, 255, 255, 255));
-    private static readonly Pen ActiveEraserPen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(239, 68, 68)), 1.8);
-    private static readonly Pen IdleEraserPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(210, 255, 255, 255)), 1.8);
+    // 主题自适应冻结的套索与透明橡皮光标画刷/画笔（所有非笔迹元素与主题色统一）
+    private SolidColorBrush _lassoAccentBrush = CreateFrozenBrush(Color.FromRgb(37, 99, 235));
+    private SolidColorBrush _shapeVertexActiveBrush = CreateFrozenBrush(Color.FromRgb(29, 78, 216));
+    private SolidColorBrush _lassoSelectFillBrush = CreateFrozenBrush(Color.FromArgb(26, 37, 99, 235));
+    private SolidColorBrush _lassoBoxFillBrush = CreateFrozenBrush(Color.FromArgb(20, 37, 99, 235));
+    private Pen _lassoSelectPen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(37, 99, 235)), 2.0, DashStyles.Dash);
+    private Pen _lassoBoxPen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(37, 99, 235)), 1.8, DashStyles.Dash);
+    private Pen _lassoSubtleGuidePen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(135, 37, 99, 235)), 1.3, DashStyles.Dash);
+    private Pen _lassoHandlePen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(37, 99, 235)), 2.0);
+    private Pen _shapeVertexActivePen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(29, 78, 216)), 2.4);
+
+    // 透明磨砂玻璃橡皮擦样式（手掌擦与普通橡皮统一）
+    private static readonly SolidColorBrush EraserActiveFillBrush = CreateFrozenBrush(Color.FromArgb(46, 255, 255, 255));
+    private static readonly SolidColorBrush EraserIdleFillBrush = CreateFrozenBrush(Color.FromArgb(24, 255, 255, 255));
+    private static readonly Pen EraserInnerRimPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(150, 255, 255, 255)), 1.1);
+    private Pen _eraserOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(205, 37, 99, 235)), 1.8);
+    private Pen _eraserIdleOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(145, 37, 99, 235)), 1.5);
+    private SolidColorBrush _eraserCenterDotBrush = CreateFrozenBrush(Color.FromArgb(165, 37, 99, 235));
+
+    public void ApplyThemeAccent(Color accent)
+    {
+        Color deep = Color.FromRgb(
+            (byte)Math.Max(0, accent.R * 0.82),
+            (byte)Math.Max(0, accent.G * 0.82),
+            (byte)Math.Max(0, accent.B * 0.82));
+
+        _lassoAccentBrush = CreateFrozenBrush(accent);
+        _shapeVertexActiveBrush = CreateFrozenBrush(deep);
+        _lassoSelectFillBrush = CreateFrozenBrush(Color.FromArgb(26, accent.R, accent.G, accent.B));
+        _lassoBoxFillBrush = CreateFrozenBrush(Color.FromArgb(20, accent.R, accent.G, accent.B));
+        _lassoSelectPen = CreateFrozenPen(_lassoAccentBrush, 2.0, DashStyles.Dash);
+        _lassoBoxPen = CreateFrozenPen(_lassoAccentBrush, 1.8, DashStyles.Dash);
+        _lassoSubtleGuidePen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(135, accent.R, accent.G, accent.B)), 1.3, DashStyles.Dash);
+        _lassoHandlePen = CreateFrozenPen(_lassoAccentBrush, 2.0);
+        _shapeVertexActivePen = CreateFrozenPen(_shapeVertexActiveBrush, 2.4);
+
+        _eraserOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(205, accent.R, accent.G, accent.B)), 1.8);
+        _eraserIdleOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(145, accent.R, accent.G, accent.B)), 1.5);
+        _eraserCenterDotBrush = CreateFrozenBrush(Color.FromArgb(165, accent.R, accent.G, accent.B));
+
+        if (HasSelection)
+            RenderLassoOverlay();
+    }
 
     private static SolidColorBrush CreateFrozenBrush(Color color)
     {
@@ -2219,7 +2312,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             if (IsRectLasso && !_rectLassoCurrent.IsEmpty)
             {
-                dc.DrawRectangle(LassoSelectFillBrush, LassoSelectPen, _rectLassoCurrent);
+                dc.DrawRectangle(_lassoSelectFillBrush, _lassoSelectPen, _rectLassoCurrent);
             }
             else if (_lassoLoop.Count >= 2)
             {
@@ -2231,7 +2324,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         ctx.LineTo(_lassoLoop[i], isStroked: true, isSmoothJoin: true);
                 }
                 sg.Freeze();
-                dc.DrawGeometry(LassoSelectFillBrush, LassoSelectPen, sg);
+                dc.DrawGeometry(_lassoSelectFillBrush, _lassoSelectPen, sg);
             }
         }
 
@@ -2242,12 +2335,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (ctrlPts.Length == 8)
             {
                 Rect shapeBox = new(ctrlPts[0], ctrlPts[4]);
-                dc.DrawRectangle(null, LassoSubtleGuidePen, shapeBox);
+                dc.DrawRectangle(null, _lassoSubtleGuidePen, shapeBox);
             }
             else if (selShape.ShapeMode == ToolMode.RecognizedParabola && ctrlPts.Length == 3)
             {
-                dc.DrawLine(LassoSubtleGuidePen, ctrlPts[0], ctrlPts[1]);
-                dc.DrawLine(LassoSubtleGuidePen, ctrlPts[2], ctrlPts[1]);
+                dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[0], ctrlPts[1]);
+                dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[2], ctrlPts[1]);
             }
 
             double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
@@ -2262,21 +2355,21 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 Point center = new(cRect.Left + cRect.Width * 0.5, cRect.Top + cRect.Height * 0.5);
                 if (!selShape.ShowCircleCenterO)
                 {
-                    dc.DrawEllipse(LassoSelectFillBrush, LassoSubtleGuidePen, center, 11.5 * invZoom, 11.5 * invZoom);
-                    dc.DrawEllipse(LassoAccentBrush, null, center, 2.5 * invZoom, 2.5 * invZoom);
+                    dc.DrawEllipse(_lassoSelectFillBrush, _lassoSubtleGuidePen, center, 11.5 * invZoom, 11.5 * invZoom);
+                    dc.DrawEllipse(_lassoAccentBrush, null, center, 2.5 * invZoom, 2.5 * invZoom);
                     var hintFt = new FormattedText(
                         "+O",
                         System.Globalization.CultureInfo.InvariantCulture,
                         FlowDirection.LeftToRight,
                         CircleMathTypeface,
                         11.5 * invZoom,
-                        LassoAccentBrush,
+                        _lassoAccentBrush,
                         1.0);
                     dc.DrawText(hintFt, new Point(center.X + 13 * invZoom, center.Y - hintFt.Height * 0.5));
                 }
                 else
                 {
-                    dc.DrawEllipse(null, LassoSubtleGuidePen, center, 11.0 * invZoom, 11.0 * invZoom);
+                    dc.DrawEllipse(null, _lassoSubtleGuidePen, center, 11.0 * invZoom, 11.0 * invZoom);
                 }
             }
 
@@ -2285,12 +2378,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 bool active = i == _activeShapeControlIndex;
                 dc.DrawEllipse(
                     Brushes.White,
-                    active ? ShapeVertexActivePen : LassoHandlePen,
+                    active ? _shapeVertexActivePen : _lassoHandlePen,
                     ctrlPts[i],
                     active ? rActive : rNormal,
                     active ? rActive : rNormal);
                 dc.DrawEllipse(
-                    active ? ShapeVertexActiveBrush : LassoAccentBrush,
+                    active ? _shapeVertexActiveBrush : _lassoAccentBrush,
                     null,
                     ctrlPts[i],
                     rDot,
@@ -2302,25 +2395,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Rect box = !_selectionBounds.IsEmpty ? _selectionBounds : _lastLassoRect;
         if (!box.IsEmpty && (_selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty))
         {
-            dc.DrawRoundedRectangle(LassoBoxFillBrush, LassoBoxPen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
+            dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
 
             // 选中多条笔迹或自由笔迹时绘制经典 9 点控制手柄（8 个缩放点 + 顶部 1 个旋转点）
             if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
             {
                 Point topCenter = new(box.Left + box.Width * 0.5, box.Top);
                 Point rotPt = new(topCenter.X, box.Top - 28.0);
-                dc.DrawLine(LassoHandlePen, topCenter, rotPt);
+                dc.DrawLine(_lassoHandlePen, topCenter, rotPt);
 
                 foreach (var (handle, pt) in GetLassoHandles(box))
                 {
                     if (handle == LassoHandle.Rotate)
                     {
-                        dc.DrawEllipse(Brushes.White, LassoHandlePen, pt, 6.5, 6.5);
-                        dc.DrawEllipse(LassoAccentBrush, null, pt, 2.2, 2.2);
+                        dc.DrawEllipse(Brushes.White, _lassoHandlePen, pt, 6.5, 6.5);
+                        dc.DrawEllipse(_lassoAccentBrush, null, pt, 2.2, 2.2);
                     }
                     else
                     {
-                        dc.DrawRoundedRectangle(Brushes.White, LassoHandlePen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
+                        dc.DrawRoundedRectangle(Brushes.White, _lassoHandlePen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
                     }
                 }
             }
@@ -2330,17 +2423,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void RenderEraserCursor(Point pos, bool active, bool isPalm)
     {
         using var dc = _overlayLayer.RenderOpen();
-        double r = isPalm ? _activeEraserRadius : Settings.EraserRadius;
+        double r = (active || isPalm) ? _activeEraserRadius : Settings.EraserRadius;
 
-        if (isPalm)
-        {
-            dc.DrawEllipse(PalmEraserFillBrush, PalmEraserOuterPen, pos, r, r);
-            dc.DrawEllipse(null, PalmEraserInnerPen, pos, r * 0.72, r * 0.72);
-        }
-        else
-        {
-            dc.DrawEllipse(active ? ActiveEraserFillBrush : IdleEraserFillBrush, active ? ActiveEraserPen : IdleEraserPen, pos, r, r);
-        }
+        // 统一透明磨砂玻璃橡皮擦样式：半透白玻璃本体 + 主题色外圈 + 白色内高光环（黑板/白纸均清晰可见）
+        dc.DrawEllipse(active ? EraserActiveFillBrush : EraserIdleFillBrush, active ? _eraserOuterPen : _eraserIdleOuterPen, pos, r, r);
+        if (r > 6.0)
+            dc.DrawEllipse(null, EraserInnerRimPen, pos, r - 1.6, r - 1.6);
+        if (active)
+            dc.DrawEllipse(_eraserCenterDotBrush, null, pos, 2.2, 2.2);
     }
 
     private static readonly Typeface CircleMathTypeface = new(
