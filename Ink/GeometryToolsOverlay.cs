@@ -662,10 +662,10 @@ public sealed class GeometryToolsOverlay : FrameworkElement
         dc.DrawLine(RayPen, new Point(0, 0), rayEnd);
         dc.DrawEllipse(RayBrush, FreezePen(Brushes.White, 2.0), rayKnob, 11, 11);
 
-        // 读数胶囊
+        // 读数胶囊（整数度数）
         string label = _protractorLiveSweepDeg.HasValue
-            ? $"圆弧 Δ{_protractorLiveSweepDeg.Value:0.1}°"
-            : $"∠ {_protractorRayDeg:0.1}°";
+            ? $"圆弧 Δ{Math.Round(_protractorLiveSweepDeg.Value):0}°"
+            : $"∠ {Math.Round(_protractorRayDeg):0}°";
         var badgeFt = MakeText(label, 12, RayBrush);
         double bw = badgeFt.Width + 18;
         dc.DrawRoundedRectangle(Freeze(new SolidColorBrush(Color.FromArgb(40, 249, 115, 22))), null, new Rect(-bw * 0.5, -innerR * 0.62 - 12, bw, 24), 12, 12);
