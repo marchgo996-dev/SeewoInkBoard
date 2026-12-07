@@ -128,6 +128,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isDrawing || _isErasing || _isLaserDotActive || _isLassoSelecting || _isDraggingSelection ||
         _activeLassoHandle != LassoHandle.None || _activeShapeControlIndex >= 0;
 
+    public bool IsActiveInking => IsAnyInputActive;
     public bool IsRectLasso { get; set; }
     public bool HasSelection => _selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty;
     public bool HasSelectedStrokes => _selectedStrokes.Count > 0;

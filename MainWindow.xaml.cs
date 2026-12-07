@@ -133,6 +133,9 @@ public partial class MainWindow : Window
     private bool _isPalmActive;
     private bool _isUiReady;
 
+    private long _lastLiveFrameUiTick;
+    private bool _isViewingCapturedPhoto;
+    private bool _isCameraSidebarOpen;
     private readonly double[] _videoSpeeds = { 0.5, 1.0, 1.5, 2.0 };
     private int _videoSpeedIndex = 1;
 
@@ -367,24 +370,36 @@ public partial class MainWindow : Window
         _cameraService.FrameArrived += (_, frame) =>
         {
             _lastRawLiveFrame = frame;
+            if (_isViewingCapturedPhoto) return;
+            long now = Environment.TickCount64;
+            long minInterval = InkCanvas.IsActiveInking ? 115 : 33;
+            if (now - _lastLiveFrameUiTick < minInterval) return;
             if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
                 return;
+            _lastLiveFrameUiTick = now;
+            // 使用 Background 优先级，严禁高于 Input(5) 饿死画笔输入事件，彻底消除实时画面下书写卡顿
             Dispatcher.BeginInvoke(() =>
             {
                 Interlocked.Exchange(ref _uiFramePending, 0);
-                if (_hasCameraActive && _lastRawLiveFrame != null)
+                if (_hasCameraActive && !_isViewingCapturedPhoto && _lastRawLiveFrame != null)
                     CameraFeedImage.Source = _lastRawLiveFrame;
-            }, DispatcherPriority.Render);
+            }, DispatcherPriority.Background);
         };
         _phoneCastServer.FrameArrived += (_, frame) =>
         {
             _lastRawLiveFrame = frame;
+            if (_isViewingCapturedPhoto && _phoneCastFirstFrameReceived) return;
+            long now = Environment.TickCount64;
+            long minInterval = (_phoneCastFirstFrameReceived && InkCanvas.IsActiveInking) ? 115 : 33;
+            if (_phoneCastFirstFrameReceived && now - _lastLiveFrameUiTick < minInterval) return;
             if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
                 return;
+            _lastLiveFrameUiTick = now;
             Dispatcher.BeginInvoke(() =>
             {
                 Interlocked.Exchange(ref _uiFramePending, 0);
                 if (!_hasPhoneCastActive || _lastRawLiveFrame == null) return;
+                if (_isViewingCapturedPhoto && _phoneCastFirstFrameReceived) return;
                 PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
                 MultiPhotoGrid.Visibility = Visibility.Collapsed;
                 CameraFeedImage.Visibility = Visibility.Visible;
@@ -413,7 +428,7 @@ public partial class MainWindow : Window
                     _phoneCastWindow?.Hide();
                     ShowToast($"已接入{_phoneCastServer.ActiveSourceLabel}，已自适应屏幕大小");
                 }
-            }, DispatcherPriority.Render);
+            }, DispatcherPriority.Background);
         };
         _phoneCastServer.PhotoUploaded += (_, photo) =>
         {
@@ -423,8 +438,9 @@ public partial class MainWindow : Window
                 _phonePhotoOriginals.Add(photo);
                 _phonePhotos.Add(_isScanEnhanced ? DocumentScanEnhancer.Enhance(photo) : photo);
                 _phonePhotoIndex = _phonePhotos.Count - 1;
+                _isViewingCapturedPhoto = true;
                 if (_phonePhotos.Count >= 2)
-                    _isMultiPhotoGridMode = true;
+                    _isMultiPhotoGridMode = false;
                 if (!_settings.AllowCameraPdfSplitScreen && _hasPdfLoaded)
                     ClosePdfDocument();
                 _cameraZoom = 1.0;
@@ -433,6 +449,7 @@ public partial class MainWindow : Window
                 ApplyMediaFitMode();
                 ApplyCameraTransform();
                 ShowCurrentPhonePhoto();
+                RebuildCameraPhotoSidebar();
                 if (!_phoneCastFirstFrameReceived)
                 {
                     _phoneCastFirstFrameReceived = true;
@@ -1050,7 +1067,8 @@ public partial class MainWindow : Window
         {
             WhiteboardBgLayer.Visibility = Visibility.Collapsed;
         }
-        PageControlsPanel.Visibility = enabled && !_hasPdfLoaded && !_isA4ScrollMode ? Visibility.Visible : Visibility.Collapsed;
+        bool camOrCastActive = _hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived);
+        PageControlsPanel.Visibility = enabled && !_hasPdfLoaded && !_isA4ScrollMode && !camOrCastActive ? Visibility.Visible : Visibility.Collapsed;
         A4ControlBar.Visibility = enabled && !_hasPdfLoaded && _isA4ScrollMode ? Visibility.Visible : Visibility.Collapsed;
         PdfSidebar.Visibility = enabled && _hasPdfLoaded && _isPdfSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
@@ -1869,6 +1887,7 @@ public partial class MainWindow : Window
         SplitSideToolbar.Visibility = Visibility.Collapsed;
         SplitSideToolbarRight.Visibility = Visibility.Collapsed;
         PdfSidebar.Visibility = Visibility.Collapsed;
+        CameraPhotoSidebar.Visibility = Visibility.Collapsed;
         LassoActionBar.Visibility = Visibility.Collapsed;
         _phoneCastWindow?.Hide();
 

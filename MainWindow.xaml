@@ -436,6 +436,50 @@
             </DockPanel>
         </Border>
 
+        <!-- Layer 4.65: 展台 / 扫码拍照相册侧边栏（仿 PDF 目录侧边栏，支持查看、切换、删除多张拍下的照片或一键返回实时画面） -->
+        <Border x:Name="CameraPhotoSidebar"
+                Visibility="Collapsed"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Stretch"
+                Width="232"
+                Margin="78,52,0,98"
+                Background="{DynamicResource PanelBgBrush}"
+                BorderBrush="{DynamicResource DockBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="20"
+                Padding="14,14,14,12">
+            <Border.Effect>
+                <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+            </Border.Effect>
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <DockPanel Grid.Row="0" Margin="2,0,0,10">
+                    <Button DockPanel.Dock="Right" Width="28" Height="28" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnCameraSidebar_Click" ToolTip="收起相册侧边栏">
+                        <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
+                    </Button>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="拍照相册" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="14.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="CameraPhotoCountText" Text="0 张" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="8,1,0,0"/>
+                    </StackPanel>
+                </DockPanel>
+
+                <UniformGrid Grid.Row="1" Columns="3" Margin="0,0,0,10">
+                    <Button Content="实时画面" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" Padding="6,5" Click="BtnBackToLiveCamera_Click" ToolTip="切换回实时摄像头/扫码画面"/>
+                    <Button Content="同屏对比" Style="{StaticResource PillButtonStyle}" FontSize="11.5" Padding="6,5" Click="BtnMultiPhotoFromSidebar_Click" ToolTip="多张照片同屏对比"/>
+                    <Button Content="清空" Style="{StaticResource PillButtonStyle}" Foreground="#FFEF4444" FontSize="11.5" Padding="6,5" Click="BtnClearPhonePhotos_Click" ToolTip="清空全部已拍照片"/>
+                </UniformGrid>
+
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <StackPanel x:Name="CameraPhotoThumbList"/>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
         <!-- Layer 5: 底部悬浮工具栏与弹出面板 -->
         <Canvas x:Name="UiOverlayCanvas">
             <StackPanel x:Name="DockContainer" Canvas.Left="200" Canvas.Bottom="22" HorizontalAlignment="Center" RenderTransformOrigin="0.5,1">
@@ -1356,10 +1400,16 @@
                             <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复实时画面">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSidebar_Click" ToolTip="展开/收起拍照相册侧边栏">
                                 <StackPanel>
-                                    <ic:SymbolIcon Symbol="Pause" FontSize="18" HorizontalAlignment="Center"/>
-                                    <TextBlock x:Name="CameraFreezeLabelBottom" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    <ic:SymbolIcon Symbol="ImageMultiple" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="相册" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraTakePhoto_Click" ToolTip="拍照并保存到左侧相册">
+                                <StackPanel>
+                                    <ic:SymbolIcon Symbol="Camera" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="CameraFreezeLabelBottom" Text="拍照" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </Button>
                             <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
@@ -1549,10 +1599,17 @@
 
                         <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
 
-                        <ToggleButton x:Name="BtnCameraFreeze" Style="{StaticResource IcaDockToggleStyle}" Click="BtnCameraFreeze_Click" ToolTip="定格 / 恢复实时画面">
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSidebar_Click" ToolTip="展开/收起拍照相册侧边栏">
                             <StackPanel>
-                                <ic:SymbolIcon Symbol="Pause" FontSize="17" HorizontalAlignment="Center"/>
-                                <TextBlock x:Name="CameraFreezeLabel" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                <ic:SymbolIcon Symbol="ImageMultiple" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="相册" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+
+                        <ToggleButton x:Name="BtnCameraFreeze" Style="{StaticResource IcaDockToggleStyle}" Click="BtnCameraTakePhoto_Click" ToolTip="拍照并保存到左侧相册">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="Camera" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraFreezeLabel" Text="拍照" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                             </StackPanel>
                         </ToggleButton>
 
@@ -1644,10 +1701,16 @@
                             </StackPanel>
                         </Button>
                         <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
-                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复实时画面">
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSidebar_Click" ToolTip="展开/收起拍照相册侧边栏">
                             <StackPanel>
-                                <ic:SymbolIcon Symbol="Pause" FontSize="17" HorizontalAlignment="Center"/>
-                                <TextBlock x:Name="CameraFreezeLabelRight" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                <ic:SymbolIcon Symbol="ImageMultiple" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="相册" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraTakePhoto_Click" ToolTip="拍照并保存到左侧相册">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="Camera" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraFreezeLabelRight" Text="拍照" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
@@ -1861,10 +1924,16 @@
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <!-- 上半：展台控制 -->
                     <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复展台画面">
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSidebar_Click" ToolTip="展开/收起拍照相册侧边栏">
                         <StackPanel>
-                            <ic:SymbolIcon Symbol="Pause" FontSize="17" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="SplitFreezeLabel" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <ic:SymbolIcon Symbol="ImageMultiple" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="相册" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraTakePhoto_Click" ToolTip="拍照并保存到左侧相册">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="Camera" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="SplitFreezeLabel" Text="拍照" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
@@ -1941,10 +2010,16 @@
                     <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
-                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复展台画面">
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSidebar_Click" ToolTip="展开/收起拍照相册侧边栏">
                         <StackPanel>
-                            <ic:SymbolIcon Symbol="Pause" FontSize="17" HorizontalAlignment="Center"/>
-                            <TextBlock x:Name="SplitFreezeLabelRight" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            <ic:SymbolIcon Symbol="ImageMultiple" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="相册" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraTakePhoto_Click" ToolTip="拍照并保存到左侧相册">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="Camera" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="SplitFreezeLabelRight" Text="拍照" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">

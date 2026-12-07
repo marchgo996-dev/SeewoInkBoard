@@ -390,12 +390,22 @@ public partial class MainWindow
         _phonePhotos.Clear();
         _phonePhotoIndex = -1;
         _isMultiPhotoGridMode = false;
+        _isViewingCapturedPhoto = false;
         MultiPhotoGrid.Children.Clear();
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
-        CameraFeedImage.Source = null;
-        CameraFeedImage.Visibility = Visibility.Collapsed;
         PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
-        ShowToast("已清空手机照片列表");
+        if (_lastRawLiveFrame != null)
+        {
+            CameraFeedImage.Source = _lastRawLiveFrame;
+            CameraFeedImage.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CameraFeedImage.Source = null;
+            CameraFeedImage.Visibility = Visibility.Collapsed;
+        }
+        RebuildCameraPhotoSidebar();
+        ShowToast("已清空拍照相册");
     }
 
     private void BtnPrevPhonePhoto_Click(object sender, RoutedEventArgs e)
@@ -627,6 +637,195 @@ public partial class MainWindow
         BtnCameraMirror_Click(BtnCameraMirror, e);
     }
 
+    private void BtnCameraTakePhoto_Click(object sender, RoutedEventArgs e)
+    {
+        BtnCameraFreeze.IsChecked = false;
+        BitmapSource? snap = _lastRawLiveFrame ?? (CameraFeedImage.Source as BitmapSource);
+        if (snap == null)
+        {
+            ShowToast("暂无可拍照的实时画面");
+            return;
+        }
+
+        _phonePhotoOriginals.Add(snap);
+        _phonePhotos.Add(_isScanEnhanced ? DocumentScanEnhancer.Enhance(snap) : snap);
+        _phonePhotoIndex = _phonePhotos.Count - 1;
+        _isViewingCapturedPhoto = true;
+        _isMultiPhotoGridMode = false;
+        ShowCurrentPhonePhoto();
+
+        _isCameraSidebarOpen = true;
+        PdfSidebar.Visibility = Visibility.Collapsed;
+        _isPdfSidebarOpen = false;
+        CameraPhotoSidebar.Visibility = Visibility.Visible;
+        RebuildCameraPhotoSidebar();
+        ShowToast($"已拍照保存（共 {_phonePhotos.Count} 张），可在左侧相册随时切换");
+    }
+
+    private void BtnCameraSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        _isCameraSidebarOpen = !_isCameraSidebarOpen;
+        if (_isCameraSidebarOpen)
+        {
+            PdfSidebar.Visibility = Visibility.Collapsed;
+            _isPdfSidebarOpen = false;
+            RebuildCameraPhotoSidebar();
+            CameraPhotoSidebar.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            CameraPhotoSidebar.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BtnBackToLiveCamera_Click(object sender, RoutedEventArgs e)
+    {
+        _isViewingCapturedPhoto = false;
+        _isMultiPhotoGridMode = false;
+        MultiPhotoGrid.Visibility = Visibility.Collapsed;
+        CameraFeedImage.Visibility = Visibility.Visible;
+        if (_lastRawLiveFrame != null)
+            CameraFeedImage.Source = _lastRawLiveFrame;
+        RebuildCameraPhotoSidebar();
+        ShowToast("已返回实时画面");
+    }
+
+    private void BtnMultiPhotoFromSidebar_Click(object sender, RoutedEventArgs e)
+    {
+        if (_phonePhotos.Count < 2)
+        {
+            ShowToast("至少拍 2 张照片才能同屏对比");
+            return;
+        }
+        _isViewingCapturedPhoto = true;
+        _isMultiPhotoGridMode = !_isMultiPhotoGridMode;
+        BtnMultiPhotoToggle.IsChecked = _isMultiPhotoGridMode;
+        ShowCurrentPhonePhoto();
+        RebuildCameraPhotoSidebar();
+    }
+
+    private void RebuildCameraPhotoSidebar()
+    {
+        CameraPhotoCountText.Text = $"{_phonePhotos.Count} 张";
+        CameraPhotoThumbList.Children.Clear();
+
+        if (_phonePhotos.Count == 0)
+        {
+            CameraPhotoThumbList.Children.Add(new TextBlock
+            {
+                Text = "暂无照片，点击侧栏「拍照」即可连续抓拍并在此切换",
+                Foreground = (Brush)FindResource("TextMutedBrush"),
+                FontSize = 11.5,
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(4, 16, 4, 0)
+            });
+            return;
+        }
+
+        var accentBrush = (Brush)FindResource("AccentBrush");
+        var cardBg = (Brush)FindResource("CardBgBrush");
+        var cardBorder = (Brush)FindResource("CardBorderBrush");
+        var textPrimary = (Brush)FindResource("TextPrimaryBrush");
+
+        for (int i = 0; i < _phonePhotos.Count; i++)
+        {
+            int idx = i;
+            bool isSelected = _isViewingCapturedPhoto && !_isMultiPhotoGridMode && idx == _phonePhotoIndex;
+            var card = new Border
+            {
+                Margin = new Thickness(0, 0, 0, 10),
+                Padding = new Thickness(6),
+                CornerRadius = new CornerRadius(12),
+                Background = cardBg,
+                BorderBrush = isSelected ? accentBrush : cardBorder,
+                BorderThickness = new Thickness(isSelected ? 2 : 1),
+                Cursor = Cursors.Hand
+            };
+
+            var sp = new StackPanel();
+            var imgBorder = new Border
+            {
+                Height = 116,
+                CornerRadius = new CornerRadius(8),
+                ClipToBounds = true,
+                Background = Brushes.Black,
+                Child = new Image
+                {
+                    Source = _phonePhotos[idx],
+                    Stretch = Stretch.Uniform,
+                    SnapsToDevicePixels = true
+                }
+            };
+            sp.Children.Add(imgBorder);
+
+            var footer = new DockPanel { Margin = new Thickness(2, 6, 0, 0) };
+            var delBtn = new Button
+            {
+                Content = "✕",
+                Width = 22,
+                Height = 22,
+                Padding = new Thickness(0),
+                FontSize = 10,
+                Foreground = new SolidColorBrush(Color.FromRgb(239, 68, 68)),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Cursor = Cursors.Hand,
+                ToolTip = "删除此张照片"
+            };
+            DockPanel.SetDock(delBtn, Dock.Right);
+            delBtn.Click += (_, ev) =>
+            {
+                ev.Handled = true;
+                if (idx >= 0 && idx < _phonePhotos.Count)
+                {
+                    _phonePhotos.RemoveAt(idx);
+                    if (idx < _phonePhotoOriginals.Count)
+                        _phonePhotoOriginals.RemoveAt(idx);
+                    if (_phonePhotos.Count == 0)
+                    {
+                        _isViewingCapturedPhoto = false;
+                        _isMultiPhotoGridMode = false;
+                        MultiPhotoGrid.Visibility = Visibility.Collapsed;
+                        CameraFeedImage.Visibility = Visibility.Visible;
+                        if (_lastRawLiveFrame != null)
+                            CameraFeedImage.Source = _lastRawLiveFrame;
+                    }
+                    else
+                    {
+                        _phonePhotoIndex = Math.Clamp(_phonePhotoIndex, 0, _phonePhotos.Count - 1);
+                        if (_isViewingCapturedPhoto)
+                            ShowCurrentPhonePhoto();
+                    }
+                    RebuildCameraPhotoSidebar();
+                }
+            };
+            footer.Children.Add(delBtn);
+
+            footer.Children.Add(new TextBlock
+            {
+                Text = isSelected ? $"第 {idx + 1} 张 · 当前" : $"第 {idx + 1} 张",
+                Foreground = isSelected ? accentBrush : textPrimary,
+                FontSize = 11.5,
+                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            sp.Children.Add(footer);
+
+            card.Child = sp;
+            card.MouseLeftButtonUp += (_, _) =>
+            {
+                _phonePhotoIndex = idx;
+                _isViewingCapturedPhoto = true;
+                _isMultiPhotoGridMode = false;
+                BtnMultiPhotoToggle.IsChecked = false;
+                ShowCurrentPhonePhoto();
+                RebuildCameraPhotoSidebar();
+            };
+
+            CameraPhotoThumbList.Children.Add(card);
+        }
+    }
+
     private void BtnCameraFreeze_Click(object sender, RoutedEventArgs e)
     {
         ApplyFreezeState(BtnCameraFreeze.IsChecked == true, fromPhone: false);
@@ -637,7 +836,7 @@ public partial class MainWindow
         BtnCameraFreeze.IsChecked = frozen;
         _cameraService.IsFrozen = frozen;
         _phoneCastServer.IsFrozen = frozen;
-        string freezeTxt = frozen ? "恢复" : "定格";
+        string freezeTxt = "拍照";
         CameraFreezeLabel.Text = freezeTxt;
         CameraFreezeLabelRight.Text = freezeTxt;
         CameraFreezeLabelBottom.Text = freezeTxt;
@@ -783,6 +982,17 @@ public partial class MainWindow
             PdfControlBar.Visibility = (pdfOn && showBottomBar) ? Visibility.Visible : Visibility.Collapsed;
         }
 
+        // 同步隐藏/显示多页白板翻页控制（扫码/展台模式下禁止白板加页，改用拍照相册）
+        PageControlsPanel.Visibility = (!collapsed && _isWhiteboardMode && !_hasPdfLoaded && !_isA4ScrollMode && !camOn)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (!camOn)
+        {
+            _isCameraSidebarOpen = false;
+            _isViewingCapturedPhoto = false;
+            CameraPhotoSidebar.Visibility = Visibility.Collapsed;
+        }
+
         UpdateTouchWingsVisibility();
         RealignDockAfterLayout();
     }
@@ -907,6 +1117,7 @@ public partial class MainWindow
         bool anyLeftWing = LeftTouchWing.Visibility == Visibility.Visible || GetActiveLeftMediaWing() != null;
         double pdfSidebarLeft = anyLeftWing ? 78.0 : 16.0;
         PdfSidebar.Margin = new Thickness(pdfSidebarLeft, 52, 0, 98);
+        CameraPhotoSidebar.Margin = new Thickness(pdfSidebarLeft, 52, 0, 98);
     }
 
     private Border? ResolveSideWingByTag(object? tag) => tag?.ToString() switch

@@ -302,10 +302,13 @@ public sealed class PhoneCastServer : IDisposable
 
         byte[] header2 = new byte[2];
         byte[] maskKey = new byte[4];
+        using var wsFragBuf = new MemoryStream(256 * 1024);
+        bool wsFragActive = false;
 
         while (!ct.IsCancellationRequested)
         {
             if (!await reader.ReadExactAsync(header2, ct)) break;
+            bool fin = (header2[0] & 0x80) != 0;
             int opcode = header2[0] & 0x0F;
             bool masked = (header2[1] & 0x80) != 0;
             long payloadLen = header2[1] & 0x7F;
@@ -348,20 +351,53 @@ public sealed class PhoneCastServer : IDisposable
                 continue;
             }
 
-            if (opcode == 0x2 && payload.Length > 1) // Binary frame: [0]=mode (0=camera,1=screen,2=photo), [1..]=JPEG
+            // RFC 6455 完整重组二进制分片（1920px 高清 JPEG 超过 128KB 时浏览器会拆为 FIN=0 + opcode=0x0 续帧，必须拼完整再解码，彻底消除底部灰条）
+            byte[]? fullMessage = null;
+            if (opcode == 0x2)
             {
-                byte modeByte = payload[0];
+                if (fin)
+                {
+                    wsFragActive = false;
+                    fullMessage = payload;
+                }
+                else
+                {
+                    wsFragBuf.SetLength(0);
+                    wsFragBuf.Write(payload, 0, payload.Length);
+                    wsFragActive = true;
+                    continue;
+                }
+            }
+            else if (opcode == 0x0 && wsFragActive)
+            {
+                if (wsFragBuf.Length + payload.Length <= 15 * 1024 * 1024)
+                    wsFragBuf.Write(payload, 0, payload.Length);
+                if (!fin)
+                    continue;
+                wsFragActive = false;
+                fullMessage = wsFragBuf.ToArray();
+            }
+
+            if (fullMessage != null && fullMessage.Length > 3) // Binary frame: [0]=mode (0=camera,1=screen,2=photo), [1..]=JPEG
+            {
+                byte modeByte = fullMessage[0];
                 bool isPhoto = modeByte == 2;
                 ActiveSourceLabel = modeByte == 1 ? "无线共享屏幕" : (isPhoto ? "手机多图相册" : "手机无线摄像头");
 
                 if (isPhoto || !IsFrozen)
                 {
-                    byte[] jpeg = new byte[payload.Length - 1];
-                    Buffer.BlockCopy(payload, 1, jpeg, 0, jpeg.Length);
-                    if (isPhoto)
-                        DecodeAndPublishFrame(jpeg, isPhoto: true);
-                    else
-                        _ = Task.Run(() => DecodeAndPublishFrame(jpeg, isPhoto: false));
+                    int jpegLen = fullMessage.Length - 1;
+                    // 校验 JPEG SOI/EOI 完整性，防止残缺帧解码出灰块
+                    if (jpegLen > 4 && fullMessage[1] == 0xFF && fullMessage[2] == 0xD8 &&
+                        fullMessage[fullMessage.Length - 2] == 0xFF && fullMessage[fullMessage.Length - 1] == 0xD9)
+                    {
+                        byte[] jpeg = new byte[jpegLen];
+                        Buffer.BlockCopy(fullMessage, 1, jpeg, 0, jpegLen);
+                        if (isPhoto)
+                            DecodeAndPublishFrame(jpeg, isPhoto: true);
+                        else
+                            _ = Task.Run(() => DecodeAndPublishFrame(jpeg, isPhoto: false));
+                    }
                 }
             }
         }

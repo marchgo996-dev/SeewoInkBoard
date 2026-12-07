@@ -779,7 +779,8 @@ public partial class MainWindow
             PdfSinglePageImage.Source = null;
             PdfSinglePageImage.Visibility = Visibility.Collapsed;
             A4ControlBar.Visibility = Visibility.Collapsed;
-            PageControlsPanel.Visibility = _isWhiteboardMode && !_hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
+            bool camOrCast = _hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived);
+        PageControlsPanel.Visibility = _isWhiteboardMode && !_hasPdfLoaded && !camOrCast ? Visibility.Visible : Visibility.Collapsed;
             UpdateMediaSplitLayout();
             MediaBackdropBorder.Visibility = Visibility.Collapsed;
             InkCanvas.IsPanAllowed = false;
