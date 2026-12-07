@@ -1038,15 +1038,27 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 始终用横屏 4:3 标准宽高请求原生流，并绝不在 video.play() 前阻塞调用 applyConstraints（避免部分安卓机型 Camera2 驱动死等卡死）
+  // 优先附加 resizeMode:'none' 请求原生 4:3 全传感器无裁切高清流（1920×1440 / 1600×1200），避免 WebRTC crop-and-scale 裁切四周视野
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -1055,11 +1067,23 @@ function openCameraStream(preferExactDeviceId) {
     });
   } else {
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -1312,7 +1336,7 @@ function toggleQuality() {
   isHdMode = !isHdMode;
   btnQuality.textContent = isHdMode ? '高清' : '流畅';
   btnQuality.className = isHdMode ? 'mini on' : 'mini';
-  tipText.textContent = isHdMode ? '高清传输 (1024px)' : '流畅传输 (高帧率)';
+  tipText.textContent = isHdMode ? '高清传输 (1920px 全画幅)' : '流畅传输 (960px 高帧率)';
 }
 
 function sendHighResStillBeforeFreeze(doneCb) {
@@ -1426,7 +1450,7 @@ function pumpNextFrame() {
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
-    var maxSide = currentMode === 'screen' ? 1080 : (isHdMode ? 1080 : 800);
+    var maxSide = currentMode === 'screen' ? 1920 : (isHdMode ? 1920 : 960);
     var longest = Math.max(vw, vh);
     var scale = longest > maxSide ? (maxSide / longest) : 1;
     var w = Math.round(vw * scale);
@@ -1448,7 +1472,7 @@ function pumpNextFrame() {
       ctx.drawImage(video, 0, 0, w, h);
     }
 
-    var q = currentMode === 'screen' ? 0.66 : (isHdMode ? 0.72 : 0.50);
+    var q = currentMode === 'screen' ? 0.70 : (isHdMode ? 0.78 : 0.55);
     canvasToJpegBlob(q, function(blob) {
       if (!blob || !streaming || isFrozen) return;
       sendFrameFast(currentMode, blob, function() {
