@@ -1087,23 +1087,16 @@ function openCameraStream(preferExactDeviceId) {
 
 function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
   if (!ensureHttpsHint()) return;
+  var hadActiveStream = !!activeStream;
   stopStream();
   ensureWebSocket();
   currentMode = 'camera';
   panX = 0;
   panY = 0;
 
-  // 若是后置首次进入且本地已记住上次成功的 0.5x 超广角镜头 ID，直接一步到位打开，无需二次切换！
-  var usingCachedWide = false;
-  if (!preferExactDeviceId && facingMode === 'environment' && cachedWideDeviceId) {
-    preferExactDeviceId = cachedWideDeviceId;
-    usingCachedWide = true;
-  }
+  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
 
-  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置广角') + '摄像头...');
-
-  // 等待 150ms 让手机系统彻底释放上一颗摄像头硬件
-  setTimeout(function() {
+  function doOpen() {
     openCameraStream(preferExactDeviceId).then(function(stream) {
       activeStream = stream;
       setupCameraZoomCapabilities();
@@ -1117,32 +1110,29 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
         }
       });
       beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '摄像头');
-      tipText.textContent = '已自动进入⚡流畅模式 + 0.5x广角，支持双指捏合缩放/拖动与一键定格高清！';
+      tipText.textContent = '已开启实时摄像头，支持双指缩放/拖动与一键定格高清！';
       if (typeof onReadyCb === 'function') onReadyCb();
 
-      // 首次进入后置摄像头且未使用缓存广角时，立即自动触发 0.5x 广角逻辑
+      // 仅当当前主摄原生支持硬件超广角 (hwZoomMin < 0.95) 时直接调焦，绝不自动杀流切换未知副摄导致卡死打不开
       if (facingMode === 'environment' && !preferExactDeviceId && !autoWideAttempted) {
         autoWideAttempted = true;
         if (hwZoomMin < 0.95) {
           setZoom(hwZoomMin);
-        } else {
-          setTimeout(function() {
-            if (streaming && currentMode === 'camera') switchUltraWide();
-          }, 80);
         }
       }
     }).catch(function(err) {
-      if (usingCachedWide) {
-        cachedWideDeviceId = '';
-        try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
-        startCamera(null, onReadyCb, onFailCb);
-        return;
-      }
       if (typeof onFailCb === 'function') { onFailCb(err); return; }
-      setStatus('摄像头权限失败');
-      tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝') + '（请确认已允许' + detectBrowserName() + '使用相机）';
+      setStatus('摄像头打开失败');
+      tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝或设备被占用') + '（请确认已允许' + detectBrowserName() + '使用相机）';
     });
-  }, 150);
+  }
+
+  // 首次点击直接在手势回调内同步调用 getUserMedia（保留 iOS/Android 用户激活态）；仅切换镜头时等待 120ms 释放硬件
+  if (hadActiveStream) {
+    setTimeout(doOpen, 120);
+  } else {
+    doOpen();
+  }
 }
 
 function switchFacing() {
