@@ -1377,7 +1377,7 @@
                             Tag="LeftTouchWing" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
                     </Border>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel>
                             <ToggleButton x:Name="WingLeftPenBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
                                 <ic:SymbolIcon Symbol="InkingTool" FontSize="18"/>
@@ -1402,7 +1402,7 @@
                                 <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
                             </Button>
                         </StackPanel>
-                    </ScrollViewer>
+                    </Viewbox>
                 </DockPanel>
             </Border>
 
@@ -1423,7 +1423,7 @@
                             Tag="RightTouchWing" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
                     </Border>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel>
                             <ToggleButton x:Name="WingRightPenBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
                                 <ic:SymbolIcon Symbol="InkingTool" FontSize="18"/>
@@ -1448,7 +1448,7 @@
                                 <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
                             </Button>
                         </StackPanel>
-                    </ScrollViewer>
+                    </Viewbox>
                 </DockPanel>
             </Border>
 
@@ -1471,7 +1471,7 @@
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
                         <TextBlock x:Name="CameraNameText" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,3" MaxWidth="46" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
 
                         <Button x:Name="BtnCameraSwitch" Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSwitch_Click" ToolTip="切换摄像头">
@@ -1570,7 +1570,7 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
-                </ScrollViewer>
+                </Viewbox>
                 </DockPanel>
             </Border>
 
@@ -1593,7 +1593,7 @@
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
                         <TextBlock x:Name="CameraNameTextRight" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,3" MaxWidth="46" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                         <Button x:Name="BtnCameraSwitchRight" Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSwitch_Click" ToolTip="切换摄像头">
                             <StackPanel>
@@ -1656,7 +1656,7 @@
                             </StackPanel>
                         </Button>
                     </StackPanel>
-                </ScrollViewer>
+                </Viewbox>
                 </DockPanel>
             </Border>
 
@@ -1679,7 +1679,7 @@
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
                         <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,3"/>
                     </StackPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
                         <StackPanel>
@@ -1728,7 +1728,7 @@
                         </StackPanel>
                     </Button>
                         </StackPanel>
-                    </ScrollViewer>
+                    </Viewbox>
                 </DockPanel>
             </Border>
 
@@ -1750,7 +1750,7 @@
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
                         <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,3"/>
                     </StackPanel>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
                         <StackPanel>
@@ -1799,7 +1799,7 @@
                         </StackPanel>
                     </Button>
                         </StackPanel>
-                    </ScrollViewer>
+                    </Viewbox>
                 </DockPanel>
             </Border>
 
@@ -1821,7 +1821,7 @@
                             Tag="SplitSideToolbar" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
                     </Border>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <!-- 上半：展台控制 -->
                     <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
@@ -1880,7 +1880,7 @@
                         </StackPanel>
                     </Button>
                         </StackPanel>
-                    </ScrollViewer>
+                    </Viewbox>
                 </DockPanel>
             </Border>
 
@@ -1902,7 +1902,7 @@
                             Tag="SplitSideToolbarRight" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
                         <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
                     </Border>
-                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                    <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
                         <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复展台画面">
@@ -1956,7 +1956,7 @@
                         </StackPanel>
                     </Button>
                         </StackPanel>
-                    </ScrollViewer>
+                    </Viewbox>
                 </DockPanel>
             </Border>
 

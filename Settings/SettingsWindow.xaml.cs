@@ -701,6 +701,11 @@ public partial class SettingsWindow : Window
         _settings.DimDockInCursorMode = ChkDimDockCursor.IsChecked == true;
         _settings.FloatingBallAutoEdgeHide = ChkFloatingBallAutoHide.IsChecked == true;
         _settings.EnableDualSideTouchWings = ChkDualSideWings.IsChecked == true;
+        if (!_settings.EnableDualSideTouchWings)
+            _settings.TouchWingMode = TouchWingPlacementMode.None;
+        else if (_settings.TouchWingMode == TouchWingPlacementMode.None)
+            _settings.TouchWingMode = TouchWingPlacementMode.Both;
+        SyncMediaLayoutAndWingButtons();
         HomeChkPalm.IsChecked = _settings.EnablePalmEraser;
         HomeChkMultiUser.IsChecked = _settings.EnableMultiUserInk;
         HomeChkPpt.IsChecked = _settings.EnablePptSync;

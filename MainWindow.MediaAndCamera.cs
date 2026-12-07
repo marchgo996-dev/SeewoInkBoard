@@ -849,10 +849,24 @@ public partial class MainWindow
 
         if (hasTouch && hasMedia && mediaWing != null)
         {
-            // 同侧单列上下排布：触控翼栏在上，PDF/展台侧栏在下，动态分配最大高度确保绝不超出屏幕或重叠
-            double touchMax = Math.Max(150.0, Math.Min(320.0, availH * 0.44));
+            // 按自然高度等比分配高度预算：空间足够时 1:1 原尺寸展示，空间紧张时等比微缩，确保所有按钮完整可见且绝不超出屏幕或重叠
+            double natTouchH = MeasureWingHeight(touchWing, availH);
+            double natMediaH = MeasureWingHeight(mediaWing, availH);
+            double maxCombined = Math.Max(220.0, availH - gap);
+            double touchMax, mediaMax;
+            if (natTouchH + natMediaH <= maxCombined)
+            {
+                touchMax = natTouchH;
+                mediaMax = natMediaH;
+            }
+            else
+            {
+                double ratio = maxCombined / Math.Max(1.0, natTouchH + natMediaH);
+                touchMax = Math.Max(110.0, natTouchH * ratio);
+                mediaMax = Math.Max(110.0, maxCombined - touchMax);
+            }
+
             double touchH = MeasureWingHeight(touchWing, touchMax);
-            double mediaMax = Math.Max(150.0, availH - touchH - gap);
             double mediaH = MeasureWingHeight(mediaWing, mediaMax);
 
             double totalH = touchH + gap + mediaH;
