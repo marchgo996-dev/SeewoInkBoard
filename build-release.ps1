@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $root "dist"
-$version = "v1.1.0"
+$version = "v1.2.2"
 
 Write-Host "[1/5] Stopping running SeewoInkBoard instances..."
 Get-Process SeewoInkBoard* -ErrorAction SilentlyContinue | Stop-Process -Force

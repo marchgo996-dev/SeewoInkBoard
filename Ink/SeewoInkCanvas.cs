@@ -1479,7 +1479,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
 
             // 3. 若按在当前已圈选的套索区域内：拖动直接移动笔划/贴纸，轻点则弹出/收起操作气泡！
-            if (HasSelection && IsPointInsideCurrentLasso(pos))
+            if (HasSelection && _selectedStrokes.Count > 0 && IsPointInsideCurrentLasso(pos))
             {
                 _isDraggingSelection = true;
                 _selectionMovedOnce = false;
@@ -1489,27 +1489,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 return;
             }
 
-            // 4. 套索模式下直接点中任意几何图形或贴纸 -> 单选并弹出气泡（再点「编辑」才展开控制柄）
-            var tappedShape = FindTopmostShapeAt(pos, 16.0 / zoom);
-            if (tappedShape != null)
-            {
-                _selectedStrokes.Clear();
-                _committedLassoLoop.Clear();
-                _selectedStrokes.Add(tappedShape);
-                _lastLassoRect = Rect.Empty;
-                _isLassoBubbleVisible = true;
-                _isLassoEditBoxActive = false;
-                RecomputeSelectionBounds();
-                _isDraggingSelection = true;
-                _selectionMovedOnce = false;
-                _lassoTapCandidate = false;
-                _lassoPressStartPos = pos;
-                _lastSelectionDragPos = pos;
-                RenderLassoOverlay();
-                SelectionChanged?.Invoke(this, true);
-                return;
-            }
-
+            // 套索必须先完整圈住对象才允许拖动（移除未圈选直接点拖图形/贴纸的逻辑，方便直接在对象上起笔圈选）
             ClearSelection();
             _isLassoSelecting = true;
             if (IsRectLasso)
@@ -1889,25 +1869,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 {
                     _lastLassoRect = loopBounds;
                     _committedLassoLoop.AddRange(_lassoLoop);
-                }
 
-                foreach (var s in CurrentPage.Strokes)
-                {
-                    if (s.Bounds.IsEmpty) continue;
-                    Point center = new(s.Bounds.Left + s.Bounds.Width * 0.5, s.Bounds.Top + s.Bounds.Height * 0.5);
-                    bool hit = SeewoStrokeAlgorithm.IsPointInPolygon(center, _lassoLoop);
-                    if (!hit && s.SmoothedPoints.Count > 0)
+                    foreach (var s in CurrentPage.Strokes)
                     {
-                        for (int i = 0; i < s.SmoothedPoints.Count; i += Math.Max(1, s.SmoothedPoints.Count / 8))
+                        if (s.Bounds.IsEmpty) continue;
+                        Point center = new(s.Bounds.Left + s.Bounds.Width * 0.5, s.Bounds.Top + s.Bounds.Height * 0.5);
+                        bool hit = SeewoStrokeAlgorithm.IsPointInPolygon(center, _lassoLoop);
+                        if (!hit && s.SmoothedPoints.Count > 0)
                         {
-                            if (SeewoStrokeAlgorithm.IsPointInPolygon(s.SmoothedPoints[i].Position, _lassoLoop))
+                            for (int i = 0; i < s.SmoothedPoints.Count; i += Math.Max(1, s.SmoothedPoints.Count / 8))
                             {
-                                hit = true;
-                                break;
+                                if (SeewoStrokeAlgorithm.IsPointInPolygon(s.SmoothedPoints[i].Position, _lassoLoop))
+                                {
+                                    hit = true;
+                                    break;
+                                }
                             }
                         }
+                        if (hit) _selectedStrokes.Add(s);
                     }
-                    if (hit) _selectedStrokes.Add(s);
                 }
             }
 
@@ -2789,11 +2769,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private bool IsPointInsideCurrentLasso(Point pos)
     {
-        if (!IsRectLasso && _committedLassoLoop.Count >= 3 && SeewoStrokeAlgorithm.IsPointInPolygon(pos, _committedLassoLoop))
-            return true;
+        if (!IsRectLasso && _committedLassoLoop.Count >= 3)
+            return SeewoStrokeAlgorithm.IsPointInPolygon(pos, _committedLassoLoop)
+                   || (_isLassoEditBoxActive && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos));
         if (!_lastLassoRect.IsEmpty && _lastLassoRect.Contains(pos))
             return true;
-        if (!_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
+        if (_isLassoEditBoxActive && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
             return true;
         return false;
     }

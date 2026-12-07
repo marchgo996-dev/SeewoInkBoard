@@ -1,7 +1,7 @@
 <Window x:Class="SeewoInkBoardSetup.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SeewoInkBoard 安装向导 v1.1.0"
+        Title="SeewoInkBoard 安装向导 v1.2.2"
         Width="560"
         Height="420"
         WindowStyle="None"
@@ -32,7 +32,7 @@
                 </Border.Background>
                 <Grid Margin="24,18,16,18">
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock Text="SeewoInkBoard v1.1.0" Foreground="White" FontSize="22" FontWeight="Bold" FontFamily="Microsoft YaHei UI"/>
+                        <TextBlock Text="SeewoInkBoard v1.2.2" Foreground="White" FontSize="22" FontWeight="Bold" FontFamily="Microsoft YaHei UI"/>
                         <TextBlock Text="类希沃笔锋教学白板 · 视频背景批注 · 实物展台 · 手机无线投屏" Foreground="#E0F2FE" FontSize="12" Margin="0,5,0,0" FontFamily="Microsoft YaHei UI"/>
                     </StackPanel>
                     <Button Content="✕" Width="32" Height="32" HorizontalAlignment="Right" VerticalAlignment="Top"

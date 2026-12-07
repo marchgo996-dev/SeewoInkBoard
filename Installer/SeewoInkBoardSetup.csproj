@@ -9,13 +9,13 @@
     <AssemblyName>SeewoInkBoardSetup</AssemblyName>
     <RootNamespace>SeewoInkBoardSetup</RootNamespace>
     <ApplicationIcon>..\Assets\app.ico</ApplicationIcon>
-    <Version>1.1.0</Version>
+    <Version>1.2.2</Version>
     <Product>SeewoInkBoard 安装程序</Product>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\dist\SeewoInkBoard-v1.1.0-win-x64-Portable.zip" LogicalName="payload.zip" />
+    <EmbeddedResource Include="..\dist\SeewoInkBoard-v1.2.2-win-x64-Portable.zip" LogicalName="payload.zip" />
   </ItemGroup>
 
 </Project>
