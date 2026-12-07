@@ -731,6 +731,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (SeewoStrokeAlgorithm.TryRecognizeShape(_activeStroke, cfg, out string recognizedLabel))
         {
+            if (_activeStroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
+            {
+                _activeStroke.ShapeStart = SnapToExistingShapeVertex(_activeStroke.ShapeStart, _activeStroke);
+                _activeStroke.ShapeEnd = SnapToExistingShapeVertex(_activeStroke.ShapeEnd, _activeStroke);
+                SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
+            }
             if (_activeStroke.PenStyle == PenStyle.Laser)
                 ClearActiveLaserVisuals();
             RenderActiveLayer();
@@ -1297,8 +1303,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     #endregion
 
-    private Point SnapToExistingShapeVertex(Point pos, InkStrokeData? excludeStroke)
+    private Point SnapToExistingShapeVertex(Point pos, InkStrokeData? excludeStroke) =>
+        SnapToExistingShapeVertex(pos, excludeStroke, out _);
+
+    private Point SnapToExistingShapeVertex(Point pos, InkStrokeData? excludeStroke, out bool didSnap)
     {
+        didSnap = false;
         if (!Settings.EnableEndpointSnap || CurrentPage.Strokes.Count == 0)
             return pos;
 
@@ -1309,20 +1319,46 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         foreach (var s in CurrentPage.Strokes)
         {
-            if (s == excludeStroke || !s.IsShape)
+            if (s == excludeStroke || s.ShapeMode == ToolMode.StickerImage)
                 continue;
-            var pts = SeewoStrokeAlgorithm.GetShapeControlPoints(s);
-            for (int i = 0; i < pts.Length; i++)
+
+            if (s.IsShape)
             {
-                double d = Distance(pts[i], pos);
-                if (d < bestDist)
+                var pts = SeewoStrokeAlgorithm.GetShapeControlPoints(s);
+                for (int i = 0; i < pts.Length; i++)
                 {
-                    bestDist = d;
-                    best = pts[i];
+                    double d = Distance(pts[i], pos);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        best = pts[i];
+                        didSnap = true;
+                    }
                 }
+            }
+            else if (s.RawPoints.Count >= 2)
+            {
+                // 同时吸附到已有自由线条/曲线的首尾端点
+                Point pStart = s.RawPoints[0].Position;
+                Point pEnd = s.RawPoints[^1].Position;
+                double ds = Distance(pStart, pos);
+                if (ds < bestDist) { bestDist = ds; best = pStart; didSnap = true; }
+                double de = Distance(pEnd, pos);
+                if (de < bestDist) { bestDist = de; best = pEnd; didSnap = true; }
             }
         }
         return best;
+    }
+
+    private void RenderEndpointSnapIndicator(Point snappedPt, bool show)
+    {
+        if (HasSelection || IsPickingAxesOrigin)
+            return;
+        using var dc = _overlayLayer.RenderOpen();
+        if (!show) return;
+        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        dc.DrawEllipse(_lassoSelectFillBrush, _lassoHandlePen, snappedPt, 9.5 * invZoom, 9.5 * invZoom);
+        dc.DrawEllipse(_lassoAccentBrush, null, snappedPt, 2.8 * invZoom, 2.8 * invZoom);
     }
 
     private void BeginInput(Point pos, double pressure)
@@ -1720,12 +1756,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             if (_activeStroke.IsRecognizedByHold)
             {
-                SeewoStrokeAlgorithm.UpdateRecognizedShapeDrag(_activeStroke, pos, Settings.ShapeRecognition.SnapAxis);
+                Point snapped = SnapToExistingShapeVertex(pos, _activeStroke, out bool didSnap);
+                SeewoStrokeAlgorithm.UpdateRecognizedShapeDrag(_activeStroke, snapped, Settings.ShapeRecognition.SnapAxis);
+                RenderEndpointSnapIndicator(snapped, didSnap);
             }
             else
             {
                 Point constrained = ApplyShiftConstraint(_activeStroke.ShapeStart, pos, _activeStroke.ShapeMode);
-                _activeStroke.ShapeEnd = SnapToExistingShapeVertex(constrained, _activeStroke);
+                Point snapped = SnapToExistingShapeVertex(constrained, _activeStroke, out bool didSnap);
+                _activeStroke.ShapeEnd = snapped;
+                RenderEndpointSnapIndicator(snapped, didSnap);
                 if (_activeStroke.ShapeMode == ToolMode.ShapeEllipse)
                 {
                     _activeStroke.IsRecognizedPerfectCircle = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
@@ -1917,9 +1957,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
             };
             if (SeewoStrokeAlgorithm.TryRecognizeShape(finished, autoCfg, out string recognizedLabel))
             {
+                if (finished.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
+                {
+                    finished.ShapeStart = SnapToExistingShapeVertex(finished.ShapeStart, finished);
+                    finished.ShapeEnd = SnapToExistingShapeVertex(finished.ShapeEnd, finished);
+                    SeewoStrokeAlgorithm.RebuildShapeGeometry(finished);
+                }
                 StatusToastRequested?.Invoke(this, $"智能图形：{recognizedLabel}");
             }
         }
+
+        if (!HasSelection && !IsPickingAxesOrigin)
+            ClearVisual(_overlayLayer);
 
         if (finished.PenStyle == PenStyle.Laser)
         {
