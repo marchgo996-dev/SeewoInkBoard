@@ -268,7 +268,7 @@ public static class ThemeManager
 
         // 主题自适应阴影深度：浅色主题清透克制，暗色主题沉稳有层次
         double luma = 0.299 * panelTop.R + 0.587 * panelTop.G + 0.114 * panelTop.B;
-        res["AmbientShadowOpacity"] = luma > 150 ? 0.18 : 0.44;
+        res["AmbientShadowOpacity"] = luma > 150 ? 0.13 : 0.36;
         res["DockHighlightRimBrush"] = new SolidColorBrush(
             luma > 150 ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(36, 255, 255, 255));
 

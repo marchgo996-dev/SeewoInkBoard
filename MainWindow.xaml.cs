@@ -826,18 +826,27 @@ public partial class MainWindow : Window
         popover.Visibility = Visibility.Visible;
         popover.Opacity = 0;
 
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
+        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
         popover.BeginAnimation(OpacityProperty, fade);
 
-        if (popover.RenderTransform is TranslateTransform tt)
+        if (popover.RenderTransform is not TransformGroup tg || tg.Children.Count < 2)
         {
-            var slide = new DoubleAnimation(14, 0, TimeSpan.FromMilliseconds(210))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
+            tg = new TransformGroup();
+            tg.Children.Add(new ScaleTransform(0.96, 0.96));
+            tg.Children.Add(new TranslateTransform(0, 10));
+            popover.RenderTransform = tg;
+        }
+
+        if (tg.Children[0] is ScaleTransform st)
+        {
+            var scaleAnim = new DoubleAnimation(0.96, 1.0, TimeSpan.FromMilliseconds(175)) { EasingFunction = ease };
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+        }
+        if (tg.Children[1] is TranslateTransform tt)
+        {
+            var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(175)) { EasingFunction = ease };
             tt.BeginAnimation(TranslateTransform.YProperty, slide);
         }
     }
