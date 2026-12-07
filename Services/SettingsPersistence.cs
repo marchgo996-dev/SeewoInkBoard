@@ -61,6 +61,7 @@ public static class SettingsPersistence
         public bool RunAtWindowsStartup { get; set; } = false;
         public bool EnablePalmEraser { get; set; } = true;
         public double PalmThresholdPx { get; set; } = 40.0;
+        public double PalmEraserSensitivity { get; set; } = 1.0;
         public bool EnablePptSync { get; set; } = true;
         public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
         public bool EnableMultiUserInk { get; set; } = true;
@@ -153,6 +154,7 @@ public static class SettingsPersistence
         settings.RunAtWindowsStartup = dto.RunAtWindowsStartup;
         settings.EnablePalmEraser = dto.EnablePalmEraser;
         settings.PalmThresholdPx = dto.PalmThresholdPx;
+        settings.PalmEraserSensitivity = Math.Clamp(dto.PalmEraserSensitivity > 0 ? dto.PalmEraserSensitivity : 1.0, 0.50, 2.40);
         settings.EnablePptSync = dto.EnablePptSync;
         settings.AutoCloseSeewoPincoAnnotation = dto.AutoCloseSeewoPincoAnnotation;
         settings.EnableMultiUserInk = dto.EnableMultiUserInk;
@@ -231,6 +233,7 @@ public static class SettingsPersistence
                 RunAtWindowsStartup = settings.RunAtWindowsStartup,
                 EnablePalmEraser = settings.EnablePalmEraser,
                 PalmThresholdPx = settings.PalmThresholdPx,
+                PalmEraserSensitivity = settings.PalmEraserSensitivity,
                 EnablePptSync = settings.EnablePptSync,
                 AutoCloseSeewoPincoAnnotation = settings.AutoCloseSeewoPincoAnnotation,
                 EnableMultiUserInk = settings.EnableMultiUserInk,

@@ -1004,17 +1004,19 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return Math.Max(bounds.Width, bounds.Height) >= thr || bounds.Width * bounds.Height >= thr * thr * 0.85;
     }
 
-    private double CalculateAreaDrivenRadius(double contactW, double contactH, double minRadius, double maxRadius)
+    private double CalculateAreaDrivenRadius(double contactW, double contactH, double minRadius, double maxRadius, double sensitivity = 1.0)
     {
         double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-        double areaR = Math.Sqrt(Math.Max(0, contactW * contactH) / Math.PI) * 1.18;
-        double maxR = Math.Max(contactW, contactH) * 0.60;
+        double sens = Math.Clamp(sensitivity, 0.50, 2.40);
+        double areaR = Math.Sqrt(Math.Max(0, contactW * contactH) / Math.PI) * 1.18 * sens;
+        double maxR = Math.Max(contactW, contactH) * 0.60 * sens;
         double logicalR = Math.Max(areaR, maxR) / zoom;
-        return Math.Clamp(logicalR, minRadius, maxRadius);
+        double scaledMax = Math.Clamp(maxRadius * sens, 120.0, 340.0);
+        return Math.Clamp(logicalR, minRadius, scaledMax);
     }
 
     private double CalculatePalmRadius(Rect bounds) =>
-        CalculateAreaDrivenRadius(bounds.Width, bounds.Height, Math.Max(Settings.EraserRadius, 28.0), 185.0);
+        CalculateAreaDrivenRadius(bounds.Width, bounds.Height, Math.Max(Settings.EraserRadius, 28.0), 185.0, Settings.PalmEraserSensitivity);
 
     private void StartPalmErase(Point pos, double radius, int? touchId)
     {
@@ -1158,7 +1160,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         double maxDim = Math.Max(w, h);
         if (maxDim >= Settings.PalmThresholdPx || w * h >= Settings.PalmThresholdPx * Settings.PalmThresholdPx * 0.85)
         {
-            radius = CalculateAreaDrivenRadius(w, h, Math.Max(Settings.EraserRadius, 30.0), 185.0);
+            radius = CalculateAreaDrivenRadius(w, h, Math.Max(Settings.EraserRadius, 30.0), 185.0, Settings.PalmEraserSensitivity);
             return true;
         }
         return false;

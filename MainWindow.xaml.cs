@@ -780,10 +780,33 @@ public partial class MainWindow : Window
     {
         ToastText.Text = message;
         ToastBadge.Visibility = Visibility.Visible;
-        var fadeIn = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160));
-        ToastBadge.BeginAnimation(OpacityProperty, fadeIn);
+        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+        ToastBadge.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
+        ToastSlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-10, 0, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
         _toastTimer.Stop();
         _toastTimer.Start();
+    }
+
+    private static void AnimateSlideInLeft(Border panel, TranslateTransform tx)
+    {
+        panel.Visibility = Visibility.Visible;
+        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+        panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease });
+        tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(-24, 0, TimeSpan.FromMilliseconds(220)) { EasingFunction = ease });
+    }
+
+    private static void AnimateSlideOutLeft(Border panel, TranslateTransform tx)
+    {
+        if (panel.Visibility != Visibility.Visible) return;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(panel.Opacity, 0, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease };
+        fade.Completed += (_, _) =>
+        {
+            if (panel.Opacity < 0.05)
+                panel.Visibility = Visibility.Collapsed;
+        };
+        panel.BeginAnimation(OpacityProperty, fade);
+        tx.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(0, -18, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
     }
 
     private void SnapDockToEdge(DockSnapMode mode, bool animate)
@@ -2345,6 +2368,11 @@ public partial class MainWindow : Window
     {
         _isDockCompactMode = !_isDockCompactMode;
         ApplyDockCompactMode();
+        double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+        var pulse = new DoubleAnimation(targetScale * 0.94, targetScale, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+        DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
+        DockScale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
         ShowToast(_isDockCompactMode ? "极简模式（仅保留 Logo · 鼠标 · 画笔）" : "已恢复完整工具栏");
     }
 

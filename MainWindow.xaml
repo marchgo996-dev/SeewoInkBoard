@@ -89,6 +89,9 @@
                             </Border.Background>
                         </Border>
                     </Grid>
+
+                    <!-- 拍照快门闪光反馈层（纯 GPU Opacity 动画，180ms 干脆利落） -->
+                    <Border x:Name="CameraShutterFlash" Background="White" Opacity="0" Visibility="Collapsed" IsHitTestVisible="False"/>
                 </Grid>
 
                 <!-- 右半区：PDF / A4 分页展示层（零边距全尺寸容器严格对齐 InkCanvas (0,0)） -->
@@ -301,6 +304,9 @@
                 CornerRadius="12"
                 Padding="12,6"
                 IsHitTestVisible="False">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="ToastSlideTransform" Y="0"/>
+            </Border.RenderTransform>
             <Border.Effect>
                 <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
@@ -386,6 +392,9 @@
                 BorderThickness="1"
                 CornerRadius="20"
                 Padding="14,14,14,12">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="PdfSidebarSlide" X="0"/>
+            </Border.RenderTransform>
             <Border.Effect>
                 <DropShadowEffect Color="#0F172A" BlurRadius="30" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
@@ -465,6 +474,9 @@
                 BorderThickness="1"
                 CornerRadius="20"
                 Padding="14,14,14,12">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="CameraSidebarSlide" X="0"/>
+            </Border.RenderTransform>
             <Border.Effect>
                 <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>

@@ -298,19 +298,26 @@ public partial class MainWindow
     private void BtnPdfSidebar_Click(object sender, RoutedEventArgs e)
     {
         _isPdfSidebarOpen = !_isPdfSidebarOpen;
-        PdfSidebar.Visibility = (_hasPdfLoaded && _isWhiteboardMode && _isPdfSidebarOpen) ? Visibility.Visible : Visibility.Collapsed;
-        UpdatePdfSidebarButtonStyle();
-        if (_isPdfSidebarOpen)
+        bool shouldShow = _hasPdfLoaded && _isWhiteboardMode && _isPdfSidebarOpen;
+        if (shouldShow)
         {
+            CameraPhotoSidebar.Visibility = Visibility.Collapsed;
+            _isCameraSidebarOpen = false;
             SyncPdfAutoStarsFromInk(silent: true);
             RefreshPdfSidebar();
+            AnimateSlideInLeft(PdfSidebar, PdfSidebarSlide);
         }
+        else
+        {
+            AnimateSlideOutLeft(PdfSidebar, PdfSidebarSlide);
+        }
+        UpdatePdfSidebarButtonStyle();
     }
 
     private void BtnClosePdfSidebar_Click(object sender, RoutedEventArgs e)
     {
         _isPdfSidebarOpen = false;
-        PdfSidebar.Visibility = Visibility.Collapsed;
+        AnimateSlideOutLeft(PdfSidebar, PdfSidebarSlide);
         UpdatePdfSidebarButtonStyle();
     }
 

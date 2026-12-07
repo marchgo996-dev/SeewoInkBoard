@@ -355,6 +355,8 @@ public sealed class AppSettings
     public bool RunAtWindowsStartup { get; set; } = false;
     public bool EnablePalmEraser { get; set; } = true;
     public double PalmThresholdPx { get; set; } = 40.0;
+    /// <summary>手掌擦面积灵敏度倍率（0.50 ~ 2.40，越大则相同触控面积下手掌擦越大）</summary>
+    public double PalmEraserSensitivity { get; set; } = 1.0;
     public bool EnablePptSync { get; set; } = true;
     public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
     public bool EnableMultiUserInk { get; set; } = true;

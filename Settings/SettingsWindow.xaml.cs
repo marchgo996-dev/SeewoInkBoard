@@ -111,6 +111,7 @@ public partial class SettingsWindow : Window
         SyncSnapButtons();
         ChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
         PalmThresholdSlider.Value = _settings.PalmThresholdPx;
+        PalmSensitivitySlider.Value = Math.Clamp(_settings.PalmEraserSensitivity, 0.50, 2.40);
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
@@ -176,6 +177,7 @@ public partial class SettingsWindow : Window
         DockCornerRadiusText.Text = $"{Math.Round(_settings.DockCornerRadius)} px";
         DockBottomMarginText.Text = $"{Math.Round(_settings.DockBottomMargin)} px";
         PalmThresholdText.Text = $"{Math.Round(_settings.PalmThresholdPx)} px";
+        PalmSensitivityText.Text = $"{Math.Round(_settings.PalmEraserSensitivity * 100)}%";
         EndpointSnapDistText.Text = $"{Math.Round(_settings.EndpointSnapDistancePx)} px";
         PptFlipOffsetText.Text = $"{Math.Round(_settings.PptFlipButtonOffsetY)} px";
         ClearConfirmMinText.Text = $"{_settings.ClearConfirmMinStrokes} 条";
@@ -835,6 +837,7 @@ public partial class SettingsWindow : Window
     {
         if (!_isReady) return;
         _settings.PalmThresholdPx = PalmThresholdSlider.Value;
+        _settings.PalmEraserSensitivity = Math.Round(PalmSensitivitySlider.Value, 2);
         NotifyChanged();
     }
 
@@ -849,6 +852,7 @@ public partial class SettingsWindow : Window
         _settings.EnableInkGlow = defaults.EnableInkGlow;
         _settings.EnablePalmEraser = defaults.EnablePalmEraser;
         _settings.PalmThresholdPx = defaults.PalmThresholdPx;
+        _settings.PalmEraserSensitivity = defaults.PalmEraserSensitivity;
         _settings.EnablePptSync = defaults.EnablePptSync;
         _settings.EnableMultiUserInk = defaults.EnableMultiUserInk;
         _settings.WhiteboardPanMode = defaults.WhiteboardPanMode;

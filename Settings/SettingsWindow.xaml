@@ -996,12 +996,19 @@
                                             <TextBlock Text="支持大屏手掌大面积触控、压感笔尾倒置、鼠标右键按住快擦" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,8">
                                         <TextBlock Text="手掌识别阈值" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
                                         <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="PalmThresholdText" Text="40 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
                                         <Slider x:Name="PalmThresholdSlider" Minimum="26" Maximum="80" Margin="0,0,10,0" ValueChanged="PalmThreshold_Changed"/>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="手掌擦灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120" ToolTip="开得越大，相同触控面积下手掌擦越大（面积越大擦得越大）"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="PalmSensitivityText" Text="100%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="PalmSensitivitySlider" Minimum="0.50" Maximum="2.40" SmallChange="0.05" Margin="0,0,10,0" ValueChanged="PalmThreshold_Changed"/>
                                     </DockPanel>
                                 </StackPanel>
                             </Border>

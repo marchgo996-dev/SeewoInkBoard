@@ -639,6 +639,17 @@ public partial class MainWindow
 
     private CancellationTokenSource? _scanEnhanceCts;
 
+    private void PlayCameraShutterFlash()
+    {
+        CameraShutterFlash.Visibility = Visibility.Visible;
+        var flash = new DoubleAnimation(0.52, 0.0, TimeSpan.FromMilliseconds(190))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        flash.Completed += (_, _) => CameraShutterFlash.Visibility = Visibility.Collapsed;
+        CameraShutterFlash.BeginAnimation(OpacityProperty, flash);
+    }
+
     private void BtnCameraTakePhoto_Click(object sender, RoutedEventArgs e)
     {
         BtnCameraFreeze.IsChecked = false;
@@ -649,6 +660,7 @@ public partial class MainWindow
             return;
         }
 
+        PlayCameraShutterFlash();
         _phonePhotoOriginals.Add(snap);
         _phonePhotos.Add(snap);
         int capturedIdx = _phonePhotos.Count - 1;
@@ -660,8 +672,9 @@ public partial class MainWindow
         _isCameraSidebarOpen = true;
         PdfSidebar.Visibility = Visibility.Collapsed;
         _isPdfSidebarOpen = false;
-        CameraPhotoSidebar.Visibility = Visibility.Visible;
         RebuildCameraPhotoSidebar();
+        if (CameraPhotoSidebar.Visibility != Visibility.Visible)
+            AnimateSlideInLeft(CameraPhotoSidebar, CameraSidebarSlide);
         ShowToast($"已拍照保存（共 {_phonePhotos.Count} 张），可在左侧相册随时切换");
 
         if (_isScanEnhanced)
@@ -693,11 +706,11 @@ public partial class MainWindow
             PdfSidebar.Visibility = Visibility.Collapsed;
             _isPdfSidebarOpen = false;
             RebuildCameraPhotoSidebar();
-            CameraPhotoSidebar.Visibility = Visibility.Visible;
+            AnimateSlideInLeft(CameraPhotoSidebar, CameraSidebarSlide);
         }
         else
         {
-            CameraPhotoSidebar.Visibility = Visibility.Collapsed;
+            AnimateSlideOutLeft(CameraPhotoSidebar, CameraSidebarSlide);
         }
     }
 
