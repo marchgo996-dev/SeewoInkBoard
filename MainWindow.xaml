@@ -1383,6 +1383,56 @@
                             </Button>
                         </StackPanel>
                     </Border>
+
+                    <!-- 浮岛 3C：展台 / 扫码同排底部控制胶囊（当布局设为「底部 + 左侧栏」时显示） -->
+                    <Border x:Name="CameraBottomBar"
+                            Visibility="Collapsed"
+                            Margin="9,0,0,0"
+                            Background="{DynamicResource IcaDockBgBrush}"
+                            BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="16"
+                            Padding="7,5">
+                        <Border.Effect>
+                            <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                        </Border.Effect>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复实时画面">
+                                <StackPanel>
+                                    <ic:SymbolIcon Symbol="Pause" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="CameraFreezeLabelBottom" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
+                                <StackPanel>
+                                    <ic:SymbolIcon Symbol="DocumentSearch" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="扫描" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraRotate_Click" ToolTip="旋转 90°">
+                                <StackPanel>
+                                    <ic:SymbolIcon Symbol="ArrowRotateClockwise" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="旋转" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出高清 PDF">
+                                <StackPanel>
+                                    <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="18" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Rectangle Width="1" Height="26" Fill="{DynamicResource IcaDividerBrush}" Margin="3,0"/>
+                            <Button Content="−" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="15" Click="BtnCameraZoomOut_Click" ToolTip="缩小画面"/>
+                            <Button x:Name="BtnCameraZoomResetBottom" Content="1.0x" Style="{StaticResource ToolButtonStyle}" Padding="4,4" FontSize="11" Click="BtnCameraZoomReset_Click" ToolTip="重置缩放"/>
+                            <Button Content="+" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="15" Click="BtnCameraZoomIn_Click" ToolTip="放大画面"/>
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnCloseCamera_Click" ToolTip="关闭展台">
+                                <StackPanel>
+                                    <ic:SymbolIcon Symbol="DismissCircle" FontSize="18" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="关闭" FontSize="10" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </StackPanel>
 

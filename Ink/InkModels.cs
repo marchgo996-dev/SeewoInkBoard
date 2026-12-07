@@ -68,6 +68,28 @@ public enum DockSnapMode
     Manual
 }
 
+public enum MediaToolbarLayoutMode
+{
+    /// <summary>左右两边各一个竖向侧栏</summary>
+    BothSides,
+    /// <summary>底部一个控制条 + 左侧一个竖向侧栏</summary>
+    BottomAndLeft,
+    /// <summary>仅左侧一个竖向侧栏</summary>
+    LeftOnly
+}
+
+public enum TouchWingPlacementMode
+{
+    /// <summary>不加随手触控侧翼</summary>
+    None,
+    /// <summary>仅左侧一个随手触控翼栏</summary>
+    LeftOnly,
+    /// <summary>仅右侧一个随手触控翼栏</summary>
+    RightOnly,
+    /// <summary>左右双侧触控翼栏</summary>
+    Both
+}
+
 public enum ToolbarTheme
 {
     ArtistryLight,
@@ -346,6 +368,10 @@ public sealed class AppSettings
     public bool PdfDefaultScrollMode { get; set; } = true;
     /// <summary>展台/扫码与 PDF 是否允许左右分屏同时展示（关闭时互斥展示，打开其中一个自动关闭另一个）</summary>
     public bool AllowCameraPdfSplitScreen { get; set; } = true;
+    /// <summary>展台/扫码与 PDF 侧栏布局：左右双侧 / 底部+左侧 / 仅左侧</summary>
+    public MediaToolbarLayoutMode MediaToolbarLayout { get; set; } = MediaToolbarLayoutMode.BothSides;
+    /// <summary>大屏随手触控侧翼位置：无 / 仅左侧 / 仅右侧 / 双侧</summary>
+    public TouchWingPlacementMode TouchWingMode { get; set; } = TouchWingPlacementMode.None;
     public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
     public double HighlighterOpacity { get; set; } = 0.42;
     public double DockScaleFactor { get; set; } = 1.0;

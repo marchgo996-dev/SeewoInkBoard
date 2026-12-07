@@ -800,13 +800,26 @@
                                             <TextBlock Text="开启后滚轮或双指可直接上下连续滚动 PDF 与批注；关闭则默认按单页翻页" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
                                         <CheckBox x:Name="ChkAllowCameraPdfSplit" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="展台 / 扫码与 PDF 左右分屏展示" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="开启时可同时左右 50/50 分屏展示；关闭后不可一起展示，打开其中一个自动关闭另一个" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                    <TextBlock Text="展台 / 扫码与 PDF 控制栏布局" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium" Margin="0,2,0,4"/>
+                                    <UniformGrid Columns="3" Margin="0,0,0,12">
+                                        <ToggleButton x:Name="MediaBarBothBtn" Content="左右各一侧栏" Style="{StaticResource ToolToggleStyle}" Tag="BothSides" Click="MediaToolbarLayout_Click"/>
+                                        <ToggleButton x:Name="MediaBarBottomSideBtn" Content="底部 + 左侧栏" Style="{StaticResource ToolToggleStyle}" Tag="BottomAndLeft" Click="MediaToolbarLayout_Click"/>
+                                        <ToggleButton x:Name="MediaBarLeftOnlyBtn" Content="仅左侧栏" Style="{StaticResource ToolToggleStyle}" Tag="LeftOnly" Click="MediaToolbarLayout_Click"/>
+                                    </UniformGrid>
+                                    <TextBlock Text="随手触控侧翼（可搭配单侧栏 / 底栏，绝不重叠）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium" Margin="0,0,0,4"/>
+                                    <UniformGrid Columns="4">
+                                        <ToggleButton x:Name="WingNoneBtn" Content="不加侧翼" Style="{StaticResource ToolToggleStyle}" Tag="None" Click="TouchWingMode_Click"/>
+                                        <ToggleButton x:Name="WingLeftBtn" Content="仅左侧翼" Style="{StaticResource ToolToggleStyle}" Tag="LeftOnly" Click="TouchWingMode_Click"/>
+                                        <ToggleButton x:Name="WingRightBtn" Content="仅右侧翼" Style="{StaticResource ToolToggleStyle}" Tag="RightOnly" Click="TouchWingMode_Click"/>
+                                        <ToggleButton x:Name="WingBothBtn" Content="左右双侧翼" Style="{StaticResource ToolToggleStyle}" Tag="Both" Click="TouchWingMode_Click"/>
+                                    </UniformGrid>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

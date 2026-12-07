@@ -270,6 +270,7 @@ public partial class MainWindow : Window
                 string zoomTxt = $"{z:0.0}x";
                 BtnCameraZoomReset.Content = zoomTxt;
                 BtnCameraZoomResetRight.Content = zoomTxt;
+                BtnCameraZoomResetBottom.Content = zoomTxt;
             }
 
             if ((_hasPdfLoaded && _isPdfScrollMode) || _isA4ScrollMode)
@@ -591,6 +592,7 @@ public partial class MainWindow : Window
         DockCapsule2.CornerRadius = new CornerRadius(corner);
         A4ControlBar.CornerRadius = new CornerRadius(corner);
         PdfControlBar.CornerRadius = new CornerRadius(corner);
+        CameraBottomBar.CornerRadius = new CornerRadius(corner);
         ApplyDockLabelMode();
         ApplyDockDimming(isHovered: false);
         ApplyPptFlipButtonLayout();
@@ -683,6 +685,7 @@ public partial class MainWindow : Window
         DockCapsule2.CornerRadius = new CornerRadius(corner);
         A4ControlBar.CornerRadius = new CornerRadius(corner);
         PdfControlBar.CornerRadius = new CornerRadius(corner);
+        CameraBottomBar.CornerRadius = new CornerRadius(corner);
         DockCapsule2.Margin = theme == ToolbarTheme.MacFrosted ? new Thickness(6, 0, 0, 0) : new Thickness(9, 0, 0, 0);
 
         // 切换主题后同步更新连续页卡阴影对比度
@@ -787,10 +790,12 @@ public partial class MainWindow : Window
         {
             A4ControlBar.Margin = new Thickness(0, 0, gap, 0);
             PdfControlBar.Margin = new Thickness(0, 0, gap, 0);
+            CameraBottomBar.Margin = new Thickness(0, 0, gap, 0);
             DockCapsule2.Margin = new Thickness(0);
             DockCapsule1.Margin = new Thickness(gap, 0, 0, 0);
             MainDock.Children.Add(A4ControlBar);
             MainDock.Children.Add(PdfControlBar);
+            MainDock.Children.Add(CameraBottomBar);
             MainDock.Children.Add(DockCapsule2);
             MainDock.Children.Add(DockCapsule1);
         }
@@ -800,10 +805,12 @@ public partial class MainWindow : Window
             DockCapsule2.Margin = new Thickness(gap, 0, 0, 0);
             A4ControlBar.Margin = new Thickness(gap, 0, 0, 0);
             PdfControlBar.Margin = new Thickness(gap, 0, 0, 0);
+            CameraBottomBar.Margin = new Thickness(gap, 0, 0, 0);
             MainDock.Children.Add(DockCapsule1);
             MainDock.Children.Add(DockCapsule2);
             MainDock.Children.Add(A4ControlBar);
             MainDock.Children.Add(PdfControlBar);
+            MainDock.Children.Add(CameraBottomBar);
         }
 
         ReversePanelChildren(DockCapsule1Panel);
@@ -2085,6 +2092,7 @@ public partial class MainWindow : Window
             DockCapsule2.Visibility = Visibility.Collapsed;
             A4ControlBar.Visibility = Visibility.Collapsed;
             PdfControlBar.Visibility = Visibility.Collapsed;
+            CameraBottomBar.Visibility = Visibility.Collapsed;
 
             foreach (UIElement child in DockCapsule1Panel.Children)
             {

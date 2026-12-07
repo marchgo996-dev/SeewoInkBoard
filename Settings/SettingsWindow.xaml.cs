@@ -93,6 +93,7 @@ public partial class SettingsWindow : Window
         ChkDarkBackdropMedia.IsChecked = _settings.DarkBackdropForMedia;
         ChkPdfDefaultScroll.IsChecked = _settings.PdfDefaultScrollMode;
         ChkAllowCameraPdfSplit.IsChecked = _settings.AllowCameraPdfSplitScreen;
+        SyncMediaLayoutAndWingButtons();
 
         // Interaction & Appearance
         SyncStartupModeButtons();
@@ -566,6 +567,39 @@ public partial class SettingsWindow : Window
         NotifyChanged();
     }
 
+    private void SyncMediaLayoutAndWingButtons()
+    {
+        MediaBarBothBtn.IsChecked = _settings.MediaToolbarLayout == MediaToolbarLayoutMode.BothSides;
+        MediaBarBottomSideBtn.IsChecked = _settings.MediaToolbarLayout == MediaToolbarLayoutMode.BottomAndLeft;
+        MediaBarLeftOnlyBtn.IsChecked = _settings.MediaToolbarLayout == MediaToolbarLayoutMode.LeftOnly;
+
+        WingNoneBtn.IsChecked = _settings.TouchWingMode == TouchWingPlacementMode.None;
+        WingLeftBtn.IsChecked = _settings.TouchWingMode == TouchWingPlacementMode.LeftOnly;
+        WingRightBtn.IsChecked = _settings.TouchWingMode == TouchWingPlacementMode.RightOnly;
+        WingBothBtn.IsChecked = _settings.TouchWingMode == TouchWingPlacementMode.Both;
+    }
+
+    private void MediaToolbarLayout_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<MediaToolbarLayoutMode>(tag, out var mode))
+        {
+            _settings.MediaToolbarLayout = mode;
+            SyncMediaLayoutAndWingButtons();
+            NotifyChanged();
+        }
+    }
+
+    private void TouchWingMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<TouchWingPlacementMode>(tag, out var mode))
+        {
+            _settings.TouchWingMode = mode;
+            _settings.EnableDualSideTouchWings = mode != TouchWingPlacementMode.None;
+            SyncMediaLayoutAndWingButtons();
+            NotifyChanged();
+        }
+    }
+
     // Interaction & Appearance handlers
     private void SyncStartupModeButtons()
     {
@@ -818,6 +852,9 @@ public partial class SettingsWindow : Window
         _settings.MediaFitMode = defaults.MediaFitMode;
         _settings.DarkBackdropForMedia = defaults.DarkBackdropForMedia;
         _settings.AllowCameraPdfSplitScreen = defaults.AllowCameraPdfSplitScreen;
+        _settings.MediaToolbarLayout = defaults.MediaToolbarLayout;
+        _settings.TouchWingMode = defaults.TouchWingMode;
+        _settings.EnableDualSideTouchWings = defaults.EnableDualSideTouchWings;
         _settings.StartupMode = defaults.StartupMode;
         _settings.HighlighterOpacity = defaults.HighlighterOpacity;
         _settings.DockScaleFactor = defaults.DockScaleFactor;

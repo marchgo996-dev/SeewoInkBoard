@@ -1285,21 +1285,27 @@ public partial class MainWindow
     private void BtnToggleTouchWings_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
-        _settings.EnableDualSideTouchWings = !_settings.EnableDualSideTouchWings;
+        bool nextOn = _settings.TouchWingMode == TouchWingPlacementMode.None;
+        _settings.TouchWingMode = nextOn ? TouchWingPlacementMode.Both : TouchWingPlacementMode.None;
+        _settings.EnableDualSideTouchWings = nextOn;
         SettingsPersistence.Save(_settings);
         UpdateTouchWingsVisibility();
-        ShowToast(_settings.EnableDualSideTouchWings
-            ? "已开启左右双侧触控翼栏（适合大屏两侧单手操作）"
-            : "已隐藏双侧触控翼栏");
+        ShowToast(nextOn
+            ? "已开启左右双侧触控翼栏（可在设置中切换单侧/双侧/关闭）"
+            : "已隐藏触控翼栏");
     }
 
     private void UpdateTouchWingsVisibility()
     {
-        bool show = _settings.EnableDualSideTouchWings && FloatingBall.Visibility != Visibility.Visible;
-        Visibility vis = show ? Visibility.Visible : Visibility.Collapsed;
-        LeftTouchWing.Visibility = vis;
-        RightTouchWing.Visibility = vis;
-        ToolsWingsLabel.Text = _settings.EnableDualSideTouchWings ? "关闭翼栏" : "双侧翼栏";
+        bool canShow = FloatingBall.Visibility != Visibility.Visible;
+        var mode = _settings.TouchWingMode;
+        LeftTouchWing.Visibility = (canShow && (mode == TouchWingPlacementMode.LeftOnly || mode == TouchWingPlacementMode.Both))
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        RightTouchWing.Visibility = (canShow && (mode == TouchWingPlacementMode.RightOnly || mode == TouchWingPlacementMode.Both))
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ToolsWingsLabel.Text = mode != TouchWingPlacementMode.None ? "关闭翼栏" : "触控翼栏";
         UpdateSideWingOffsets();
     }
 

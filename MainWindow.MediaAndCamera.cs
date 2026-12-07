@@ -640,6 +640,7 @@ public partial class MainWindow
         string freezeTxt = frozen ? "恢复" : "定格";
         CameraFreezeLabel.Text = freezeTxt;
         CameraFreezeLabelRight.Text = freezeTxt;
+        CameraFreezeLabelBottom.Text = freezeTxt;
         SplitFreezeLabel.Text = freezeTxt;
         SplitFreezeLabelRight.Text = freezeTxt;
 
@@ -728,6 +729,7 @@ public partial class MainWindow
         string zoomTxt = $"{z:0.0}x";
         BtnCameraZoomReset.Content = zoomTxt;
         BtnCameraZoomResetRight.Content = zoomTxt;
+        BtnCameraZoomResetBottom.Content = zoomTxt;
     }
 
     private void UpdateMediaSplitLayout()
@@ -746,6 +748,9 @@ public partial class MainWindow
 
         bool isSplit = _settings.AllowCameraPdfSplitScreen && camOn && pdfOn;
         bool pdfOrA4On = pdfOn || a4On;
+        var layout = _settings.MediaToolbarLayout;
+        bool showRightSide = layout == MediaToolbarLayoutMode.BothSides;
+        bool showBottomBar = layout == MediaToolbarLayoutMode.BottomAndLeft && !_isDockCompactMode;
 
         if (isSplit)
         {
@@ -753,12 +758,13 @@ public partial class MainWindow
             PdfSplitCol.Width = new GridLength(1, GridUnitType.Star);
             SplitScreenDivider.Visibility = Visibility.Visible;
             SplitSideToolbar.Visibility = Visibility.Visible;
-            SplitSideToolbarRight.Visibility = Visibility.Visible;
+            SplitSideToolbarRight.Visibility = showRightSide ? Visibility.Visible : Visibility.Collapsed;
             CameraControlBar.Visibility = Visibility.Collapsed;
             CameraControlBarRight.Visibility = Visibility.Collapsed;
             PdfSideToolbarLeft.Visibility = Visibility.Collapsed;
             PdfSideToolbarRight.Visibility = Visibility.Collapsed;
-            PdfControlBar.Visibility = Visibility.Collapsed;
+            PdfControlBar.Visibility = showBottomBar ? Visibility.Visible : Visibility.Collapsed;
+            CameraBottomBar.Visibility = Visibility.Collapsed;
         }
         else
         {
@@ -768,14 +774,13 @@ public partial class MainWindow
             SplitSideToolbar.Visibility = Visibility.Collapsed;
             SplitSideToolbarRight.Visibility = Visibility.Collapsed;
 
-            Visibility camBarVis = camOn ? Visibility.Visible : Visibility.Collapsed;
-            CameraControlBar.Visibility = camBarVis;
-            CameraControlBarRight.Visibility = camBarVis;
+            CameraControlBar.Visibility = camOn ? Visibility.Visible : Visibility.Collapsed;
+            CameraControlBarRight.Visibility = (camOn && showRightSide) ? Visibility.Visible : Visibility.Collapsed;
+            CameraBottomBar.Visibility = (camOn && showBottomBar) ? Visibility.Visible : Visibility.Collapsed;
 
-            Visibility pdfSideVis = pdfOn ? Visibility.Visible : Visibility.Collapsed;
-            PdfSideToolbarLeft.Visibility = pdfSideVis;
-            PdfSideToolbarRight.Visibility = pdfSideVis;
-            PdfControlBar.Visibility = (!_isDockCompactMode && pdfOn) ? Visibility.Visible : Visibility.Collapsed;
+            PdfSideToolbarLeft.Visibility = pdfOn ? Visibility.Visible : Visibility.Collapsed;
+            PdfSideToolbarRight.Visibility = (pdfOn && showRightSide) ? Visibility.Visible : Visibility.Collapsed;
+            PdfControlBar.Visibility = (pdfOn && showBottomBar) ? Visibility.Visible : Visibility.Collapsed;
         }
 
         UpdateSideWingOffsets();
@@ -784,19 +789,21 @@ public partial class MainWindow
 
     private void UpdateSideWingOffsets()
     {
-        bool wingsVisible = LeftTouchWing.Visibility == Visibility.Visible;
-        double sideOffset = wingsVisible ? 72.0 : 12.0;
+        bool leftWingVisible = LeftTouchWing.Visibility == Visibility.Visible;
+        bool rightWingVisible = RightTouchWing.Visibility == Visibility.Visible;
+        double leftOffset = leftWingVisible ? 72.0 : 12.0;
+        double rightOffset = rightWingVisible ? 72.0 : 12.0;
 
-        Canvas.SetLeft(CameraControlBar, sideOffset);
-        Canvas.SetRight(CameraControlBarRight, sideOffset);
-        Canvas.SetLeft(PdfSideToolbarLeft, sideOffset);
-        Canvas.SetRight(PdfSideToolbarRight, sideOffset);
-        Canvas.SetLeft(SplitSideToolbar, sideOffset);
-        Canvas.SetRight(SplitSideToolbarRight, sideOffset);
+        Canvas.SetLeft(CameraControlBar, leftOffset);
+        Canvas.SetRight(CameraControlBarRight, rightOffset);
+        Canvas.SetLeft(PdfSideToolbarLeft, leftOffset);
+        Canvas.SetRight(PdfSideToolbarRight, rightOffset);
+        Canvas.SetLeft(SplitSideToolbar, leftOffset);
+        Canvas.SetRight(SplitSideToolbarRight, rightOffset);
 
         bool leftMediaBarVisible = PdfSideToolbarLeft.Visibility == Visibility.Visible
                                    || SplitSideToolbar.Visibility == Visibility.Visible;
-        double pdfSidebarLeft = leftMediaBarVisible ? (sideOffset + 66.0) : (wingsVisible ? 72.0 : 16.0);
+        double pdfSidebarLeft = leftMediaBarVisible ? (leftOffset + 66.0) : (leftWingVisible ? 72.0 : 16.0);
         PdfSidebar.Margin = new Thickness(pdfSidebarLeft, 52, 0, 98);
     }
 
