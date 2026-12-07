@@ -1414,6 +1414,8 @@
                     <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnLassoEditBox" Visibility="Collapsed" Content="编辑" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoEditBox_Click" ToolTip="展开 8 点缩放/旋转编辑框或顶点调整手柄"/>
+                    <Button x:Name="BtnLassoHighlighterFill" Visibility="Collapsed" Content="填色" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoHighlighterFill_Click" ToolTip="用当前画笔色对封闭图形/曲线一键荧光笔填色"/>
                     <Button x:Name="BtnLassoCircleCenterO" Visibility="Collapsed" Content="圆心O" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoCircleCenterO_Click" ToolTip="显示或隐藏圆心/原点 O"/>
                     <Button x:Name="BtnLassoFitScreen" Visibility="Collapsed" Content="适应屏幕" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoFitScreen_Click" ToolTip="等比缩放并居中至当前屏幕内"/>
                     <Button x:Name="BtnLassoDuplicate" Content="复制" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoDuplicate_Click" ToolTip="复制选中笔迹/图形"/>

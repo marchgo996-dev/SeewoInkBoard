@@ -31,7 +31,8 @@ public enum ToolMode
     RecognizedPolyline,
     RecognizedParabola,
     RecognizedArc,
-    RecognizedCurve
+    RecognizedCurve,
+    StickerImage
 }
 
 public enum PenStyle
@@ -396,6 +397,20 @@ public sealed class InkStrokeData
     public double AxesXMax { get; set; } = 10.0;
     public double AxesYMin { get; set; } = -8.0;
     public double AxesYMax { get; set; } = 8.0;
+
+    /// <summary>一键荧光笔填色（适用于封闭图形与封闭曲线）</summary>
+    public Color? FillColor { get; set; }
+    public byte FillAlpha { get; set; } = 96;
+
+    /// <summary>贴纸本质也是笔划：直接作为矢量画布对象参与套索/拖动/缩放/旋转/撤销/导出</summary>
+    public System.Windows.Media.Imaging.BitmapSource? StickerImage { get; set; }
+    public double StickerRotationDeg { get; set; }
+
+    public bool IsClosedFillableShape =>
+        ShapeMode is ToolMode.ShapeRect or ToolMode.ShapeRoundedRect or ToolMode.ShapeEllipse
+            or ToolMode.ShapeTriangle or ToolMode.ShapeRightTriangle or ToolMode.ShapeDiamond
+            or ToolMode.ShapeStar or ToolMode.RecognizedPolygon
+        || (ShapeMode == ToolMode.RecognizedCurve && IsCustomPathClosed);
     public bool IsRecognizedRegularPolygon { get; set; }
     public bool IsRecognizedRectangle { get; set; }
     public bool IsRecognizedDiamond { get; set; }

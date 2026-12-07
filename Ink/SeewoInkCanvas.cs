@@ -110,6 +110,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private bool _isLassoSelecting;
     private bool _isDraggingSelection;
     private bool _selectionMovedOnce;
+    private bool _isLassoBubbleVisible;
+    private bool _isLassoEditBoxActive;
+    private bool _lassoTapCandidate;
+    private Point _lassoPressStartPos;
     private Point _lastSelectionDragPos;
     private LassoHandle _activeLassoHandle = LassoHandle.None;
     private int _activeShapeControlIndex = -1;
@@ -127,7 +131,63 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public bool IsRectLasso { get; set; }
     public bool HasSelection => _selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty;
     public bool HasSelectedStrokes => _selectedStrokes.Count > 0;
+    public bool IsLassoBubbleVisible => _isLassoBubbleVisible;
+    public bool IsLassoEditBoxActive => _isLassoEditBoxActive;
+    public bool HasFillableSelectedShapes => _selectedStrokes.Any(s => s.IsClosedFillableShape);
+    public bool AreSelectedShapesFilled => _selectedStrokes.Any(s => s.IsClosedFillableShape && s.FillColor.HasValue);
     public bool HasAnyAxesOnCurrentPage => CurrentPage.Strokes.Any(s => s.ShapeMode == ToolMode.ShapeAxes);
+
+    public void EnableLassoEditBox()
+    {
+        if (!HasSelectedStrokes) return;
+        _isLassoEditBoxActive = true;
+        RenderLassoOverlay();
+        SelectionChanged?.Invoke(this, HasSelection);
+    }
+
+    public void ToggleSelectedShapesHighlighterFill()
+    {
+        var fillable = _selectedStrokes.Where(s => s.IsClosedFillableShape).ToList();
+        if (fillable.Count == 0)
+            return;
+
+        CurrentPage.SaveUndoSnapshot();
+        bool allSameFilled = fillable.All(s => s.FillColor.HasValue && s.FillColor.Value == PenColor);
+        byte alpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 55, 180);
+        foreach (var s in fillable)
+        {
+            if (allSameFilled)
+            {
+                s.FillColor = null;
+            }
+            else
+            {
+                s.FillColor = PenColor;
+                s.FillAlpha = alpha;
+            }
+        }
+        RenderCommittedLayer();
+        SelectionChanged?.Invoke(this, HasSelection);
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        StatusToastRequested?.Invoke(this, allSameFilled ? "已取消图形填色" : "已用荧光笔填色");
+    }
+
+    public void AddStickerStroke(BitmapSource bmp, Rect logicalRect)
+    {
+        var stroke = new InkStrokeData
+        {
+            ShapeMode = ToolMode.StickerImage,
+            ShapeStart = logicalRect.TopLeft,
+            ShapeEnd = logicalRect.BottomRight,
+            StickerImage = bmp,
+            IsFinalized = true
+        };
+        SeewoStrokeAlgorithm.RebuildShapeGeometry(stroke);
+        CurrentPage.SaveUndoSnapshot();
+        CurrentPage.Strokes.Add(stroke);
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
     public bool IsSingleCircleSelected => SingleSelectedShape?.ShapeMode == ToolMode.ShapeEllipse;
     public bool IsSingleAxesSelected => SingleSelectedShape?.ShapeMode == ToolMode.ShapeAxes;
     public bool IsSingleOriginTargetSelected => SingleSelectedShape?.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes;
@@ -537,6 +597,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _lastLassoRect = Rect.Empty;
         _isLassoSelecting = false;
         _isDraggingSelection = false;
+        _isLassoBubbleVisible = false;
+        _isLassoEditBoxActive = false;
+        _lassoTapCandidate = false;
         _activeLassoHandle = LassoHandle.None;
         _activeShapeControlIndex = -1;
         ClearVisual(_overlayLayer);
@@ -1326,16 +1389,19 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
 
-            // 1. 若当前已单选一个几何图形，优先检测是否按中它的原生顶点/端点控制柄（若为圆/坐标系，再检测是否轻点圆心/原点切换 O）
+            // 1. 仅在点击气泡「编辑」后才启用原生顶点/端点控制柄（若为圆/坐标系，轻点圆心/原点可直接切换 O）
             if (SingleSelectedShape is { } curShape)
             {
-                int cpIdx = HitTestShapeControlPoint(curShape, pos, shapeHitR);
-                if (cpIdx >= 0)
+                if (_isLassoEditBoxActive)
                 {
-                    _activeShapeControlIndex = cpIdx;
-                    _lassoTransformSavedUndo = false;
-                    RenderLassoOverlay();
-                    return;
+                    int cpIdx = HitTestShapeControlPoint(curShape, pos, shapeHitR);
+                    if (cpIdx >= 0)
+                    {
+                        _activeShapeControlIndex = cpIdx;
+                        _lassoTransformSavedUndo = false;
+                        RenderLassoOverlay();
+                        return;
+                    }
                 }
 
                 if (curShape.ShapeMode == ToolMode.ShapeEllipse)
@@ -1359,8 +1425,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
 
-            // 2. 多笔选中或自由笔迹选中时，检测 9 点缩放/旋转手柄
-            if (SingleSelectedShape == null && _selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
+            // 2. 仅在点击气泡「编辑」后，多笔/贴纸/自由笔迹才启用 9 点缩放/旋转编辑框手柄
+            if (_isLassoEditBoxActive && SingleSelectedShape == null && _selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
             {
                 var hitHandle = HitTestLassoHandle(_selectionBounds, pos);
                 if (hitHandle != LassoHandle.None)
@@ -1373,40 +1439,35 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
 
-            // 3. 套索模式下直接点中任意几何图形 -> 立即单选该图形并显示顶点控制点（按在顶点上可直接拖顶点，按在边线上可直接移动）！
-            var tappedShape = FindTopmostShapeAt(pos, 16.0 / zoom);
-            if (tappedShape != null)
-            {
-                if (SingleSelectedShape != tappedShape)
-                {
-                    _selectedStrokes.Clear();
-                    _selectedStrokes.Add(tappedShape);
-                    _lastLassoRect = Rect.Empty;
-                    RecomputeSelectionBounds();
-                    SelectionChanged?.Invoke(this, true);
-                }
-
-                int directVertex = HitTestShapeControlPoint(tappedShape, pos, shapeHitR);
-                if (directVertex >= 0)
-                {
-                    _activeShapeControlIndex = directVertex;
-                    _lassoTransformSavedUndo = false;
-                }
-                else
-                {
-                    _isDraggingSelection = true;
-                    _selectionMovedOnce = false;
-                    _lastSelectionDragPos = pos;
-                }
-                RenderLassoOverlay();
-                return;
-            }
-
-            if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
+            // 3. 若按在当前已圈选的套索区域内：拖动直接移动笔划/贴纸，轻点则弹出/收起操作气泡！
+            if (HasSelection && IsPointInsideCurrentLasso(pos))
             {
                 _isDraggingSelection = true;
                 _selectionMovedOnce = false;
+                _lassoTapCandidate = true;
+                _lassoPressStartPos = pos;
                 _lastSelectionDragPos = pos;
+                return;
+            }
+
+            // 4. 套索模式下直接点中任意几何图形或贴纸 -> 单选并弹出气泡（再点「编辑」才展开控制柄）
+            var tappedShape = FindTopmostShapeAt(pos, 16.0 / zoom);
+            if (tappedShape != null)
+            {
+                _selectedStrokes.Clear();
+                _committedLassoLoop.Clear();
+                _selectedStrokes.Add(tappedShape);
+                _lastLassoRect = Rect.Empty;
+                _isLassoBubbleVisible = true;
+                _isLassoEditBoxActive = false;
+                RecomputeSelectionBounds();
+                _isDraggingSelection = true;
+                _selectionMovedOnce = false;
+                _lassoTapCandidate = false;
+                _lassoPressStartPos = pos;
+                _lastSelectionDragPos = pos;
+                RenderLassoOverlay();
+                SelectionChanged?.Invoke(this, true);
                 return;
             }
 
@@ -1589,6 +1650,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isDraggingSelection)
         {
+            if (_lassoTapCandidate && Distance(pos, _lassoPressStartPos) < 5.0)
+                return;
+
+            _lassoTapCandidate = false;
             Vector delta = pos - _lastSelectionDragPos;
             if (delta.Length > 0.5)
             {
@@ -1607,7 +1672,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 RecomputeSelectionBounds();
                 RenderCommittedLayer();
                 RenderLassoOverlay();
-                SelectionChanged?.Invoke(this, HasSelection);
+                if (_isLassoBubbleVisible)
+                    SelectionChanged?.Invoke(this, HasSelection);
             }
             return;
         }
@@ -1670,9 +1736,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
         else
         {
-            ResetHoldTimer(pos);
+            // 图形首尾吸附：绘制自由笔迹/封闭曲线时，笔尖回到起点附近自动磁吸闭合！
+            Point effectivePos = pos;
+            if (Settings.EnableEndpointSnap && _activeStroke.PenStyle != PenStyle.Laser && _activeStroke.RawPoints.Count >= 14)
+            {
+                double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+                double snapR = Math.Clamp(Settings.EndpointSnapDistancePx, 8.0, 40.0) / zoom;
+                Point startPt = _activeStroke.RawPoints[0].Position;
+                if (Distance(pos, startPt) <= snapR)
+                {
+                    effectivePos = startPt;
+                    using var dc = _overlayLayer.RenderOpen();
+                    dc.DrawEllipse(_lassoSelectFillBrush, _lassoHandlePen, startPt, 9.0 / zoom, 9.0 / zoom);
+                    dc.DrawEllipse(_lassoAccentBrush, null, startPt, 2.8 / zoom, 2.8 / zoom);
+                }
+                else if (!HasSelection && !IsPickingAxesOrigin)
+                {
+                    ClearVisual(_overlayLayer);
+                }
+            }
+
+            ResetHoldTimer(effectivePos);
             double nowMs = _clock.Elapsed.TotalMilliseconds;
-            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, nowMs, pressure))
+            if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, effectivePos, nowMs, pressure))
             {
                 if (_activeStroke.PenStyle == PenStyle.Laser)
                 {
@@ -1719,6 +1805,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isDraggingSelection)
         {
             _isDraggingSelection = false;
+            if (_lassoTapCandidate && !_selectionMovedOnce)
+            {
+                _lassoTapCandidate = false;
+                _isLassoBubbleVisible = !_isLassoBubbleVisible;
+            }
             SelectionChanged?.Invoke(this, HasSelection);
             if (_selectionMovedOnce)
                 StateChanged?.Invoke(this, EventArgs.Empty);
@@ -1731,6 +1822,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _selectedStrokes.Clear();
             _committedLassoLoop.Clear();
             _lastLassoRect = Rect.Empty;
+            _isLassoEditBoxActive = false;
 
             if (IsRectLasso)
             {
@@ -1778,14 +1870,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             _lassoLoop.Clear();
             RecomputeSelectionBounds();
+            // 套中笔迹/贴纸时先不弹气泡也不弹 8 点框，直接拖动移动，轻点套索区域再弹气泡！
+            _isLassoBubbleVisible = _selectedStrokes.Count == 0 && !_lastLassoRect.IsEmpty;
             RenderLassoOverlay();
             SelectionChanged?.Invoke(this, HasSelection);
-            if (IsRectLasso && !_lastLassoRect.IsEmpty)
-                StatusToastRequested?.Invoke(this, _selectedStrokes.Count > 0
-                    ? $"已框选区域（{_selectedStrokes.Count} 条笔迹），可截屏或存为贴纸"
-                    : "已框选区域，可直接截屏或存为贴纸");
-            else if (_selectedStrokes.Count > 0)
-                StatusToastRequested?.Invoke(this, $"已选中 {_selectedStrokes.Count} 条笔迹，可拖动或存为贴纸");
+            if (_selectedStrokes.Count > 0)
+                StatusToastRequested?.Invoke(this, $"已套中 {_selectedStrokes.Count} 项：拖动移动 · 轻点选区弹出操作菜单");
+            else if (!_lastLassoRect.IsEmpty)
+                StatusToastRequested?.Invoke(this, "已圈选区域，可截屏或存为贴纸");
             return;
         }
 
@@ -2501,19 +2593,38 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
         }
 
-        // 单选几何图形时：直接显示图形原生顶点/端点圆形触控手柄，点拖任意顶点即可直接调整图形！
+        // 单选几何图形时：先显示简洁轮廓；点击气泡「编辑」后才展开原生顶点/8点编辑手柄！
         if (SingleSelectedShape is { } selShape)
         {
             var ctrlPts = SeewoStrokeAlgorithm.GetShapeControlPoints(selShape);
-            if (ctrlPts.Length == 8)
+            if (_isLassoEditBoxActive)
             {
-                Rect shapeBox = new(ctrlPts[0], ctrlPts[4]);
-                dc.DrawRectangle(null, _lassoSubtleGuidePen, shapeBox);
+                if (ctrlPts.Length == 8)
+                {
+                    Rect shapeBox = new(ctrlPts[0], ctrlPts[4]);
+                    dc.DrawRectangle(null, _lassoSubtleGuidePen, shapeBox);
+                }
+                else if (selShape.ShapeMode == ToolMode.RecognizedParabola && ctrlPts.Length == 3)
+                {
+                    dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[0], ctrlPts[1]);
+                    dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[2], ctrlPts[1]);
+                }
             }
-            else if (selShape.ShapeMode == ToolMode.RecognizedParabola && ctrlPts.Length == 3)
+            else if (!IsRectLasso && _committedLassoLoop.Count >= 3)
             {
-                dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[0], ctrlPts[1]);
-                dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[2], ctrlPts[1]);
+                var sg = new StreamGeometry();
+                using (var ctx = sg.Open())
+                {
+                    ctx.BeginFigure(_committedLassoLoop[0], isFilled: true, isClosed: true);
+                    for (int i = 1; i < _committedLassoLoop.Count; i++)
+                        ctx.LineTo(_committedLassoLoop[i], isStroked: true, isSmoothJoin: true);
+                }
+                sg.Freeze();
+                dc.DrawGeometry(_lassoBoxFillBrush, _lassoBoxPen, sg);
+            }
+            else if (!_selectionBounds.IsEmpty)
+            {
+                dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, _selectionBounds, 6, 6);
             }
 
             double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
@@ -2552,21 +2663,24 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (selShape.ShapeMode is ToolMode.ShapeAxes or ToolMode.CustomFunction)
                 DrawOtherAxesMergeTargets(dc, invZoom);
 
-            for (int i = 0; i < ctrlPts.Length; i++)
+            if (_isLassoEditBoxActive)
             {
-                bool active = i == _activeShapeControlIndex;
-                dc.DrawEllipse(
-                    Brushes.White,
-                    active ? _shapeVertexActivePen : _lassoHandlePen,
-                    ctrlPts[i],
-                    active ? rActive : rNormal,
-                    active ? rActive : rNormal);
-                dc.DrawEllipse(
-                    active ? _shapeVertexActiveBrush : _lassoAccentBrush,
-                    null,
-                    ctrlPts[i],
-                    rDot,
-                    rDot);
+                for (int i = 0; i < ctrlPts.Length; i++)
+                {
+                    bool active = i == _activeShapeControlIndex;
+                    dc.DrawEllipse(
+                        Brushes.White,
+                        active ? _shapeVertexActivePen : _lassoHandlePen,
+                        ctrlPts[i],
+                        active ? rActive : rNormal,
+                        active ? rActive : rNormal);
+                    dc.DrawEllipse(
+                        active ? _shapeVertexActiveBrush : _lassoAccentBrush,
+                        null,
+                        ctrlPts[i],
+                        rDot,
+                        rDot);
+                }
             }
             return;
         }
@@ -2574,8 +2688,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Rect box = !_selectionBounds.IsEmpty ? _selectionBounds : _lastLassoRect;
         if (!box.IsEmpty && (_selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty))
         {
-            // 自由套索画完保留真实自由闭合轮廓，不强行转为方形；仅方形套索才绘矩形框
-            if (!IsRectLasso && _committedLassoLoop.Count >= 3)
+            // 点击「编辑」后才显示 8/9 点编辑框；此前保留自由套索轮廓直接拖动移动笔划
+            if (_isLassoEditBoxActive && _selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
+            {
+                dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, _selectionBounds, 4, 4);
+
+                Point topCenter = new(_selectionBounds.Left + _selectionBounds.Width * 0.5, _selectionBounds.Top);
+                Point rotPt = new(topCenter.X, _selectionBounds.Top - 28.0);
+                dc.DrawLine(_lassoHandlePen, topCenter, rotPt);
+
+                foreach (var (handle, pt) in GetLassoHandles(_selectionBounds))
+                {
+                    if (handle == LassoHandle.Rotate)
+                    {
+                        dc.DrawEllipse(Brushes.White, _lassoHandlePen, pt, 6.5, 6.5);
+                        dc.DrawEllipse(_lassoAccentBrush, null, pt, 2.2, 2.2);
+                    }
+                    else
+                    {
+                        dc.DrawRoundedRectangle(Brushes.White, _lassoHandlePen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
+                    }
+                }
+            }
+            else if (!IsRectLasso && _committedLassoLoop.Count >= 3)
             {
                 var sg = new StreamGeometry();
                 using (var ctx = sg.Open())
@@ -2592,33 +2727,23 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
             }
 
-            // 选中多条笔迹或自由笔迹时绘制经典 9 点控制手柄（8 个缩放点 + 顶部 1 个旋转点）
-            if (_selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
-            {
-                Point topCenter = new(box.Left + box.Width * 0.5, box.Top);
-                Point rotPt = new(topCenter.X, box.Top - 28.0);
-                dc.DrawLine(_lassoHandlePen, topCenter, rotPt);
-
-                foreach (var (handle, pt) in GetLassoHandles(box))
-                {
-                    if (handle == LassoHandle.Rotate)
-                    {
-                        dc.DrawEllipse(Brushes.White, _lassoHandlePen, pt, 6.5, 6.5);
-                        dc.DrawEllipse(_lassoAccentBrush, null, pt, 2.2, 2.2);
-                    }
-                    else
-                    {
-                        dc.DrawRoundedRectangle(Brushes.White, _lassoHandlePen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
-                    }
-                }
-            }
-
             if (_selectedStrokes.Any(s => s.ShapeMode is ToolMode.ShapeAxes or ToolMode.CustomFunction))
             {
                 double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
                 DrawOtherAxesMergeTargets(dc, invZoom);
             }
         }
+    }
+
+    private bool IsPointInsideCurrentLasso(Point pos)
+    {
+        if (!IsRectLasso && _committedLassoLoop.Count >= 3 && SeewoStrokeAlgorithm.IsPointInPolygon(pos, _committedLassoLoop))
+            return true;
+        if (!_lastLassoRect.IsEmpty && _lastLassoRect.Contains(pos))
+            return true;
+        if (!_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
+            return true;
+        return false;
     }
 
     private InkStrokeData? FindOtherAxesAtOrigin(Point pos, double hitRadius)
@@ -2743,8 +2868,31 @@ public sealed class SeewoInkCanvas : FrameworkElement
         byte a = (byte)Math.Clamp(baseColor.A * opacityScale, 0, 255);
         Color renderColor = Color.FromArgb(a, baseColor.R, baseColor.G, baseColor.B);
 
+        if (stroke.ShapeMode == ToolMode.StickerImage && stroke.StickerImage != null)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            if (r.Width >= 2 && r.Height >= 2)
+            {
+                bool hasRot = Math.Abs(stroke.StickerRotationDeg) > 0.1;
+                if (hasRot)
+                    dc.PushTransform(new RotateTransform(stroke.StickerRotationDeg, r.Left + r.Width * 0.5, r.Top + r.Height * 0.5));
+                dc.DrawImage(stroke.StickerImage, r);
+                if (hasRot)
+                    dc.Pop();
+            }
+            return;
+        }
+
         if (stroke.IsShape)
         {
+            SolidColorBrush? fillBrush = null;
+            if (stroke.FillColor is { } fc)
+            {
+                byte fa = (byte)Math.Clamp(stroke.FillAlpha * opacityScale, 0, 255);
+                fillBrush = new SolidColorBrush(Color.FromArgb(fa, fc.R, fc.G, fc.B));
+                fillBrush.Freeze();
+            }
+
             var penBrush = new SolidColorBrush(renderColor);
             penBrush.Freeze();
             var pen = new Pen(penBrush, stroke.BaseThickness)
@@ -2755,7 +2903,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 DashStyle = stroke.IsDashedShape ? DashStyles.Dash : DashStyles.Solid
             };
             pen.Freeze();
-            dc.DrawGeometry(null, pen, stroke.CachedGeometry);
+            dc.DrawGeometry(fillBrush, pen, stroke.CachedGeometry);
 
             if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.ShowCircleCenterO)
             {

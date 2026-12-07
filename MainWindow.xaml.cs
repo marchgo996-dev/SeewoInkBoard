@@ -210,8 +210,15 @@ public partial class MainWindow : Window
         InkCanvas.StatusToastRequested += (_, msg) => ShowToast(msg);
         InkCanvas.SelectionChanged += (_, hasSel) =>
         {
-            LassoActionBar.Visibility = hasSel ? Visibility.Visible : Visibility.Collapsed;
+            bool showBubble = hasSel && InkCanvas.IsLassoBubbleVisible;
+            LassoActionBar.Visibility = showBubble ? Visibility.Visible : Visibility.Collapsed;
             bool hasStrokes = InkCanvas.HasSelectedStrokes;
+            BtnLassoEditBox.Visibility = hasStrokes && !InkCanvas.IsLassoEditBoxActive ? Visibility.Visible : Visibility.Collapsed;
+            bool hasFillable = InkCanvas.HasFillableSelectedShapes;
+            BtnLassoHighlighterFill.Visibility = hasFillable ? Visibility.Visible : Visibility.Collapsed;
+            if (hasFillable)
+                BtnLassoHighlighterFill.Content = InkCanvas.AreSelectedShapesFilled ? "取消填色" : "填色";
+
             bool isOriginTarget = InkCanvas.IsSingleOriginTargetSelected;
             BtnLassoCircleCenterO.Visibility = isOriginTarget ? Visibility.Visible : Visibility.Collapsed;
             if (isOriginTarget)
@@ -227,7 +234,7 @@ public partial class MainWindow : Window
             BtnLassoSaveStickerInkOnly.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDuplicate.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDelete.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
-            if (hasSel)
+            if (showBubble)
                 PositionLassoActionBar();
         };
         InkCanvas.ViewportChanged += (_, vp) =>
@@ -1530,6 +1537,16 @@ public partial class MainWindow : Window
         _settings.ShapeRecognition.HoldDelayMs = ms;
         PopHoldDelayValueText.Text = $"{ms}ms";
         SettingsPersistence.Save(_settings);
+    }
+
+    private void BtnLassoEditBox_Click(object sender, RoutedEventArgs e)
+    {
+        InkCanvas.EnableLassoEditBox();
+    }
+
+    private void BtnLassoHighlighterFill_Click(object sender, RoutedEventArgs e)
+    {
+        InkCanvas.ToggleSelectedShapesHighlighterFill();
     }
 
     private void BtnLassoCircleCenterO_Click(object sender, RoutedEventArgs e)

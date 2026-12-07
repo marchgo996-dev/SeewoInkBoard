@@ -533,6 +533,7 @@ public static class SeewoStrokeAlgorithm
             ToolMode.ShapeCylinder => BuildCylinderGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
             ToolMode.ShapeCone => BuildConeGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
             ToolMode.ShapeSphere => BuildSphereGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
+            ToolMode.StickerImage => new RectangleGeometry(rect),
             ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline or ToolMode.RecognizedParabola or ToolMode.RecognizedArc or ToolMode.RecognizedCurve =>
                 BuildCustomPathGeometry(stroke.CustomPathPoints, stroke.IsCustomPathClosed),
             _ => new LineGeometry(a, b)
@@ -541,7 +542,8 @@ public static class SeewoStrokeAlgorithm
         geo.Freeze();
         stroke.CachedGeometry = geo;
         var bounds = geo.Bounds;
-        bounds.Inflate(stroke.BaseThickness + 6, stroke.BaseThickness + 6);
+        if (stroke.ShapeMode != ToolMode.StickerImage)
+            bounds.Inflate(stroke.BaseThickness + 6, stroke.BaseThickness + 6);
         stroke.Bounds = bounds;
     }
 
@@ -549,7 +551,7 @@ public static class SeewoStrokeAlgorithm
     {
         var sg = new StreamGeometry();
         using var ctx = sg.Open();
-        ctx.BeginFigure(vertices[0], isFilled: false, isClosed: true);
+        ctx.BeginFigure(vertices[0], isFilled: true, isClosed: true);
         for (int i = 1; i < vertices.Length; i++)
             ctx.LineTo(vertices[i], isStroked: true, isSmoothJoin: true);
         return sg;
@@ -562,7 +564,7 @@ public static class SeewoStrokeAlgorithm
             return sg;
 
         using var ctx = sg.Open();
-        ctx.BeginFigure(pts[0], isFilled: false, isClosed: isClosed);
+        ctx.BeginFigure(pts[0], isFilled: isClosed, isClosed: isClosed);
         for (int i = 1; i < pts.Count; i++)
             ctx.LineTo(pts[i], isStroked: true, isSmoothJoin: true);
         return sg;
@@ -584,7 +586,7 @@ public static class SeewoStrokeAlgorithm
             double scale = (i % 2 == 0) ? 1.0 : 0.42;
             Point pt = new(cx + Math.Cos(angle) * rx * scale, cy + Math.Sin(angle) * ry * scale);
             if (i == 0)
-                ctx.BeginFigure(pt, isFilled: false, isClosed: true);
+                ctx.BeginFigure(pt, isFilled: true, isClosed: true);
             else
                 ctx.LineTo(pt, isStroked: true, isSmoothJoin: true);
         }
@@ -1030,17 +1032,17 @@ public static class SeewoStrokeAlgorithm
         }
 
         // 3d. 平滑曲线识别（S形曲线、三次曲线、正弦波浪线、任意圆润弯曲曲线；过滤来回涂抹擦除手势）
-        if (TryBuildSmoothCurve(pts, arcLen, chord, diag, out var curveKnots, out var smoothCurvePts))
+        if (TryBuildSmoothCurve(pts, arcLen, chord, diag, out var curveKnots, out var smoothCurvePts, out bool isClosedCurve))
         {
             stroke.ShapeMode = ToolMode.RecognizedCurve;
             stroke.CustomPathPoints = smoothCurvePts;
-            stroke.IsCustomPathClosed = false;
+            stroke.IsCustomPathClosed = isClosedCurve;
             stroke.IsRecognizedByHold = true;
             stroke.RecognizedCenter = ComputeCentroid(curveKnots);
             stroke.RecognizedDragOrigin = end;
             stroke.RecognizedBasePoints = curveKnots;
             RebuildShapeGeometry(stroke);
-            recognizedLabel = "曲线";
+            recognizedLabel = isClosedCurve ? "封闭曲线" : "曲线";
             return true;
         }
 
@@ -1199,7 +1201,7 @@ public static class SeewoStrokeAlgorithm
         if (stroke.ShapeMode == ToolMode.RecognizedCurve && stroke.RecognizedBasePoints is { Count: >= 3 })
         {
             stroke.RecognizedBasePoints[^1] = currentPos;
-            stroke.CustomPathPoints = BuildSmoothSplineThroughKnots(stroke.RecognizedBasePoints);
+            stroke.CustomPathPoints = BuildSmoothSplineThroughKnots(stroke.RecognizedBasePoints, stroke.IsCustomPathClosed);
             RebuildShapeGeometry(stroke);
             return;
         }
@@ -1698,7 +1700,8 @@ public static class SeewoStrokeAlgorithm
 
         foreach (var stroke in strokes)
         {
-            if (stroke.Bounds.IsEmpty ||
+            if (stroke.ShapeMode == ToolMode.StickerImage ||
+                stroke.Bounds.IsEmpty ||
                 stroke.Bounds.Right < eMinX || stroke.Bounds.Left > eMaxX ||
                 stroke.Bounds.Bottom < eMinY || stroke.Bounds.Top > eMaxY)
             {
@@ -1986,6 +1989,23 @@ public static class SeewoStrokeAlgorithm
         if (matrix.IsIdentity)
             return;
 
+        if (stroke.ShapeMode == ToolMode.StickerImage)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            Point oldCenter = new(r.Left + r.Width * 0.5, r.Top + r.Height * 0.5);
+            Point newCenter = matrix.Transform(oldCenter);
+            double sx = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
+            double sy = Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22);
+            double rotDelta = Math.Atan2(matrix.M12, matrix.M11) * 180.0 / Math.PI;
+            double newW = Math.Max(16.0, r.Width * sx);
+            double newH = Math.Max(16.0, r.Height * sy);
+            stroke.ShapeStart = new Point(newCenter.X - newW * 0.5, newCenter.Y - newH * 0.5);
+            stroke.ShapeEnd = new Point(newCenter.X + newW * 0.5, newCenter.Y + newH * 0.5);
+            stroke.StickerRotationDeg = (stroke.StickerRotationDeg + rotDelta) % 360.0;
+            RebuildShapeGeometry(stroke);
+            return;
+        }
+
         double det = Math.Abs(matrix.M11 * matrix.M22 - matrix.M12 * matrix.M21);
         double avgScale = Math.Sqrt(Math.Max(0.01, det));
         stroke.BaseThickness = Math.Clamp(stroke.BaseThickness * avgScale, 0.3, 96.0);
@@ -2059,6 +2079,10 @@ public static class SeewoStrokeAlgorithm
             AxesXMax = src.AxesXMax,
             AxesYMin = src.AxesYMin,
             AxesYMax = src.AxesYMax,
+            FillColor = src.FillColor,
+            FillAlpha = src.FillAlpha,
+            StickerImage = src.StickerImage,
+            StickerRotationDeg = src.StickerRotationDeg,
             IsRecognizedRegularPolygon = src.IsRecognizedRegularPolygon,
             IsRecognizedRectangle = src.IsRecognizedRectangle,
             IsRecognizedDiamond = src.IsRecognizedDiamond,
@@ -2265,13 +2289,13 @@ public static class SeewoStrokeAlgorithm
             return controlIndex;
         }
 
-        // 3.6 平滑曲线：拖动任意插值控制节点，向心样条曲线实时平滑穿过所有节点！
+        // 3.6 平滑曲线：拖动任意插值控制节点，向心样条曲线实时平滑穿过所有节点（支持开放/封闭曲线）
         if (stroke.ShapeMode == ToolMode.RecognizedCurve && stroke.RecognizedBasePoints is { Count: >= 3 })
         {
             if (controlIndex < stroke.RecognizedBasePoints.Count)
             {
                 stroke.RecognizedBasePoints[controlIndex] = newPos;
-                stroke.CustomPathPoints = BuildSmoothSplineThroughKnots(stroke.RecognizedBasePoints);
+                stroke.CustomPathPoints = BuildSmoothSplineThroughKnots(stroke.RecognizedBasePoints, stroke.IsCustomPathClosed);
                 stroke.RecognizedCenter = ComputeCentroid(stroke.RecognizedBasePoints);
                 RebuildShapeGeometry(stroke);
             }
@@ -2559,11 +2583,18 @@ public static class SeewoStrokeAlgorithm
         double chord,
         double diag,
         out List<Point> knots,
-        out List<Point> smoothPts)
+        out List<Point> smoothPts,
+        out bool isClosed)
     {
         knots = [];
         smoothPts = [];
-        if (pts.Count < 8 || arcLen < chord * 1.04 || arcLen > diag * 4.2)
+        isClosed = false;
+        if (pts.Count < 8 || arcLen > diag * 4.8)
+            return false;
+
+        // 封闭曲线判定：首尾距离较近且总弧长足够长
+        bool closedCandidate = chord <= Math.Max(36.0, diag * 0.24) && arcLen >= diag * 1.45;
+        if (!closedCandidate && arcLen < chord * 1.04)
             return false;
 
         // 先做轻度重采样消除局部点簇，检测是否包含涂抹擦除式的急促 140°+ 折返尖刺
@@ -2583,16 +2614,36 @@ public static class SeewoStrokeAlgorithm
             totalAbsTurnDeg += turn;
         }
 
-        if (totalAbsTurnDeg is < 18.0 or > 640.0)
+        if (totalAbsTurnDeg is < 18.0 or > 760.0)
             return false;
 
-        // 按弧长均匀提取 4~6 个插值控制点（包含精确首尾点）
+        // 按弧长均匀提取插值控制点
         var cum = new double[denoised.Count];
         for (int i = 1; i < denoised.Count; i++)
             cum[i] = cum[i - 1] + Distance(denoised[i - 1], denoised[i]);
         double total = cum[^1];
         if (total < 24.0)
             return false;
+
+        if (closedCandidate)
+        {
+            isClosed = true;
+            int closedKnotCount = Math.Clamp((int)Math.Round(totalAbsTurnDeg / 70.0) + 4, 5, 8);
+            knots = new List<Point>(closedKnotCount);
+            for (int k = 0; k < closedKnotCount; k++)
+            {
+                double targetLen = total * (k / (double)closedKnotCount);
+                int idx = Array.BinarySearch(cum, targetLen);
+                if (idx < 0) idx = Math.Clamp(~idx, 1, denoised.Count - 1);
+                double seg = Math.Max(1e-6, cum[idx] - cum[idx - 1]);
+                double t = Math.Clamp((targetLen - cum[idx - 1]) / seg, 0.0, 1.0);
+                knots.Add(new Point(
+                    denoised[idx - 1].X + (denoised[idx].X - denoised[idx - 1].X) * t,
+                    denoised[idx - 1].Y + (denoised[idx].Y - denoised[idx - 1].Y) * t));
+            }
+            smoothPts = BuildSmoothSplineThroughKnots(knots, isClosed: true);
+            return smoothPts.Count >= 6;
+        }
 
         int knotCount = Math.Clamp((int)Math.Round(totalAbsTurnDeg / 85.0) + 3, 4, 6);
         knots = new List<Point>(knotCount) { pts[0] };
@@ -2609,35 +2660,41 @@ public static class SeewoStrokeAlgorithm
         }
         knots.Add(pts[^1]);
 
-        smoothPts = BuildSmoothSplineThroughKnots(knots);
+        smoothPts = BuildSmoothSplineThroughKnots(knots, isClosed: false);
         return smoothPts.Count >= 4;
     }
 
-    public static List<Point> BuildSmoothSplineThroughKnots(IReadOnlyList<Point> knots)
+    public static List<Point> BuildSmoothSplineThroughKnots(IReadOnlyList<Point> knots, bool isClosed = false)
     {
         if (knots.Count == 0) return [];
         if (knots.Count == 1) return [knots[0]];
         if (knots.Count == 2) return [knots[0], knots[1]];
 
-        var res = new List<Point>((knots.Count - 1) * 18 + 1);
+        int n = knots.Count;
+        int spanCount = isClosed ? n : n - 1;
+        var res = new List<Point>(spanCount * 18 + 1);
         const int stepsPerSpan = 18;
 
         static double KnotT(double ti, Point a, Point b) =>
             ti + Math.Sqrt(Math.Max(1.0, Distance(a, b)));
 
-        for (int i = 0; i < knots.Count - 1; i++)
+        for (int i = 0; i < spanCount; i++)
         {
             Point p1 = knots[i];
-            Point p2 = knots[i + 1];
-            Point p0 = i == 0 ? new Point(2 * p1.X - p2.X, 2 * p1.Y - p2.Y) : knots[i - 1];
-            Point p3 = i + 2 >= knots.Count ? new Point(2 * p2.X - p1.X, 2 * p2.Y - p1.Y) : knots[i + 2];
+            Point p2 = knots[(i + 1) % n];
+            Point p0 = isClosed
+                ? knots[(i - 1 + n) % n]
+                : (i == 0 ? new Point(2 * p1.X - p2.X, 2 * p1.Y - p2.Y) : knots[i - 1]);
+            Point p3 = isClosed
+                ? knots[(i + 2) % n]
+                : (i + 2 >= n ? new Point(2 * p2.X - p1.X, 2 * p2.Y - p1.Y) : knots[i + 2]);
 
             double t0 = 0;
             double t1 = KnotT(t0, p0, p1);
             double t2 = KnotT(t1, p1, p2);
             double t3 = KnotT(t2, p2, p3);
 
-            int maxS = (i == knots.Count - 2) ? stepsPerSpan : stepsPerSpan - 1;
+            int maxS = (!isClosed && i == spanCount - 1) ? stepsPerSpan : stepsPerSpan - 1;
             for (int s = 0; s <= maxS; s++)
             {
                 double t = t1 + (t2 - t1) * (s / (double)stepsPerSpan);

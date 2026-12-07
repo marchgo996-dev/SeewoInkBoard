@@ -843,8 +843,39 @@ public partial class MainWindow
     {
         var bmp = StickerLibraryService.LoadBitmap(filePath);
         if (bmp == null) return;
-        PlaceBitmapOnCanvas(bmp, useOriginalSize: true, withFrame: false);
-        ShowToast("已按原大小放置贴纸（套索/鼠标模式下可拖动，右键删除）");
+        PlaceStickerAsStroke(bmp, useOriginalSize: true);
+        ShowToast("已放置贴纸（本质为笔划，可用套索圈选移动、点击编辑缩放/旋转/删除）");
+    }
+
+    private void PlaceStickerAsStroke(BitmapSource bmp, bool useOriginalSize = true, double offsetDelta = 0.0)
+    {
+        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+
+        double w = bmp.Width > 0 ? bmp.Width : bmp.PixelWidth;
+        double h = bmp.Height > 0 ? bmp.Height : bmp.PixelHeight;
+        if (!useOriginalSize)
+        {
+            double s = Math.Min(1.0, 260.0 / Math.Max(1.0, Math.Max(w, h)));
+            w *= s;
+            h *= s;
+        }
+        else
+        {
+            double fit = Math.Min(1.0, Math.Min((screenW * 0.92) / Math.Max(1.0, w), (screenH * 0.88) / Math.Max(1.0, h)));
+            w = Math.Max(32, w * fit);
+            h = Math.Max(32, h * fit);
+        }
+
+        double z = Math.Clamp(InkCanvas.ZoomFactor, 0.40, 3.50);
+        double logicalW = w / z;
+        double logicalH = h / z;
+        double centerScreenX = screenW * 0.5 + offsetDelta;
+        double centerScreenY = screenH * 0.46 + offsetDelta;
+        double logicalLeft = (centerScreenX - InkCanvas.CurrentPage.PanOffset.X) / z - logicalW * 0.5;
+        double logicalTop = (centerScreenY - InkCanvas.CurrentPage.PanOffset.Y) / z - logicalH * 0.5;
+
+        InkCanvas.AddStickerStroke(bmp, new Rect(logicalLeft, logicalTop, logicalW, logicalH));
     }
 
     private void PlaceBitmapOnCanvas(BitmapSource bmp, bool useOriginalSize = true, bool withFrame = false, double offsetDelta = 0.0)
