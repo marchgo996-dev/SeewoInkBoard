@@ -242,7 +242,7 @@ public partial class MainWindow
         {
             if (!_phoneCastServer.IsRunning)
             {
-                _phoneCastServer.Start();
+                await Task.Run(() => _phoneCastServer.Start());
             }
 
             _hasPhoneCastActive = true;
