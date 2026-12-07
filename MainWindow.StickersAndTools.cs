@@ -1297,7 +1297,8 @@ public partial class MainWindow
 
     private void UpdateTouchWingsVisibility()
     {
-        bool canShow = FloatingBall.Visibility != Visibility.Visible;
+        bool mediaActive = _isWhiteboardMode && (_hasPdfLoaded || _hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));
+        bool canShow = FloatingBall.Visibility != Visibility.Visible && !mediaActive;
         var mode = _settings.TouchWingMode;
         LeftTouchWing.Visibility = (canShow && (mode == TouchWingPlacementMode.LeftOnly || mode == TouchWingPlacementMode.Both))
             ? Visibility.Visible

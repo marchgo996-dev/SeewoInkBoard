@@ -783,7 +783,7 @@ public partial class MainWindow
             PdfControlBar.Visibility = (pdfOn && showBottomBar) ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        UpdateSideWingOffsets();
+        UpdateTouchWingsVisibility();
         RealignDockAfterLayout();
     }
 
