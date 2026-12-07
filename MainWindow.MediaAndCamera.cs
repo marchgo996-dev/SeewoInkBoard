@@ -790,7 +790,8 @@ public partial class MainWindow
     private Border? _draggingSideWing;
     private double _sideWingDragStartY;
     private double _sideWingStartTop;
-    private readonly Dictionary<Border, double> _sideWingUserTop = new();
+    private double? _touchWingSyncedTop;
+    private double? _mediaWingSyncedTop;
 
     private (double TopPad, double BottomLimit, double Gap) GetSideWingVerticalBounds()
     {
@@ -856,11 +857,11 @@ public partial class MainWindow
 
             double totalH = touchH + gap + mediaH;
             double defaultTop1 = topPad + Math.Max(0.0, (availH - totalH) * 0.5);
-            double top1 = _sideWingUserTop.TryGetValue(touchWing, out double uTop1) ? uTop1 : defaultTop1;
+            double top1 = _touchWingSyncedTop ?? defaultTop1;
             top1 = Math.Clamp(top1, topPad, Math.Max(topPad, bottomLimit - totalH));
 
             double defaultTop2 = top1 + touchH + gap;
-            double top2 = _sideWingUserTop.TryGetValue(mediaWing, out double uTop2) ? uTop2 : defaultTop2;
+            double top2 = _mediaWingSyncedTop ?? defaultTop2;
             top2 = Math.Clamp(top2, top1 + touchH + gap, Math.Max(top1 + touchH + gap, bottomLimit - mediaH));
 
             Canvas.SetTop(touchWing, top1);
@@ -870,7 +871,7 @@ public partial class MainWindow
         {
             double touchH = MeasureWingHeight(touchWing, availH);
             double defaultTop = topPad + Math.Max(0.0, (availH - touchH) * 0.5);
-            double top = _sideWingUserTop.TryGetValue(touchWing, out double uTop) ? uTop : defaultTop;
+            double top = _touchWingSyncedTop ?? defaultTop;
             top = Math.Clamp(top, topPad, Math.Max(topPad, bottomLimit - touchH));
             Canvas.SetTop(touchWing, top);
         }
@@ -878,7 +879,7 @@ public partial class MainWindow
         {
             double mediaH = MeasureWingHeight(mediaWing, availH);
             double defaultTop = topPad + Math.Max(0.0, (availH - mediaH) * 0.5);
-            double top = _sideWingUserTop.TryGetValue(mediaWing, out double uTop) ? uTop : defaultTop;
+            double top = _mediaWingSyncedTop ?? defaultTop;
             top = Math.Clamp(top, topPad, Math.Max(topPad, bottomLimit - mediaH));
             Canvas.SetTop(mediaWing, top);
         }
@@ -930,6 +931,7 @@ public partial class MainWindow
         Border wing = _draggingSideWing;
         double wingH = wing.ActualHeight > 1.0 ? wing.ActualHeight : MeasureWingHeight(wing, bottomLimit - topPad);
 
+        bool isTouchWing = ReferenceEquals(wing, LeftTouchWing) || ReferenceEquals(wing, RightTouchWing);
         bool isLeft = ReferenceEquals(wing, LeftTouchWing)
                       || ReferenceEquals(wing, CameraControlBar)
                       || ReferenceEquals(wing, PdfSideToolbarLeft)
@@ -942,52 +944,48 @@ public partial class MainWindow
         if (!hasBoth || mediaWing == null)
         {
             double clamped = Math.Clamp(_sideWingStartTop + dy, topPad, Math.Max(topPad, bottomLimit - wingH));
-            Canvas.SetTop(wing, clamped);
-            _sideWingUserTop[wing] = clamped;
-            e.Handled = true;
-            return;
-        }
-
-        double touchH = touchWing.ActualHeight > 1.0 ? touchWing.ActualHeight : MeasureWingHeight(touchWing, (bottomLimit - topPad) * 0.44);
-        double mediaH = mediaWing.ActualHeight > 1.0 ? mediaWing.ActualHeight : MeasureWingHeight(mediaWing, bottomLimit - topPad - touchH - gap);
-
-        if (ReferenceEquals(wing, touchWing))
-        {
-            // 拖动上方触控翼栏：向下推时联动推开下方 PDF/展台侧栏，且绝不超出屏幕或重叠
-            double maxTouchTop = Math.Max(topPad, bottomLimit - mediaH - gap - touchH);
-            double newTouchTop = Math.Clamp(_sideWingStartTop + dy, topPad, maxTouchTop);
-            Canvas.SetTop(touchWing, newTouchTop);
-            _sideWingUserTop[touchWing] = newTouchTop;
-
-            double curMediaTop = Canvas.GetTop(mediaWing);
-            if (double.IsNaN(curMediaTop)) curMediaTop = newTouchTop + touchH + gap;
-            double minMediaTop = newTouchTop + touchH + gap;
-            if (curMediaTop < minMediaTop)
-            {
-                double pushedMediaTop = Math.Min(minMediaTop, Math.Max(minMediaTop, bottomLimit - mediaH));
-                Canvas.SetTop(mediaWing, pushedMediaTop);
-                _sideWingUserTop[mediaWing] = pushedMediaTop;
-            }
+            if (isTouchWing)
+                _touchWingSyncedTop = clamped;
+            else
+                _mediaWingSyncedTop = clamped;
         }
         else
         {
-            // 拖动下方 PDF/展台侧栏：向上推时联动推开上方触控翼栏，且绝不超出屏幕或重叠
-            double minMediaTop = topPad + touchH + gap;
-            double maxMediaTop = Math.Max(minMediaTop, bottomLimit - mediaH);
-            double newMediaTop = Math.Clamp(_sideWingStartTop + dy, minMediaTop, maxMediaTop);
-            Canvas.SetTop(mediaWing, newMediaTop);
-            _sideWingUserTop[mediaWing] = newMediaTop;
+            double touchH = touchWing.ActualHeight > 1.0 ? touchWing.ActualHeight : MeasureWingHeight(touchWing, (bottomLimit - topPad) * 0.44);
+            double mediaH = mediaWing.ActualHeight > 1.0 ? mediaWing.ActualHeight : MeasureWingHeight(mediaWing, bottomLimit - topPad - touchH - gap);
 
-            double curTouchTop = Canvas.GetTop(touchWing);
-            if (double.IsNaN(curTouchTop)) curTouchTop = topPad;
-            double maxAllowedTouchTop = newMediaTop - gap - touchH;
-            if (curTouchTop > maxAllowedTouchTop)
+            if (isTouchWing)
             {
-                double pushedTouchTop = Math.Max(topPad, maxAllowedTouchTop);
-                Canvas.SetTop(touchWing, pushedTouchTop);
-                _sideWingUserTop[touchWing] = pushedTouchTop;
+                // 拖动上方触控翼栏：向下推时联动推开下方 PDF/展台侧栏，并左右双侧同步高度
+                double maxTouchTop = Math.Max(topPad, bottomLimit - mediaH - gap - touchH);
+                double newTouchTop = Math.Clamp(_sideWingStartTop + dy, topPad, maxTouchTop);
+                _touchWingSyncedTop = newTouchTop;
+
+                double curMediaTop = Canvas.GetTop(mediaWing);
+                if (double.IsNaN(curMediaTop)) curMediaTop = newTouchTop + touchH + gap;
+                double minMediaTop = newTouchTop + touchH + gap;
+                if (curMediaTop < minMediaTop)
+                    _mediaWingSyncedTop = Math.Min(minMediaTop, Math.Max(minMediaTop, bottomLimit - mediaH));
+            }
+            else
+            {
+                // 拖动下方 PDF/展台侧栏：向上推时联动推开上方触控翼栏，并左右双侧同步高度
+                double minMediaTop = topPad + touchH + gap;
+                double maxMediaTop = Math.Max(minMediaTop, bottomLimit - mediaH);
+                double newMediaTop = Math.Clamp(_sideWingStartTop + dy, minMediaTop, maxMediaTop);
+                _mediaWingSyncedTop = newMediaTop;
+
+                double curTouchTop = Canvas.GetTop(touchWing);
+                if (double.IsNaN(curTouchTop)) curTouchTop = topPad;
+                double maxAllowedTouchTop = newMediaTop - gap - touchH;
+                if (curTouchTop > maxAllowedTouchTop)
+                    _touchWingSyncedTop = Math.Max(topPad, maxAllowedTouchTop);
             }
         }
+
+        // 左右两侧翼栏实时同步高度与防重叠约束
+        LayoutEdgeColumn(LeftTouchWing, GetActiveLeftMediaWing(), isLeft: true);
+        LayoutEdgeColumn(RightTouchWing, GetActiveRightMediaWing(), isLeft: false);
         e.Handled = true;
     }
 
