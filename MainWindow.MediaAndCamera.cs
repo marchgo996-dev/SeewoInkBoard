@@ -285,9 +285,9 @@ public partial class MainWindow
             ? $"📱 同屏对比 ({_phonePhotos.Count}张)"
             : "📱 手机相册";
         PhonePhotoNavPanel.Visibility = Visibility.Visible;
-        PhonePhotoIndexText.Text = $"图 {_phonePhotoIndex + 1}/{_phonePhotos.Count}";
+        PhonePhotoIndexText.Text = $"{_phonePhotoIndex + 1}/{_phonePhotos.Count}";
         BtnMultiPhotoToggle.IsChecked = _isMultiPhotoGridMode;
-        BtnMultiPhotoToggle.Content = _isMultiPhotoGridMode ? "⛶ 单图" : "⊞ 同屏";
+        MultiPhotoLabel.Text = _isMultiPhotoGridMode ? "单图" : "同屏";
 
         if (_isMultiPhotoGridMode && _phonePhotos.Count > 1)
         {
@@ -627,7 +627,7 @@ public partial class MainWindow
         BtnCameraFreeze.IsChecked = frozen;
         _cameraService.IsFrozen = frozen;
         _phoneCastServer.IsFrozen = frozen;
-        BtnCameraFreeze.Content = frozen ? "恢复" : "定格";
+        CameraFreezeLabel.Text = frozen ? "恢复" : "定格";
         SplitFreezeLabel.Text = frozen ? "恢复" : "定格";
 
         if (frozen && _isScanEnhanced && _lastRawLiveFrame != null && _phonePhotoOriginals.Count == 0)
@@ -733,7 +733,7 @@ public partial class MainWindow
             SplitScreenDivider.Visibility = Visibility.Collapsed;
             SplitSideToolbar.Visibility = Visibility.Collapsed;
             CameraControlBar.Visibility = camOn ? Visibility.Visible : Visibility.Collapsed;
-            PdfControlBar.Visibility = (_isWhiteboardMode && _hasPdfLoaded) ? Visibility.Visible : Visibility.Collapsed;
+            PdfControlBar.Visibility = (!_isDockCompactMode && _isWhiteboardMode && _hasPdfLoaded) ? Visibility.Visible : Visibility.Collapsed;
         }
         RealignDockAfterLayout();
     }

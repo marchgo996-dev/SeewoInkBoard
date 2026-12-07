@@ -221,11 +221,15 @@ public partial class MainWindow
         BtnUndo.Visibility = undoVis;
         BtnRedo.Visibility = undoVis;
         BtnWhiteboardMode.Visibility = hidden.Contains("Whiteboard") ? Visibility.Collapsed : Visibility.Visible;
-        BtnVisualizerDock.Visibility = hidden.Contains("Visualizer") ? Visibility.Collapsed : Visibility.Visible;
-        BtnPhoneCastDock.Visibility = hidden.Contains("PhoneCast") ? Visibility.Collapsed : Visibility.Visible;
-        BtnStickersDock.Visibility = hidden.Contains("Stickers") ? Visibility.Collapsed : Visibility.Visible;
+        // 展台、扫码、贴纸已收纳进工具箱，保持底栏精简
+        BtnVisualizerDock.Visibility = Visibility.Collapsed;
+        BtnPhoneCastDock.Visibility = Visibility.Collapsed;
+        BtnStickersDock.Visibility = Visibility.Collapsed;
         BtnBackgroundPanel.Visibility = hidden.Contains("Background") ? Visibility.Collapsed : Visibility.Visible;
         BtnTools.Visibility = hidden.Contains("Tools") ? Visibility.Collapsed : Visibility.Visible;
+
+        if (_isDockCompactMode)
+            ApplyDockCompactMode();
     }
 
     private void BtnOptimizeMemory_Click(object sender, RoutedEventArgs e)

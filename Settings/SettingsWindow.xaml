@@ -880,6 +880,7 @@
                                             <RowDefinition Height="32"/>
                                             <RowDefinition Height="32"/>
                                             <RowDefinition Height="32"/>
+                                            <RowDefinition Height="32"/>
                                         </Grid.RowDefinitions>
 
                                         <TextBlock Grid.Row="0" Grid.Column="0" Text="底栏缩放比例" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
@@ -898,6 +899,12 @@
                                         <Slider x:Name="DockCornerRadiusSlider" Grid.Row="2" Grid.Column="1" Minimum="10" Maximum="28" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="DockAppearanceSlider_Changed"/>
                                         <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="DockCornerRadiusText" Text="18 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="吸附距底高度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockBottomMarginSlider" Grid.Row="3" Grid.Column="1" Minimum="4" Maximum="240" IsSnapToTickEnabled="True" TickFrequency="2" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="3" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="DockBottomMarginText" Text="22 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
                                     </Grid>
                                     <DockPanel Margin="0,0,0,10">

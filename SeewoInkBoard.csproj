@@ -30,6 +30,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <Resource Include="Assets\logo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
     <None Include="Tools\memreduct\memreduct\64\memreduct.exe" Condition="Exists('Tools\memreduct\memreduct\64\memreduct.exe')">
       <Link>memreduct.exe</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

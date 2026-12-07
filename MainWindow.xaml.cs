@@ -117,6 +117,8 @@ public partial class MainWindow : Window
     private Point _ballDragStart;
     private double _ballStartLeft;
     private double _ballStartTop;
+    private bool _isDockCompactMode;
+    private bool _dockDragMoved;
 
     private int _currentBoardPageIndex;
     private bool _isWhiteboardMode;
@@ -582,6 +584,8 @@ public partial class MainWindow : Window
         ApplyDockDimming(isHovered: false);
         ApplyPptFlipButtonLayout();
         UpdateTouchWingsVisibility();
+        if (_settings.DockSnapMode != DockSnapMode.Manual)
+            SnapDockToEdge(_settings.DockSnapMode, animate: false);
 
         _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
         _memoryOptimizer.AutoThresholdMb = _settings.AutoMemoryThresholdMb;
@@ -645,7 +649,7 @@ public partial class MainWindow : Window
             : Stretch.Uniform;
         CameraFeedImage.Stretch = stretch;
         BgImage.Stretch = stretch;
-        BtnCameraFitMode.Content = stretch == Stretch.Uniform ? "⛶ 自适应" : "⊞ 铺满";
+        CameraFitLabel.Text = stretch == Stretch.Uniform ? "自适应" : "铺满";
     }
 
     private void ApplyToolbarTheme(ToolbarTheme theme)
@@ -731,8 +735,9 @@ public partial class MainWindow : Window
             _ => Math.Max(16.0, (screenW - dockW) / 2.0)
         };
 
+        double bottomMargin = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
         Canvas.SetTop(DockContainer, double.NaN);
-        Canvas.SetBottom(DockContainer, 22.0);
+        Canvas.SetBottom(DockContainer, bottomMargin);
 
         double currentLeft = Canvas.GetLeft(DockContainer);
         if (!animate || double.IsNaN(currentLeft))
@@ -1818,10 +1823,23 @@ public partial class MainWindow : Window
         fade.Completed += (_, _) =>
         {
             DockContainer.Visibility = Visibility.Collapsed;
-            FloatingBall.Visibility = Visibility.Visible;
-            var pop = new DoubleAnimation(0.5, 1.0, TimeSpan.FromMilliseconds(220))
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            if (double.IsNaN(Canvas.GetLeft(FloatingBall)) && double.IsNaN(Canvas.GetRight(FloatingBall)))
             {
-                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.5 }
+                Canvas.SetRight(FloatingBall, double.NaN);
+                Canvas.SetLeft(FloatingBall, Math.Max(0, w - FloatingBall.Width));
+                ApplyFloatingBallEdgeStyle(isLeftEdge: false);
+            }
+            if (double.IsNaN(Canvas.GetTop(FloatingBall)))
+            {
+                Canvas.SetBottom(FloatingBall, double.NaN);
+                Canvas.SetTop(FloatingBall, Math.Max(40, (h - FloatingBall.Height) * 0.5));
+            }
+            FloatingBall.Visibility = Visibility.Visible;
+            var pop = new DoubleAnimation(0.72, 1.0, TimeSpan.FromMilliseconds(200))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
             BallScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
             BallScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
@@ -1880,10 +1898,26 @@ public partial class MainWindow : Window
         {
             double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
             double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
-            Canvas.SetLeft(FloatingBall, Math.Clamp(_ballStartLeft + dx, 8, Math.Max(8, w - FloatingBall.Width - 8)));
-            Canvas.SetTop(FloatingBall, Math.Clamp(_ballStartTop + dy, 8, Math.Max(8, h - FloatingBall.Height - 8)));
+            Canvas.SetLeft(FloatingBall, Math.Clamp(_ballStartLeft + dx, 0, Math.Max(0, w - FloatingBall.Width)));
+            Canvas.SetTop(FloatingBall, Math.Clamp(_ballStartTop + dy, 16, Math.Max(16, h - FloatingBall.Height - 16)));
         }
         e.Handled = true;
+    }
+
+    private void ApplyFloatingBallEdgeStyle(bool isLeftEdge)
+    {
+        if (isLeftEdge)
+        {
+            FloatingBall.CornerRadius = new CornerRadius(0, 12, 12, 0);
+            FloatingBall.BorderThickness = new Thickness(0, 1, 1, 1);
+            FloatingBallIcon.Symbol = FluentIcons.Common.Symbol.ChevronRight;
+        }
+        else
+        {
+            FloatingBall.CornerRadius = new CornerRadius(12, 0, 0, 12);
+            FloatingBall.BorderThickness = new Thickness(1, 1, 0, 1);
+            FloatingBallIcon.Symbol = FluentIcons.Common.Symbol.ChevronLeft;
+        }
     }
 
     private void FloatingBall_MouseUp(object sender, MouseButtonEventArgs e)
@@ -1897,10 +1931,10 @@ public partial class MainWindow : Window
         {
             double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
             double curLeft = Canvas.GetLeft(FloatingBall);
-            double targetLeft = (curLeft + FloatingBall.Width * 0.5 < w * 0.5)
-                ? 18.0
-                : Math.Max(18.0, w - FloatingBall.Width - 18.0);
-            var snapAnim = new DoubleAnimation(curLeft, targetLeft, TimeSpan.FromMilliseconds(200))
+            bool snapLeft = curLeft + FloatingBall.Width * 0.5 < w * 0.5;
+            double targetLeft = snapLeft ? 0.0 : Math.Max(0.0, w - FloatingBall.Width);
+            ApplyFloatingBallEdgeStyle(snapLeft);
+            var snapAnim = new DoubleAnimation(curLeft, targetLeft, TimeSpan.FromMilliseconds(180))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
             };
@@ -1959,6 +1993,7 @@ public partial class MainWindow : Window
     private void DockDragHandle_MouseDown(object sender, MouseButtonEventArgs e)
     {
         _isDraggingDock = true;
+        _dockDragMoved = false;
         DockContainer.BeginAnimation(Canvas.LeftProperty, null);
         _dockDragStartMouse = e.GetPosition(UiOverlayCanvas);
 
@@ -1968,10 +2003,8 @@ public partial class MainWindow : Window
         if (double.IsNaN(top))
         {
             double bottom = Canvas.GetBottom(DockContainer);
-            if (double.IsNaN(bottom)) bottom = 22;
+            if (double.IsNaN(bottom)) bottom = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
             top = ActualHeight - DockContainer.ActualHeight - bottom;
-            Canvas.SetBottom(DockContainer, double.NaN);
-            Canvas.SetTop(DockContainer, top);
         }
 
         _dockStartLeft = left;
@@ -1986,8 +2019,19 @@ public partial class MainWindow : Window
             return;
 
         Point pos = e.GetPosition(UiOverlayCanvas);
-        double newLeft = Math.Clamp(_dockStartLeft + (pos.X - _dockDragStartMouse.X), 8, Math.Max(8, ActualWidth - DockContainer.ActualWidth - 8));
-        double newTop = Math.Clamp(_dockStartTop + (pos.Y - _dockDragStartMouse.Y), 8, Math.Max(8, ActualHeight - DockContainer.ActualHeight - 8));
+        double dx = pos.X - _dockDragStartMouse.X;
+        double dy = pos.Y - _dockDragStartMouse.Y;
+        if (!_dockDragMoved && (dx * dx + dy * dy) > 25.0)
+        {
+            _dockDragMoved = true;
+            Canvas.SetBottom(DockContainer, double.NaN);
+        }
+
+        if (!_dockDragMoved)
+            return;
+
+        double newLeft = Math.Clamp(_dockStartLeft + dx, 8, Math.Max(8, ActualWidth - DockContainer.ActualWidth - 8));
+        double newTop = Math.Clamp(_dockStartTop + dy, 8, Math.Max(8, ActualHeight - DockContainer.ActualHeight - 8));
 
         Canvas.SetLeft(DockContainer, newLeft);
         Canvas.SetTop(DockContainer, newTop);
@@ -2000,6 +2044,47 @@ public partial class MainWindow : Window
 
         _isDraggingDock = false;
         DockDragHandle.ReleaseMouseCapture();
+
+        if (!_dockDragMoved)
+            ToggleDockCompactMode();
+    }
+
+    private void ToggleDockCompactMode()
+    {
+        _isDockCompactMode = !_isDockCompactMode;
+        ApplyDockCompactMode();
+        ShowToast(_isDockCompactMode ? "极简模式（仅保留 Logo · 鼠标 · 画笔）" : "已恢复完整工具栏");
+    }
+
+    private void ApplyDockCompactMode()
+    {
+        if (_isDockCompactMode)
+        {
+            CloseAllPopovers();
+            DockCapsule2.Visibility = Visibility.Collapsed;
+            A4ControlBar.Visibility = Visibility.Collapsed;
+            PdfControlBar.Visibility = Visibility.Collapsed;
+
+            foreach (UIElement child in DockCapsule1Panel.Children)
+            {
+                bool keep = ReferenceEquals(child, DockDragHandle)
+                            || ReferenceEquals(child, BtnCursor)
+                            || ReferenceEquals(child, BtnPen);
+                child.Visibility = keep ? Visibility.Visible : Visibility.Collapsed;
+            }
+        }
+        else
+        {
+            DockCapsule2.Visibility = Visibility.Visible;
+            foreach (UIElement child in DockCapsule1Panel.Children)
+                child.Visibility = Visibility.Visible;
+
+            ApplyToolbarVisibility();
+            A4ControlBar.Visibility = (_isWhiteboardMode && _isA4ScrollMode) ? Visibility.Visible : Visibility.Collapsed;
+            UpdateMediaSplitLayout();
+        }
+
+        RealignDockAfterLayout();
     }
 
     private void Window_DragOver(object sender, DragEventArgs e)

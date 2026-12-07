@@ -325,6 +325,8 @@ public sealed class AppSettings
     public bool ShowDockButtonLabels { get; set; } = true;
     /// <summary>悬浮底栏圆角弧度（10 ~ 28 px）</summary>
     public double DockCornerRadius { get; set; } = 18.0;
+    /// <summary>底栏自动吸附时距离屏幕底部的高度（4 ~ 240 px）</summary>
+    public double DockBottomMargin { get; set; } = 22.0;
     /// <summary>悬浮球贴边时自动柔和半透明防遮挡课件</summary>
     public bool FloatingBallAutoEdgeHide { get; set; } = true;
     /// <summary>随 Windows 开机自动启动（写入当前用户启动项，无需管理员）</summary>

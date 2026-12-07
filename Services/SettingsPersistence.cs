@@ -56,6 +56,7 @@ public static class SettingsPersistence
         public bool DimDockInCursorMode { get; set; } = false;
         public bool ShowDockButtonLabels { get; set; } = true;
         public double DockCornerRadius { get; set; } = 18.0;
+        public double DockBottomMargin { get; set; } = 22.0;
         public bool FloatingBallAutoEdgeHide { get; set; } = true;
         public bool RunAtWindowsStartup { get; set; } = false;
         public bool EnablePalmEraser { get; set; } = true;
@@ -143,6 +144,7 @@ public static class SettingsPersistence
         settings.DimDockInCursorMode = dto.DimDockInCursorMode;
         settings.ShowDockButtonLabels = dto.ShowDockButtonLabels;
         settings.DockCornerRadius = Math.Clamp(dto.DockCornerRadius, 10.0, 28.0);
+        settings.DockBottomMargin = Math.Clamp(dto.DockBottomMargin, 4.0, 240.0);
         settings.FloatingBallAutoEdgeHide = dto.FloatingBallAutoEdgeHide;
         settings.RunAtWindowsStartup = dto.RunAtWindowsStartup;
         settings.EnablePalmEraser = dto.EnablePalmEraser;
@@ -215,6 +217,7 @@ public static class SettingsPersistence
                 DimDockInCursorMode = settings.DimDockInCursorMode,
                 ShowDockButtonLabels = settings.ShowDockButtonLabels,
                 DockCornerRadius = settings.DockCornerRadius,
+                DockBottomMargin = settings.DockBottomMargin,
                 FloatingBallAutoEdgeHide = settings.FloatingBallAutoEdgeHide,
                 RunAtWindowsStartup = settings.RunAtWindowsStartup,
                 EnablePalmEraser = settings.EnablePalmEraser,

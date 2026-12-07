@@ -99,6 +99,7 @@ public partial class SettingsWindow : Window
         DockScaleSlider.Value = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
         DockOpacitySlider.Value = Math.Clamp(_settings.DockOpacity, 0.65, 1.0);
         DockCornerRadiusSlider.Value = Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
+        DockBottomMarginSlider.Value = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
         ChkShowDockLabels.IsChecked = _settings.ShowDockButtonLabels;
         ChkDimDockCursor.IsChecked = _settings.DimDockInCursorMode;
         ChkFloatingBallAutoHide.IsChecked = _settings.FloatingBallAutoEdgeHide;
@@ -170,6 +171,7 @@ public partial class SettingsWindow : Window
         DockScaleText.Text = $"{Math.Round(_settings.DockScaleFactor * 100)}%";
         DockOpacityText.Text = $"{Math.Round(_settings.DockOpacity * 100)}%";
         DockCornerRadiusText.Text = $"{Math.Round(_settings.DockCornerRadius)} px";
+        DockBottomMarginText.Text = $"{Math.Round(_settings.DockBottomMargin)} px";
         PalmThresholdText.Text = $"{Math.Round(_settings.PalmThresholdPx)} px";
         EndpointSnapDistText.Text = $"{Math.Round(_settings.EndpointSnapDistancePx)} px";
         PptFlipOffsetText.Text = $"{Math.Round(_settings.PptFlipButtonOffsetY)} px";
@@ -610,6 +612,7 @@ public partial class SettingsWindow : Window
         _settings.DockScaleFactor = DockScaleSlider.Value;
         _settings.DockOpacity = DockOpacitySlider.Value;
         _settings.DockCornerRadius = DockCornerRadiusSlider.Value;
+        _settings.DockBottomMargin = DockBottomMarginSlider.Value;
         NotifyChanged();
     }
 
