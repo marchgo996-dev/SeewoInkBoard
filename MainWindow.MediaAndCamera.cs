@@ -787,24 +787,217 @@ public partial class MainWindow
         RealignDockAfterLayout();
     }
 
+    private Border? _draggingSideWing;
+    private double _sideWingDragStartY;
+    private double _sideWingStartTop;
+    private readonly Dictionary<Border, double> _sideWingUserTop = new();
+
+    private (double TopPad, double BottomLimit, double Gap) GetSideWingVerticalBounds()
+    {
+        const double topPad = 14.0;
+        const double gap = 8.0;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double bottomMargin = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
+        double bottomLimit = Math.Max(topPad + 240.0, screenH - bottomMargin - 86.0);
+        return (topPad, bottomLimit, gap);
+    }
+
+    private Border? GetActiveLeftMediaWing()
+    {
+        if (SplitSideToolbar.Visibility == Visibility.Visible) return SplitSideToolbar;
+        if (PdfSideToolbarLeft.Visibility == Visibility.Visible) return PdfSideToolbarLeft;
+        if (CameraControlBar.Visibility == Visibility.Visible) return CameraControlBar;
+        return null;
+    }
+
+    private Border? GetActiveRightMediaWing()
+    {
+        if (SplitSideToolbarRight.Visibility == Visibility.Visible) return SplitSideToolbarRight;
+        if (PdfSideToolbarRight.Visibility == Visibility.Visible) return PdfSideToolbarRight;
+        if (CameraControlBarRight.Visibility == Visibility.Visible) return CameraControlBarRight;
+        return null;
+    }
+
+    private static double MeasureWingHeight(Border wing, double maxHeight)
+    {
+        wing.MaxHeight = Math.Max(120.0, maxHeight);
+        wing.Measure(new Size(120.0, wing.MaxHeight));
+        double h = wing.DesiredSize.Height;
+        if (h <= 1.0 && wing.ActualHeight > 1.0) h = wing.ActualHeight;
+        return Math.Clamp(h > 1.0 ? h : 240.0, 80.0, wing.MaxHeight);
+    }
+
+    private void LayoutEdgeColumn(Border touchWing, Border? mediaWing, bool isLeft)
+    {
+        var (topPad, bottomLimit, gap) = GetSideWingVerticalBounds();
+        double availH = Math.Max(220.0, bottomLimit - topPad);
+
+        bool hasTouch = touchWing.Visibility == Visibility.Visible;
+        bool hasMedia = mediaWing != null && mediaWing.Visibility == Visibility.Visible;
+
+        if (isLeft)
+        {
+            Canvas.SetLeft(touchWing, 12.0);
+            if (mediaWing != null) Canvas.SetLeft(mediaWing, 12.0);
+        }
+        else
+        {
+            Canvas.SetRight(touchWing, 12.0);
+            if (mediaWing != null) Canvas.SetRight(mediaWing, 12.0);
+        }
+
+        if (hasTouch && hasMedia && mediaWing != null)
+        {
+            // 同侧单列上下排布：触控翼栏在上，PDF/展台侧栏在下，动态分配最大高度确保绝不超出屏幕或重叠
+            double touchMax = Math.Max(150.0, Math.Min(320.0, availH * 0.44));
+            double touchH = MeasureWingHeight(touchWing, touchMax);
+            double mediaMax = Math.Max(150.0, availH - touchH - gap);
+            double mediaH = MeasureWingHeight(mediaWing, mediaMax);
+
+            double totalH = touchH + gap + mediaH;
+            double defaultTop1 = topPad + Math.Max(0.0, (availH - totalH) * 0.5);
+            double top1 = _sideWingUserTop.TryGetValue(touchWing, out double uTop1) ? uTop1 : defaultTop1;
+            top1 = Math.Clamp(top1, topPad, Math.Max(topPad, bottomLimit - totalH));
+
+            double defaultTop2 = top1 + touchH + gap;
+            double top2 = _sideWingUserTop.TryGetValue(mediaWing, out double uTop2) ? uTop2 : defaultTop2;
+            top2 = Math.Clamp(top2, top1 + touchH + gap, Math.Max(top1 + touchH + gap, bottomLimit - mediaH));
+
+            Canvas.SetTop(touchWing, top1);
+            Canvas.SetTop(mediaWing, top2);
+        }
+        else if (hasTouch)
+        {
+            double touchH = MeasureWingHeight(touchWing, availH);
+            double defaultTop = topPad + Math.Max(0.0, (availH - touchH) * 0.5);
+            double top = _sideWingUserTop.TryGetValue(touchWing, out double uTop) ? uTop : defaultTop;
+            top = Math.Clamp(top, topPad, Math.Max(topPad, bottomLimit - touchH));
+            Canvas.SetTop(touchWing, top);
+        }
+        else if (hasMedia && mediaWing != null)
+        {
+            double mediaH = MeasureWingHeight(mediaWing, availH);
+            double defaultTop = topPad + Math.Max(0.0, (availH - mediaH) * 0.5);
+            double top = _sideWingUserTop.TryGetValue(mediaWing, out double uTop) ? uTop : defaultTop;
+            top = Math.Clamp(top, topPad, Math.Max(topPad, bottomLimit - mediaH));
+            Canvas.SetTop(mediaWing, top);
+        }
+    }
+
     private void UpdateSideWingOffsets()
     {
-        bool leftWingVisible = LeftTouchWing.Visibility == Visibility.Visible;
-        bool rightWingVisible = RightTouchWing.Visibility == Visibility.Visible;
-        double leftOffset = leftWingVisible ? 72.0 : 12.0;
-        double rightOffset = rightWingVisible ? 72.0 : 12.0;
+        LayoutEdgeColumn(LeftTouchWing, GetActiveLeftMediaWing(), isLeft: true);
+        LayoutEdgeColumn(RightTouchWing, GetActiveRightMediaWing(), isLeft: false);
 
-        Canvas.SetLeft(CameraControlBar, leftOffset);
-        Canvas.SetRight(CameraControlBarRight, rightOffset);
-        Canvas.SetLeft(PdfSideToolbarLeft, leftOffset);
-        Canvas.SetRight(PdfSideToolbarRight, rightOffset);
-        Canvas.SetLeft(SplitSideToolbar, leftOffset);
-        Canvas.SetRight(SplitSideToolbarRight, rightOffset);
-
-        bool leftMediaBarVisible = PdfSideToolbarLeft.Visibility == Visibility.Visible
-                                   || SplitSideToolbar.Visibility == Visibility.Visible;
-        double pdfSidebarLeft = leftMediaBarVisible ? (leftOffset + 66.0) : (leftWingVisible ? 72.0 : 16.0);
+        bool anyLeftWing = LeftTouchWing.Visibility == Visibility.Visible || GetActiveLeftMediaWing() != null;
+        double pdfSidebarLeft = anyLeftWing ? 78.0 : 16.0;
         PdfSidebar.Margin = new Thickness(pdfSidebarLeft, 52, 0, 98);
+    }
+
+    private Border? ResolveSideWingByTag(object? tag) => tag?.ToString() switch
+    {
+        "LeftTouchWing" => LeftTouchWing,
+        "RightTouchWing" => RightTouchWing,
+        "CameraControlBar" => CameraControlBar,
+        "CameraControlBarRight" => CameraControlBarRight,
+        "PdfSideToolbarLeft" => PdfSideToolbarLeft,
+        "PdfSideToolbarRight" => PdfSideToolbarRight,
+        "SplitSideToolbar" => SplitSideToolbar,
+        "SplitSideToolbarRight" => SplitSideToolbarRight,
+        _ => null
+    };
+
+    private void SideWing_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement handle) return;
+        Border? wing = ResolveSideWingByTag(handle.Tag);
+        if (wing == null) return;
+
+        _draggingSideWing = wing;
+        _sideWingDragStartY = e.GetPosition(UiOverlayCanvas).Y;
+        double curTop = Canvas.GetTop(wing);
+        _sideWingStartTop = double.IsNaN(curTop) ? 24.0 : curTop;
+        handle.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void SideWing_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_draggingSideWing == null) return;
+
+        double dy = e.GetPosition(UiOverlayCanvas).Y - _sideWingDragStartY;
+        var (topPad, bottomLimit, gap) = GetSideWingVerticalBounds();
+        Border wing = _draggingSideWing;
+        double wingH = wing.ActualHeight > 1.0 ? wing.ActualHeight : MeasureWingHeight(wing, bottomLimit - topPad);
+
+        bool isLeft = ReferenceEquals(wing, LeftTouchWing)
+                      || ReferenceEquals(wing, CameraControlBar)
+                      || ReferenceEquals(wing, PdfSideToolbarLeft)
+                      || ReferenceEquals(wing, SplitSideToolbar);
+
+        Border touchWing = isLeft ? LeftTouchWing : RightTouchWing;
+        Border? mediaWing = isLeft ? GetActiveLeftMediaWing() : GetActiveRightMediaWing();
+        bool hasBoth = touchWing.Visibility == Visibility.Visible && mediaWing != null && mediaWing.Visibility == Visibility.Visible;
+
+        if (!hasBoth || mediaWing == null)
+        {
+            double clamped = Math.Clamp(_sideWingStartTop + dy, topPad, Math.Max(topPad, bottomLimit - wingH));
+            Canvas.SetTop(wing, clamped);
+            _sideWingUserTop[wing] = clamped;
+            e.Handled = true;
+            return;
+        }
+
+        double touchH = touchWing.ActualHeight > 1.0 ? touchWing.ActualHeight : MeasureWingHeight(touchWing, (bottomLimit - topPad) * 0.44);
+        double mediaH = mediaWing.ActualHeight > 1.0 ? mediaWing.ActualHeight : MeasureWingHeight(mediaWing, bottomLimit - topPad - touchH - gap);
+
+        if (ReferenceEquals(wing, touchWing))
+        {
+            // 拖动上方触控翼栏：向下推时联动推开下方 PDF/展台侧栏，且绝不超出屏幕或重叠
+            double maxTouchTop = Math.Max(topPad, bottomLimit - mediaH - gap - touchH);
+            double newTouchTop = Math.Clamp(_sideWingStartTop + dy, topPad, maxTouchTop);
+            Canvas.SetTop(touchWing, newTouchTop);
+            _sideWingUserTop[touchWing] = newTouchTop;
+
+            double curMediaTop = Canvas.GetTop(mediaWing);
+            if (double.IsNaN(curMediaTop)) curMediaTop = newTouchTop + touchH + gap;
+            double minMediaTop = newTouchTop + touchH + gap;
+            if (curMediaTop < minMediaTop)
+            {
+                double pushedMediaTop = Math.Min(minMediaTop, Math.Max(minMediaTop, bottomLimit - mediaH));
+                Canvas.SetTop(mediaWing, pushedMediaTop);
+                _sideWingUserTop[mediaWing] = pushedMediaTop;
+            }
+        }
+        else
+        {
+            // 拖动下方 PDF/展台侧栏：向上推时联动推开上方触控翼栏，且绝不超出屏幕或重叠
+            double minMediaTop = topPad + touchH + gap;
+            double maxMediaTop = Math.Max(minMediaTop, bottomLimit - mediaH);
+            double newMediaTop = Math.Clamp(_sideWingStartTop + dy, minMediaTop, maxMediaTop);
+            Canvas.SetTop(mediaWing, newMediaTop);
+            _sideWingUserTop[mediaWing] = newMediaTop;
+
+            double curTouchTop = Canvas.GetTop(touchWing);
+            if (double.IsNaN(curTouchTop)) curTouchTop = topPad;
+            double maxAllowedTouchTop = newMediaTop - gap - touchH;
+            if (curTouchTop > maxAllowedTouchTop)
+            {
+                double pushedTouchTop = Math.Max(topPad, maxAllowedTouchTop);
+                Canvas.SetTop(touchWing, pushedTouchTop);
+                _sideWingUserTop[touchWing] = pushedTouchTop;
+            }
+        }
+        e.Handled = true;
+    }
+
+    private void SideWing_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_draggingSideWing == null) return;
+        _draggingSideWing = null;
+        if (sender is FrameworkElement handle && handle.IsMouseCaptured)
+            handle.ReleaseMouseCapture();
+        e.Handled = true;
     }
 
     private async void BtnCloseCamera_Click(object sender, RoutedEventArgs e)

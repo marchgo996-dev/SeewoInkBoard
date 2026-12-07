@@ -319,84 +319,7 @@
             <ic:SymbolIcon Symbol="ChevronRight" FontSize="22"/>
         </Button>
 
-        <!-- Layer 4.5: 大屏左右双侧触控随手翼栏（站在 86 寸大屏任意一侧即可单手切笔/橡皮/撤销/翻页） -->
-        <Border x:Name="LeftTouchWing"
-                Visibility="Collapsed"
-                HorizontalAlignment="Left"
-                VerticalAlignment="Center"
-                Margin="10,0,0,0"
-                Background="{DynamicResource DockBgBrush}"
-                BorderBrush="{DynamicResource DockBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="16"
-                Padding="4,6">
-            <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.32"/>
-            </Border.Effect>
-            <StackPanel>
-                <ToggleButton x:Name="WingLeftPenBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
-                    <ic:SymbolIcon Symbol="InkingTool" FontSize="19"/>
-                </ToggleButton>
-                <ToggleButton x:Name="WingLeftEraserBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="ToolEraser_Click" ToolTip="橡皮擦">
-                    <ic:SymbolIcon Symbol="Eraser" FontSize="19"/>
-                </ToggleButton>
-                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="BtnUndo_Click" ToolTip="撤销">
-                    <ic:SymbolIcon Symbol="ArrowUndo" FontSize="19"/>
-                </Button>
-                <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="6,4"/>
-                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingPrev_Click" ToolTip="上一页（白板/PDF/A4/PPT 自适应）">
-                    <ic:SymbolIcon Symbol="ChevronLeft" FontSize="19"/>
-                </Button>
-                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingNext_Click" ToolTip="下一页（白板/PDF/A4/PPT 自适应）">
-                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="19"/>
-                </Button>
-                <ToggleButton x:Name="WingLeftBoardBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="BtnWhiteboardMode_Click" ToolTip="切换白板 / 桌面批注">
-                    <ic:SymbolIcon Symbol="Whiteboard" FontSize="19"/>
-                </ToggleButton>
-                <Button Width="44" Height="34" Margin="0,2,0,0" Style="{StaticResource IcaDockButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="隐藏双侧翼栏">
-                    <ic:SymbolIcon Symbol="Dismiss" FontSize="14"/>
-                </Button>
-            </StackPanel>
-        </Border>
-
-        <Border x:Name="RightTouchWing"
-                Visibility="Collapsed"
-                HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Margin="0,0,10,0"
-                Background="{DynamicResource DockBgBrush}"
-                BorderBrush="{DynamicResource DockBorderBrush}"
-                BorderThickness="1"
-                CornerRadius="16"
-                Padding="4,6">
-            <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="18" ShadowDepth="3" Opacity="0.32"/>
-            </Border.Effect>
-            <StackPanel>
-                <ToggleButton x:Name="WingRightPenBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
-                    <ic:SymbolIcon Symbol="InkingTool" FontSize="19"/>
-                </ToggleButton>
-                <ToggleButton x:Name="WingRightEraserBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="ToolEraser_Click" ToolTip="橡皮擦">
-                    <ic:SymbolIcon Symbol="Eraser" FontSize="19"/>
-                </ToggleButton>
-                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="BtnUndo_Click" ToolTip="撤销">
-                    <ic:SymbolIcon Symbol="ArrowUndo" FontSize="19"/>
-                </Button>
-                <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="6,4"/>
-                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingPrev_Click" ToolTip="上一页（白板/PDF/A4/PPT 自适应）">
-                    <ic:SymbolIcon Symbol="ChevronLeft" FontSize="19"/>
-                </Button>
-                <Button Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockButtonStyle}" Click="WingNext_Click" ToolTip="下一页（白板/PDF/A4/PPT 自适应）">
-                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="19"/>
-                </Button>
-                <ToggleButton x:Name="WingRightBoardBtn" Width="44" Height="44" Margin="0,2" Style="{StaticResource IcaDockToggleStyle}" Click="BtnWhiteboardMode_Click" ToolTip="切换白板 / 桌面批注">
-                    <ic:SymbolIcon Symbol="Whiteboard" FontSize="19"/>
-                </ToggleButton>
-                <Button Width="44" Height="34" Margin="0,2,0,0" Style="{StaticResource IcaDockButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="隐藏双侧翼栏">
-                    <ic:SymbolIcon Symbol="Dismiss" FontSize="14"/>
-                </Button>
-            </StackPanel>
-        </Border>
+        <!-- Layer 4.5: 大屏左右双侧触控随手翼栏已移入 UiOverlayCanvas，与 PDF/展台侧栏单列上下排布并支持防重叠上下拖动 -->
 
         <!-- Layer 4.6: PDF 讲义侧边栏（GoodNotes 风格极简画廊：缩略图、星标与标签） -->
         <Border x:Name="PdfSidebar"
@@ -1436,7 +1359,100 @@
                 </StackPanel>
             </StackPanel>
 
-            <!-- 展台 & 扫码专属左侧竖向工具栏（效仿 PDF/分屏左侧工具栏，与主工具栏同风格） -->
+            <!-- 大屏随手触控侧翼（位于同列上方，PDF/展台侧栏位于其下方，单列防溢出并支持上下拖动） -->
+            <Border x:Name="LeftTouchWing"
+                    Visibility="Collapsed"
+                    Canvas.Left="12"
+                    Canvas.Top="24"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="4,5">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="Transparent" Padding="0,2,0,5" Cursor="SizeNS" ToolTip="按住上下拖动左侧翼栏"
+                            Tag="LeftTouchWing" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel>
+                            <ToggleButton x:Name="WingLeftPenBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
+                                <ic:SymbolIcon Symbol="InkingTool" FontSize="18"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="WingLeftEraserBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="ToolEraser_Click" ToolTip="橡皮擦">
+                                <ic:SymbolIcon Symbol="Eraser" FontSize="18"/>
+                            </ToggleButton>
+                            <Button Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockButtonStyle}" Click="BtnUndo_Click" ToolTip="撤销">
+                                <ic:SymbolIcon Symbol="ArrowUndo" FontSize="18"/>
+                            </Button>
+                            <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="6,3"/>
+                            <Button Width="42" Height="36" Margin="0,1" Style="{StaticResource IcaDockButtonStyle}" Click="WingPrev_Click" ToolTip="上一页（白板/PDF/A4/PPT 自适应）">
+                                <ic:SymbolIcon Symbol="ChevronLeft" FontSize="18"/>
+                            </Button>
+                            <Button Width="42" Height="36" Margin="0,1" Style="{StaticResource IcaDockButtonStyle}" Click="WingNext_Click" ToolTip="下一页（白板/PDF/A4/PPT 自适应）">
+                                <ic:SymbolIcon Symbol="ChevronRight" FontSize="18"/>
+                            </Button>
+                            <ToggleButton x:Name="WingLeftBoardBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="BtnWhiteboardMode_Click" ToolTip="切换白板 / 桌面批注">
+                                <ic:SymbolIcon Symbol="Whiteboard" FontSize="18"/>
+                            </ToggleButton>
+                            <Button Width="42" Height="28" Margin="0,1,0,0" Style="{StaticResource IcaDockButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="隐藏触控翼栏">
+                                <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <Border x:Name="RightTouchWing"
+                    Visibility="Collapsed"
+                    Canvas.Right="12"
+                    Canvas.Top="24"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="4,5">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="Transparent" Padding="0,2,0,5" Cursor="SizeNS" ToolTip="按住上下拖动右侧翼栏"
+                            Tag="RightTouchWing" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel>
+                            <ToggleButton x:Name="WingRightPenBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="WingPen_Click" ToolTip="画笔">
+                                <ic:SymbolIcon Symbol="InkingTool" FontSize="18"/>
+                            </ToggleButton>
+                            <ToggleButton x:Name="WingRightEraserBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="ToolEraser_Click" ToolTip="橡皮擦">
+                                <ic:SymbolIcon Symbol="Eraser" FontSize="18"/>
+                            </ToggleButton>
+                            <Button Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockButtonStyle}" Click="BtnUndo_Click" ToolTip="撤销">
+                                <ic:SymbolIcon Symbol="ArrowUndo" FontSize="18"/>
+                            </Button>
+                            <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="6,3"/>
+                            <Button Width="42" Height="36" Margin="0,1" Style="{StaticResource IcaDockButtonStyle}" Click="WingPrev_Click" ToolTip="上一页（白板/PDF/A4/PPT 自适应）">
+                                <ic:SymbolIcon Symbol="ChevronLeft" FontSize="18"/>
+                            </Button>
+                            <Button Width="42" Height="36" Margin="0,1" Style="{StaticResource IcaDockButtonStyle}" Click="WingNext_Click" ToolTip="下一页（白板/PDF/A4/PPT 自适应）">
+                                <ic:SymbolIcon Symbol="ChevronRight" FontSize="18"/>
+                            </Button>
+                            <ToggleButton x:Name="WingRightBoardBtn" Width="42" Height="38" Margin="0,1" Style="{StaticResource IcaDockToggleStyle}" Click="BtnWhiteboardMode_Click" ToolTip="切换白板 / 桌面批注">
+                                <ic:SymbolIcon Symbol="Whiteboard" FontSize="18"/>
+                            </ToggleButton>
+                            <Button Width="42" Height="28" Margin="0,1,0,0" Style="{StaticResource IcaDockButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="隐藏触控翼栏">
+                                <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <!-- 展台 & 扫码专属左侧竖向工具栏（与左侧翼栏同列上下排布，支持上下拖动与自动防溢出） -->
             <Border x:Name="CameraControlBar"
                     Visibility="Collapsed"
                     Canvas.Left="12"
@@ -1445,13 +1461,18 @@
                     BorderBrush="{DynamicResource IcaDockBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16"
-                    Padding="5,7">
+                    Padding="5,5">
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="760">
-                    <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                        <TextBlock x:Name="CameraNameText" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,4" MaxWidth="46" TextTrimming="CharacterEllipsis"/>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Background="Transparent" Cursor="SizeNS" ToolTip="按住上下拖动展台侧栏"
+                                Tag="CameraControlBar" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
+                        <TextBlock x:Name="CameraNameText" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,3" MaxWidth="46" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
 
                         <Button x:Name="BtnCameraSwitch" Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSwitch_Click" ToolTip="切换摄像头">
                             <StackPanel>
@@ -1550,9 +1571,10 @@
                         </Button>
                     </StackPanel>
                 </ScrollViewer>
+                </DockPanel>
             </Border>
 
-            <!-- 展台 & 扫码右侧镜像竖向工具栏（大屏双侧触控，自动避让右侧翼栏不重叠） -->
+            <!-- 展台 & 扫码右侧镜像竖向工具栏（与右侧翼栏同列上下排布，支持上下拖动） -->
             <Border x:Name="CameraControlBarRight"
                     Visibility="Collapsed"
                     Canvas.Right="12"
@@ -1561,13 +1583,18 @@
                     BorderBrush="{DynamicResource IcaDockBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16"
-                    Padding="5,7">
+                    Padding="5,5">
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="760">
-                    <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                        <TextBlock x:Name="CameraNameTextRight" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,4" MaxWidth="46" TextTrimming="CharacterEllipsis"/>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Background="Transparent" Cursor="SizeNS" ToolTip="按住上下拖动右侧展台栏"
+                                Tag="CameraControlBarRight" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
+                        <TextBlock x:Name="CameraNameTextRight" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,3" MaxWidth="46" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                         <Button x:Name="BtnCameraSwitchRight" Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSwitch_Click" ToolTip="切换摄像头">
                             <StackPanel>
                                 <ic:SymbolIcon Symbol="CameraSwitch" FontSize="17" HorizontalAlignment="Center"/>
@@ -1630,9 +1657,10 @@
                         </Button>
                     </StackPanel>
                 </ScrollViewer>
+                </DockPanel>
             </Border>
 
-            <!-- PDF 单开专属左/右双侧竖向工具栏（大屏双侧触控，自动避让双侧翼栏绝不重叠） -->
+            <!-- PDF 单开专属左/右双侧竖向工具栏（位于触控翼栏下方同列排布，支持上下拖动与自动防溢出） -->
             <Border x:Name="PdfSideToolbarLeft"
                     Visibility="Collapsed"
                     Canvas.Left="12"
@@ -1641,12 +1669,18 @@
                     BorderBrush="{DynamicResource IcaDockBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16"
-                    Padding="5,7">
+                    Padding="5,5">
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Background="Transparent" Cursor="SizeNS" ToolTip="按住上下拖动 PDF 侧栏"
+                                Tag="PdfSideToolbarLeft" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
+                        <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
                         <StackPanel>
                             <ic:SymbolIcon Symbol="SlideLayout" FontSize="17" HorizontalAlignment="Center"/>
@@ -1693,7 +1727,9 @@
                             <TextBlock Text="关闭" FontSize="10" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
 
             <Border x:Name="PdfSideToolbarRight"
@@ -1704,12 +1740,18 @@
                     BorderBrush="{DynamicResource IcaDockBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16"
-                    Padding="5,7">
+                    Padding="5,5">
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
-                    <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Background="Transparent" Cursor="SizeNS" ToolTip="按住上下拖动右侧 PDF 栏"
+                                Tag="PdfSideToolbarRight" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center" Margin="0,2,0,3"/>
+                        <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,3"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
                         <StackPanel>
                             <ic:SymbolIcon Symbol="SlideLayout" FontSize="17" HorizontalAlignment="Center"/>
@@ -1756,10 +1798,12 @@
                             <TextBlock Text="关闭" FontSize="10" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
 
-            <!-- 展台 + PDF 分屏专属左侧上下双半工具栏（与右侧工具栏完全统一风格：上半展台，下半 PDF） -->
+            <!-- 展台 + PDF 分屏专属左侧上下双半工具栏（与触控翼栏同列上下排布，支持上下拖动与自动防溢出） -->
             <Border x:Name="SplitSideToolbar"
                     Visibility="Collapsed"
                     Canvas.Left="12"
@@ -1768,11 +1812,17 @@
                     BorderBrush="{DynamicResource IcaDockBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16"
-                    Padding="5,7">
+                    Padding="5,5">
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="Transparent" Padding="0,2,0,4" Cursor="SizeNS" ToolTip="按住上下拖动分屏侧栏"
+                            Tag="SplitSideToolbar" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <!-- 上半：展台控制 -->
                     <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复展台画面">
@@ -1829,10 +1879,12 @@
                             <TextBlock Text="关PDF" FontSize="9.5" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
 
-            <!-- 展台 + PDF 分屏右侧镜像工具栏（与左侧对称，自动避让右侧翼栏） -->
+            <!-- 展台 + PDF 分屏右侧镜像工具栏（与右侧翼栏同列上下排布，支持上下拖动与自动防溢出） -->
             <Border x:Name="SplitSideToolbarRight"
                     Visibility="Collapsed"
                     Canvas.Right="12"
@@ -1841,11 +1893,17 @@
                     BorderBrush="{DynamicResource IcaDockBorderBrush}"
                     BorderThickness="1"
                     CornerRadius="16"
-                    Padding="5,7">
+                    Padding="5,5">
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
-                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="Transparent" Padding="0,2,0,4" Cursor="SizeNS" ToolTip="按住上下拖动右侧分屏栏"
+                            Tag="SplitSideToolbarRight" MouseLeftButtonDown="SideWing_MouseDown" MouseMove="SideWing_MouseMove" MouseLeftButtonUp="SideWing_MouseUp">
+                        <Border Width="22" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.55" HorizontalAlignment="Center"/>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
                     <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复展台画面">
                         <StackPanel>
@@ -1897,7 +1955,9 @@
                             <TextBlock Text="关PDF" FontSize="9.5" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
             </Border>
 
             <!-- 极简套索操作气泡（与主工具栏同风格，动态悬浮在选中对象正上方或正下方） -->
