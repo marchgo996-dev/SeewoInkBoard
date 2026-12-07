@@ -55,7 +55,8 @@
             <Setter Property="SelectionBrush" Value="{DynamicResource IcaActiveBgBrush}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource CardBorderBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="Padding" Value="8,3"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -81,7 +82,7 @@
             </Setter>
         </Style>
 
-        <!-- Modern Touch-First Slider Style -->
+        <!-- Modern Touch-First Slider Style (Apple/Fluent 细轨道 + 柔和悬停光环滑块) -->
         <Style TargetType="Slider">
             <Setter Property="Height" Value="28"/>
             <Setter Property="IsMoveToPointEnabled" Value="True"/>
@@ -90,13 +91,15 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Slider">
                         <Grid VerticalAlignment="Center" Background="Transparent">
-                            <Border Height="5" CornerRadius="2.5" Background="{DynamicResource IcaDividerBrush}" VerticalAlignment="Center"/>
+                            <Border Height="4" CornerRadius="2" Background="{DynamicResource IcaDividerBrush}" VerticalAlignment="Center" Margin="2,0"/>
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Command="Slider.DecreaseLarge" IsTabStop="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Border Height="5" CornerRadius="2.5" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                                <Border Height="22" Background="Transparent">
+                                                    <Border Height="4" CornerRadius="2" Background="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                                                </Border>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
@@ -111,19 +114,32 @@
                                     </RepeatButton>
                                 </Track.IncreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb Width="19" Height="19" Cursor="Hand">
+                                    <Thumb Width="18" Height="18" Cursor="Hand">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Border x:Name="ThumbBd" CornerRadius="9.5" Background="White" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2" RenderTransformOrigin="0.5,0.5">
-                                                    <Border.Effect>
-                                                        <DropShadowEffect Color="#0F172A" BlurRadius="6" ShadowDepth="1" Opacity="0.20"/>
-                                                    </Border.Effect>
-                                                </Border>
+                                                <Grid>
+                                                    <Ellipse x:Name="Halo" Width="26" Height="26" Margin="-4" Fill="{DynamicResource AccentBrush}" Opacity="0" IsHitTestVisible="False"/>
+                                                    <Border x:Name="ThumbBd" Width="18" Height="18" CornerRadius="9" Background="White" BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2.2" RenderTransformOrigin="0.5,0.5">
+                                                        <Border.Effect>
+                                                            <DropShadowEffect Color="#0F172A" BlurRadius="8" ShadowDepth="1.5" Opacity="0.22"/>
+                                                        </Border.Effect>
+                                                        <Ellipse Width="5" Height="5" Fill="{DynamicResource AccentBrush}" Opacity="0.9"/>
+                                                    </Border>
+                                                </Grid>
                                                 <ControlTemplate.Triggers>
-                                                    <Trigger Property="IsDragging" Value="True">
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Halo" Property="Opacity" Value="0.16"/>
                                                         <Setter TargetName="ThumbBd" Property="RenderTransform">
                                                             <Setter.Value>
-                                                                <ScaleTransform ScaleX="1.10" ScaleY="1.10"/>
+                                                                <ScaleTransform ScaleX="1.06" ScaleY="1.06"/>
+                                                            </Setter.Value>
+                                                        </Setter>
+                                                    </Trigger>
+                                                    <Trigger Property="IsDragging" Value="True">
+                                                        <Setter TargetName="Halo" Property="Opacity" Value="0.26"/>
+                                                        <Setter TargetName="ThumbBd" Property="RenderTransform">
+                                                            <Setter.Value>
+                                                                <ScaleTransform ScaleX="1.12" ScaleY="1.12"/>
                                                             </Setter.Value>
                                                         </Setter>
                                                     </Trigger>
@@ -137,6 +153,94 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <!-- Modern Minimal ScrollBar Style (替代默认灰白旧式 Win32 滚动条，适配全部明暗主题) -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="Orientation" Value="Vertical">
+                    <Setter Property="Width" Value="8"/>
+                    <Setter Property="MinWidth" Value="8"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Grid Background="Transparent" Margin="1,3">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="True" Focusable="False">
+                                        <Track.DecreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageUpCommand" Opacity="0" Focusable="False"/>
+                                        </Track.DecreaseRepeatButton>
+                                        <Track.IncreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageDownCommand" Opacity="0" Focusable="False"/>
+                                        </Track.IncreaseRepeatButton>
+                                        <Track.Thumb>
+                                            <Thumb Focusable="False" Cursor="Hand">
+                                                <Thumb.Template>
+                                                    <ControlTemplate TargetType="Thumb">
+                                                        <Border x:Name="ScrollThumbBd" CornerRadius="3" Margin="1,0" Background="{DynamicResource IcaMutedBrush}" Opacity="0.34"/>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="ScrollThumbBd" Property="Opacity" Value="0.62"/>
+                                                                <Setter TargetName="ScrollThumbBd" Property="Margin" Value="0"/>
+                                                            </Trigger>
+                                                            <Trigger Property="IsDragging" Value="True">
+                                                                <Setter TargetName="ScrollThumbBd" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                                                <Setter TargetName="ScrollThumbBd" Property="Opacity" Value="0.88"/>
+                                                                <Setter TargetName="ScrollThumbBd" Property="Margin" Value="0"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Thumb.Template>
+                                            </Thumb>
+                                        </Track.Thumb>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+                <Trigger Property="Orientation" Value="Horizontal">
+                    <Setter Property="Height" Value="8"/>
+                    <Setter Property="MinHeight" Value="8"/>
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="ScrollBar">
+                                <Grid Background="Transparent" Margin="3,1">
+                                    <Track x:Name="PART_Track" IsDirectionReversed="False" Focusable="False">
+                                        <Track.DecreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageLeftCommand" Opacity="0" Focusable="False"/>
+                                        </Track.DecreaseRepeatButton>
+                                        <Track.IncreaseRepeatButton>
+                                            <RepeatButton Command="ScrollBar.PageRightCommand" Opacity="0" Focusable="False"/>
+                                        </Track.IncreaseRepeatButton>
+                                        <Track.Thumb>
+                                            <Thumb Focusable="False" Cursor="Hand">
+                                                <Thumb.Template>
+                                                    <ControlTemplate TargetType="Thumb">
+                                                        <Border x:Name="ScrollThumbBd" CornerRadius="3" Margin="0,1" Background="{DynamicResource IcaMutedBrush}" Opacity="0.34"/>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="ScrollThumbBd" Property="Opacity" Value="0.62"/>
+                                                                <Setter TargetName="ScrollThumbBd" Property="Margin" Value="0"/>
+                                                            </Trigger>
+                                                            <Trigger Property="IsDragging" Value="True">
+                                                                <Setter TargetName="ScrollThumbBd" Property="Background" Value="{DynamicResource AccentBrush}"/>
+                                                                <Setter TargetName="ScrollThumbBd" Property="Opacity" Value="0.88"/>
+                                                                <Setter TargetName="ScrollThumbBd" Property="Margin" Value="0"/>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Thumb.Template>
+                                            </Thumb>
+                                        </Track.Thumb>
+                                    </Track>
+                                </Grid>
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- General Toolbar Button Style (with tactile press scale) -->

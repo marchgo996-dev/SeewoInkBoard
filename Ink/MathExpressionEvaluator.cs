@@ -31,14 +31,53 @@ public sealed class MathExpressionEvaluator
         else if (s.StartsWith("f(x)=") || s.StartsWith("f(x) ="))
             s = s[(s.IndexOf('=') + 1)..].Trim();
 
-        // 替换常见中文符号与绝对值简写
+        // 替换常见全角符号、Unicode 上标与中文函数名别名
         s = s.Replace(" ", "")
+             .Replace("　", "")
              .Replace("（", "(")
              .Replace("）", ")")
-             .Replace("×", "*")
-             .Replace("÷", "/")
+             .Replace("＋", "+")
+             .Replace("－", "-")
              .Replace("−", "-")
-             .Replace("π", "pi");
+             .Replace("—", "-")
+             .Replace("×", "*")
+             .Replace("＊", "*")
+             .Replace("·", "*")
+             .Replace("÷", "/")
+             .Replace("／", "/")
+             .Replace("＾", "^")
+             .Replace("｜", "|")
+             .Replace("。", ".")
+             .Replace("π", "pi")
+             .Replace("√", "sqrt")
+             .Replace("⁻¹", "^(-1)")
+             .Replace("²", "^2")
+             .Replace("³", "^3")
+             .Replace("⁴", "^4")
+             .Replace("反正弦", "asin")
+             .Replace("反余弦", "acos")
+             .Replace("反正切", "atan")
+             .Replace("反余切", "acot")
+             .Replace("双曲正弦", "sinh")
+             .Replace("双曲余弦", "cosh")
+             .Replace("双曲正切", "tanh")
+             .Replace("正弦", "sin")
+             .Replace("余弦", "cos")
+             .Replace("正切", "tan")
+             .Replace("余切", "cot")
+             .Replace("正割", "sec")
+             .Replace("余割", "csc")
+             .Replace("自然对数", "ln")
+             .Replace("对数", "lg")
+             .Replace("根号", "sqrt")
+             .Replace("立方根", "cbrt")
+             .Replace("绝对值", "abs");
+
+        // 任意底对数：log_2(expr) / log2(expr) -> (ln(expr)/ln(2))
+        s = System.Text.RegularExpressions.Regex.Replace(
+            s,
+            @"log_?(\d+(?:\.\d+)?)\(([^()]+)\)",
+            "(ln($2)/ln($1))");
 
         // 将 |expr| 转换为 abs(expr)（支持单层绝对值）
         while (s.Contains('|'))
@@ -49,9 +88,9 @@ public sealed class MathExpressionEvaluator
             s = s[..first] + "abs(" + s[(first + 1)..second] + ")" + s[(second + 1)..];
         }
 
-        // 快速语法校验
+        // 快速语法校验（用非特殊点避免 log(0)/tan(pi/2) 误报）
         var eval = new MathExpressionEvaluator(s);
-        eval.Evaluate(1.0);
+        eval.Evaluate(0.7);
         return eval;
     }
 
@@ -118,10 +157,57 @@ public sealed class MathExpressionEvaluator
         {
             _pos++;
             double exponent = ParseUnary();
+            if (baseVal < 0 && !double.IsNaN(exponent) && !double.IsInfinity(exponent))
+            {
+                // 支持负数奇次实数开方（如 x^(1/3)、x^(2/3)）
+                double inv = 1.0 / exponent;
+                double roundedInv = Math.Round(inv);
+                if (Math.Abs(inv - roundedInv) < 1e-6 && ((long)roundedInv & 1L) != 0)
+                    return -Math.Pow(-baseVal, exponent);
+            }
             return Math.Pow(baseVal, exponent);
         }
         return baseVal;
     }
+
+    // 按长度降序排列的函数名表，确保最长前缀优先匹配（支持 tanx、cosx、sin2x、sin^2(x) 等简写）
+    private static readonly string[] KnownFunctions =
+    {
+        "arcsin", "arccos", "arctan", "arccot",
+        "log10", "floor", "round",
+        "asin", "acos", "atan", "acot",
+        "sinh", "cosh", "tanh", "sqrt", "cbrt", "ceil", "sign",
+        "sin", "cos", "tan", "cot", "sec", "csc", "abs", "log", "exp",
+        "tg", "ctg", "ln", "lg", "sh", "ch", "th"
+    };
+
+    private static double EvalNamedFunction(string fn, double arg) => fn switch
+    {
+        "sin" => Math.Sin(arg),
+        "cos" => Math.Cos(arg),
+        "tan" or "tg" => Math.Tan(arg),
+        "cot" or "ctg" => 1.0 / Math.Tan(arg),
+        "sec" => 1.0 / Math.Cos(arg),
+        "csc" => 1.0 / Math.Sin(arg),
+        "asin" or "arcsin" => Math.Asin(arg),
+        "acos" or "arccos" => Math.Acos(arg),
+        "atan" or "arctan" => Math.Atan(arg),
+        "acot" or "arccot" => Math.PI * 0.5 - Math.Atan(arg),
+        "sinh" or "sh" => Math.Sinh(arg),
+        "cosh" or "ch" => Math.Cosh(arg),
+        "tanh" or "th" => Math.Tanh(arg),
+        "sqrt" => Math.Sqrt(arg),
+        "cbrt" => Math.Cbrt(arg),
+        "abs" => Math.Abs(arg),
+        "ln" => Math.Log(arg),
+        "lg" or "log" or "log10" => Math.Log10(arg),
+        "exp" => Math.Exp(arg),
+        "floor" => Math.Floor(arg),
+        "ceil" => Math.Ceiling(arg),
+        "round" => Math.Round(arg),
+        "sign" => Math.Sign(arg),
+        _ => throw new FormatException($"未知函数: {fn}")
+    };
 
     private double ParsePrimary()
     {
@@ -153,48 +239,88 @@ public sealed class MathExpressionEvaluator
 
         if (char.IsLetter(c))
         {
+            // 1. 优先按最长前缀匹配已知函数（支持 tanx、cosx、sin2x、sin^2(x)、tan^2x、lnx 等教学常见简写）
+            foreach (string fn in KnownFunctions)
+            {
+                if (_pos + fn.Length <= _expr.Length &&
+                    string.Compare(_expr, _pos, fn, 0, fn.Length, StringComparison.Ordinal) == 0)
+                {
+                    int afterFn = _pos + fn.Length;
+                    // 避免把 "pi" 或普通变量误匹配；函数后可以是 '('、'^'、数字、字母(如 x)、'+'/'-'
+                    if (afterFn < _expr.Length)
+                    {
+                        _pos = afterFn;
+                        double? fnPower = null;
+                        // 支持 sin^2(x) / cos^2x / tan^3(2x) 写法
+                        if (_pos < _expr.Length && _expr[_pos] == '^')
+                        {
+                            _pos++;
+                            fnPower = ParseUnary();
+                        }
+
+                        double arg;
+                        if (_pos < _expr.Length && _expr[_pos] == '(')
+                        {
+                            _pos++;
+                            arg = ParseAddSub();
+                            if (_pos >= _expr.Length || _expr[_pos] != ')')
+                                throw new FormatException($"函数 {fn} 缺少右括号 ')'");
+                            _pos++;
+                        }
+                        else
+                        {
+                            // 省略括号简写：如 tanx、cos2x、sin(x) 外的 sin2x / ln2x
+                            arg = ParseFunctionImplicitArg();
+                        }
+
+                        double res = EvalNamedFunction(fn, arg);
+                        return fnPower.HasValue ? Math.Pow(res, fnPower.Value) : res;
+                    }
+                }
+            }
+
+            // 2. 匹配常量与自变量（按前缀支持 pix、ex 等隐式乘法）
+            if (_pos + 2 <= _expr.Length && string.Compare(_expr, _pos, "pi", 0, 2, StringComparison.Ordinal) == 0)
+            {
+                _pos += 2;
+                return Math.PI;
+            }
+            if (c == 'x')
+            {
+                _pos++;
+                return _x;
+            }
+            if (c == 'e')
+            {
+                _pos++;
+                return Math.E;
+            }
+
             int start = _pos;
             while (_pos < _expr.Length && (char.IsLetter(_expr[_pos]) || char.IsDigit(_expr[_pos])))
                 _pos++;
             string ident = _expr[start.._pos];
-
-            if (ident == "x") return _x;
-            if (ident == "pi") return Math.PI;
-            if (ident == "e") return Math.E;
-
-            // 函数调用
-            if (_pos < _expr.Length && _expr[_pos] == '(')
-            {
-                _pos++;
-                double arg = ParseAddSub();
-                if (_pos >= _expr.Length || _expr[_pos] != ')')
-                    throw new FormatException($"函数 {ident} 缺少右括号 ')'");
-                _pos++;
-
-                return ident switch
-                {
-                    "sin" => Math.Sin(arg),
-                    "cos" => Math.Cos(arg),
-                    "tan" => Math.Tan(arg),
-                    "asin" => Math.Asin(arg),
-                    "acos" => Math.Acos(arg),
-                    "atan" => Math.Atan(arg),
-                    "sqrt" => Math.Sqrt(arg),
-                    "abs" => Math.Abs(arg),
-                    "ln" => Math.Log(arg),
-                    "log" or "log10" => Math.Log10(arg),
-                    "exp" => Math.Exp(arg),
-                    "floor" => Math.Floor(arg),
-                    "ceil" => Math.Ceiling(arg),
-                    "sign" => Math.Sign(arg),
-                    _ => throw new FormatException($"未知函数: {ident}")
-                };
-            }
-
             throw new FormatException($"未知变量或函数: {ident}");
         }
 
         throw new FormatException($"意外字符: '{c}'");
+    }
+
+    /// <summary>
+    /// 解析省略括号时的函数参数（如 sin2x -> sin(2*x)、tanx -> tan(x)、cosx^2 -> cos(x^2)）
+    /// </summary>
+    private double ParseFunctionImplicitArg()
+    {
+        double val = ParseUnary();
+        while (_pos < _expr.Length)
+        {
+            char next = _expr[_pos];
+            if (next == 'x' || next == 'e' || (_pos + 2 <= _expr.Length && string.Compare(_expr, _pos, "pi", 0, 2, StringComparison.Ordinal) == 0))
+                val *= ParsePower();
+            else
+                break;
+        }
+        return val;
     }
 
     /// <summary>
