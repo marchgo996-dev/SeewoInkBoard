@@ -93,12 +93,15 @@ public static class TouchNumericDrag
         else if (parent is TextBox tb) textBoxes.Add(tb);
         else if (parent is ScrollViewer sv) scrollViewers.Add(sv);
 
-        int count = VisualTreeHelper.GetChildrenCount(parent);
-        if (count > 0)
+        if (parent is Visual or System.Windows.Media.Media3D.Visual3D)
         {
-            for (int i = 0; i < count; i++)
-                CollectControls(VisualTreeHelper.GetChild(parent, i), sliders, textBoxes, scrollViewers);
-            return;
+            int count = VisualTreeHelper.GetChildrenCount(parent);
+            if (count > 0)
+            {
+                for (int i = 0; i < count; i++)
+                    CollectControls(VisualTreeHelper.GetChild(parent, i), sliders, textBoxes, scrollViewers);
+                return;
+            }
         }
 
         foreach (var child in LogicalTreeHelper.GetChildren(parent))
