@@ -37,71 +37,95 @@
             <!-- 展台/传屏/照片/PDF/A4 主题色周边衬底（消除生硬黑边） -->
             <Border x:Name="MediaBackdropBorder" Background="{DynamicResource MediaBackdropBrush}" Visibility="Collapsed" IsHitTestVisible="False"/>
 
-            <!-- 实物展台 / 手机照片 / 实时传屏画面（支持双指拖动/滚轮平移 + 缩放 + 旋转） -->
-            <Image x:Name="CameraFeedImage"
-                   Stretch="Uniform"
-                   HorizontalAlignment="Stretch"
-                   VerticalAlignment="Stretch"
-                   Visibility="Collapsed"
-                   RenderOptions.BitmapScalingMode="Linear"
-                   RenderTransformOrigin="0.5,0.5">
-                <Image.LayoutTransform>
-                    <RotateTransform x:Name="CameraRotateTransform" Angle="0"/>
-                </Image.LayoutTransform>
-                <Image.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="CameraScaleTransform" ScaleX="1" ScaleY="1"/>
-                        <TranslateTransform x:Name="CameraPanTransform" X="0" Y="0"/>
-                    </TransformGroup>
-                </Image.RenderTransform>
-            </Image>
+            <!-- 展台与 PDF 智能分屏容器（单开全屏铺展，同时开启时自动左右 50/50 分屏绝不重叠） -->
+            <Grid x:Name="MediaSplitGrid" ClipToBounds="True">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition x:Name="CameraSplitCol" Width="*"/>
+                    <ColumnDefinition x:Name="PdfSplitCol" Width="*"/>
+                </Grid.ColumnDefinitions>
 
-            <!-- 多张手机照片同屏展示网格（支持双指拖动平移 + 缩放） -->
-            <UniformGrid x:Name="MultiPhotoGrid"
-                         Visibility="Collapsed"
-                         Margin="24,54,24,116"
-                         RenderTransformOrigin="0.5,0.5">
-                <UniformGrid.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="MultiPhotoScaleTransform" ScaleX="1" ScaleY="1"/>
-                        <TranslateTransform x:Name="MultiPhotoPanTransform" X="0" Y="0"/>
-                    </TransformGroup>
-                </UniformGrid.RenderTransform>
-            </UniformGrid>
+                <!-- 左半区：实物展台 / 手机照片 / 实时传屏画面（RenderTransformOrigin="0,0" 与 InkCanvas 严格对齐，缩放定格绝不错位） -->
+                <Grid x:Name="CameraSplitHost" Grid.Column="0" ClipToBounds="True">
+                    <Image x:Name="CameraFeedImage"
+                           Stretch="Uniform"
+                           HorizontalAlignment="Stretch"
+                           VerticalAlignment="Stretch"
+                           Visibility="Collapsed"
+                           RenderOptions.BitmapScalingMode="Linear"
+                           RenderTransformOrigin="0,0">
+                        <Image.LayoutTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="CameraMirrorTransform" ScaleX="1" ScaleY="1"/>
+                                <RotateTransform x:Name="CameraRotateTransform" Angle="0"/>
+                            </TransformGroup>
+                        </Image.LayoutTransform>
+                        <Image.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="CameraScaleTransform" ScaleX="1" ScaleY="1"/>
+                                <TranslateTransform x:Name="CameraPanTransform" X="0" Y="0"/>
+                            </TransformGroup>
+                        </Image.RenderTransform>
+                    </Image>
 
-            <!-- PDF / A4 分页展示层（支持缩放与平移，笔迹与页面严格同步） -->
-            <Image x:Name="PdfSinglePageImage"
-                   Stretch="Uniform"
-                   HorizontalAlignment="Stretch"
-                   VerticalAlignment="Stretch"
-                   Margin="0,12,0,92"
-                   Visibility="Collapsed"
-                   RenderOptions.BitmapScalingMode="Linear"
-                   RenderTransformOrigin="0.5,0.5">
-                <Image.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="PdfSingleScaleTransform" ScaleX="1" ScaleY="1"/>
-                        <TranslateTransform x:Name="PdfSinglePanTransform" X="0" Y="0"/>
-                    </TransformGroup>
-                </Image.RenderTransform>
-            </Image>
+                    <!-- 多张手机照片同屏展示网格（支持双指拖动平移 + 缩放） -->
+                    <UniformGrid x:Name="MultiPhotoGrid"
+                                 Visibility="Collapsed"
+                                 Margin="24,54,24,116"
+                                 RenderTransformOrigin="0,0">
+                        <UniformGrid.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="MultiPhotoScaleTransform" ScaleX="1" ScaleY="1"/>
+                                <TranslateTransform x:Name="MultiPhotoPanTransform" X="0" Y="0"/>
+                            </TransformGroup>
+                        </UniformGrid.RenderTransform>
+                    </UniformGrid>
+                </Grid>
 
-            <!-- 使用 Canvas 作为宿主以提供无限垂直测量高度，彻底修复多页 PDF / 连续 A4 纸只能显示第一页一部分的裁切 Bug -->
-            <Canvas x:Name="PdfScrollContainer" Visibility="Collapsed" ClipToBounds="True" IsHitTestVisible="False">
-                <StackPanel x:Name="PdfScrollPagesPanel"
-                            Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Canvas}}"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Top"
-                            Margin="0,20,0,140"
-                            RenderTransformOrigin="0,0">
-                    <StackPanel.RenderTransform>
-                        <TransformGroup>
-                            <ScaleTransform x:Name="PdfScrollScaleTransform" ScaleX="1" ScaleY="1"/>
-                            <TranslateTransform x:Name="PdfScrollTransform" X="0" Y="0"/>
-                        </TransformGroup>
-                    </StackPanel.RenderTransform>
-                </StackPanel>
-            </Canvas>
+                <!-- 右半区：PDF / A4 分页展示层（RenderTransformOrigin="0,0" 与笔迹严格同步） -->
+                <Grid x:Name="PdfSplitHost" Grid.Column="1" ClipToBounds="True">
+                    <Image x:Name="PdfSinglePageImage"
+                           Stretch="Uniform"
+                           HorizontalAlignment="Stretch"
+                           VerticalAlignment="Stretch"
+                           Margin="0,12,0,92"
+                           Visibility="Collapsed"
+                           RenderOptions.BitmapScalingMode="Linear"
+                           RenderTransformOrigin="0,0">
+                        <Image.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="PdfSingleScaleTransform" ScaleX="1" ScaleY="1"/>
+                                <TranslateTransform x:Name="PdfSinglePanTransform" X="0" Y="0"/>
+                            </TransformGroup>
+                        </Image.RenderTransform>
+                    </Image>
+
+                    <!-- 使用 Canvas 作为宿主以提供无限垂直测量高度，彻底修复多页 PDF / 连续 A4 纸只能显示第一页一部分的裁切 Bug -->
+                    <Canvas x:Name="PdfScrollContainer" Visibility="Collapsed" ClipToBounds="True" IsHitTestVisible="False">
+                        <StackPanel x:Name="PdfScrollPagesPanel"
+                                    Width="{Binding ActualWidth, RelativeSource={RelativeSource AncestorType=Canvas}}"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Top"
+                                    Margin="0,20,0,140"
+                                    RenderTransformOrigin="0,0">
+                            <StackPanel.RenderTransform>
+                                <TransformGroup>
+                                    <ScaleTransform x:Name="PdfScrollScaleTransform" ScaleX="1" ScaleY="1"/>
+                                    <TranslateTransform x:Name="PdfScrollTransform" X="0" Y="0"/>
+                                </TransformGroup>
+                            </StackPanel.RenderTransform>
+                        </StackPanel>
+                    </Canvas>
+                </Grid>
+
+                <!-- 分屏中间极细分割线 -->
+                <Border x:Name="SplitScreenDivider"
+                        Grid.Column="1"
+                        Width="1.5"
+                        HorizontalAlignment="Left"
+                        Background="{DynamicResource DockBorderBrush}"
+                        Visibility="Collapsed"
+                        IsHitTestVisible="False"/>
+            </Grid>
 
             <MediaElement x:Name="BgVideo"
                           LoadedBehavior="Manual"
@@ -960,51 +984,6 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 实物展台（摄像头）专属悬浮控制条 -->
-                <Border x:Name="CameraControlBar"
-                        Visibility="Collapsed"
-                        HorizontalAlignment="Center"
-                        Margin="0,0,0,8"
-                        Background="{DynamicResource IcaDockBgBrush}"
-                        BorderBrush="{DynamicResource IcaDockBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="14"
-                        Padding="8,5">
-                    <Border.Effect>
-                        <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
-                    </Border.Effect>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="CameraNameText" Text="实物展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" Margin="4,0,6,0" MaxWidth="140" TextTrimming="CharacterEllipsis"/>
-                        <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="2,0,4,0"/>
-                        <Button x:Name="BtnCameraSwitch" Content="切换镜头" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnCameraSwitch_Click"/>
-                        <Button x:Name="BtnPhoneQrReopen" Content="二维码" Visibility="Collapsed" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnOpenPhoneCast_Click"/>
-                        <StackPanel x:Name="PhonePhotoNavPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="2,0">
-                            <Button Style="{StaticResource ToolButtonStyle}" Padding="6,4" Click="BtnPrevPhonePhoto_Click" ToolTip="上一张照片">
-                                <ic:SymbolIcon Symbol="ChevronLeft" FontSize="13"/>
-                            </Button>
-                            <TextBlock x:Name="PhonePhotoIndexText" Text="1/1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="3,0"/>
-                            <Button Style="{StaticResource ToolButtonStyle}" Padding="6,4" Click="BtnNextPhonePhoto_Click" ToolTip="下一张照片">
-                                <ic:SymbolIcon Symbol="ChevronRight" FontSize="13"/>
-                            </Button>
-                            <ToggleButton x:Name="BtnMultiPhotoToggle" Content="同屏" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11.5" Margin="3,0,0,0" Click="BtnMultiPhotoToggle_Click" ToolTip="切换多图同屏 / 单图"/>
-                            <Button Content="清空" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="11.5" Margin="2,0,0,0" Click="BtnClearPhonePhotos_Click" ToolTip="清空照片列表"/>
-                        </StackPanel>
-                        <Button x:Name="BtnCameraFitMode" Content="自适应" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnCameraFitMode_Click" ToolTip="切换自适应 / 铺满"/>
-                        <Button Content="旋转" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnCameraRotate_Click"/>
-                        <ToggleButton x:Name="BtnCameraMirror" Content="镜像" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11.5" Click="BtnCameraMirror_Click"/>
-                        <ToggleButton x:Name="BtnCameraFreeze" Content="定格" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11.5" Click="BtnCameraFreeze_Click"/>
-                        <ToggleButton x:Name="BtnScanEnhance" Content="扫描增强" Style="{StaticResource ToolToggleStyle}" Padding="8,4" FontSize="11.5" Click="BtnScanEnhance_Click" ToolTip="文档扫描增强"/>
-                        <Button Content="导出PDF" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnExportPhoneCastPdf_Click" ToolTip="将手机传屏照片/当前展台画面高清导出为 PDF"/>
-                        <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0"/>
-                        <Button Content="−" Style="{StaticResource ToolButtonStyle}" Padding="7,3" FontSize="14" Click="BtnCameraZoomOut_Click" ToolTip="缩小画面"/>
-                        <Button x:Name="BtnCameraZoomReset" Content="1.0x" Style="{StaticResource ToolButtonStyle}" Padding="5,4" FontSize="11" Click="BtnCameraZoomReset_Click" ToolTip="点击重置为自适应 1.0x"/>
-                        <Button Content="+" Style="{StaticResource ToolButtonStyle}" Padding="7,3" FontSize="14" Click="BtnCameraZoomIn_Click" ToolTip="放大画面"/>
-                        <Button Style="{StaticResource ToolButtonStyle}" Padding="7,4" Foreground="#FFEF4444" Click="BtnCloseCamera_Click" ToolTip="关闭实物展台">
-                            <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
-                        </Button>
-                    </StackPanel>
-                </Border>
-
                 <!-- 视频背景专属悬浮控制条 -->
                 <Border x:Name="VideoControlBar"
                         Visibility="Collapsed"
@@ -1411,6 +1390,124 @@
                     </Border>
                 </StackPanel>
             </StackPanel>
+
+            <!-- 展台专属独立气泡（移出主底栏上方，彻底告别双层栏，左下角单排轻量气泡） -->
+            <Border x:Name="CameraControlBar"
+                    Visibility="Collapsed"
+                    Canvas.Left="18"
+                    Canvas.Bottom="22"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="7,5">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock x:Name="CameraNameText" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="11.5" VerticalAlignment="Center" Margin="5,0,5,0" MaxWidth="96" TextTrimming="CharacterEllipsis"/>
+                    <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="2,0,3,0"/>
+                    <Button x:Name="BtnCameraSwitch" Content="镜头" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="11.5" Click="BtnCameraSwitch_Click"/>
+                    <Button x:Name="BtnPhoneQrReopen" Content="扫码" Visibility="Collapsed" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="11.5" Click="BtnOpenPhoneCast_Click"/>
+                    <StackPanel x:Name="PhonePhotoNavPanel" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center" Margin="2,0">
+                        <Button Style="{StaticResource ToolButtonStyle}" Padding="5,4" Click="BtnPrevPhonePhoto_Click" ToolTip="上一张照片">
+                            <ic:SymbolIcon Symbol="ChevronLeft" FontSize="13"/>
+                        </Button>
+                        <TextBlock x:Name="PhonePhotoIndexText" Text="1/1" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0"/>
+                        <Button Style="{StaticResource ToolButtonStyle}" Padding="5,4" Click="BtnNextPhonePhoto_Click" ToolTip="下一张照片">
+                            <ic:SymbolIcon Symbol="ChevronRight" FontSize="13"/>
+                        </Button>
+                        <ToggleButton x:Name="BtnMultiPhotoToggle" Content="同屏" Style="{StaticResource ToolToggleStyle}" Padding="7,4" FontSize="11.5" Margin="2,0,0,0" Click="BtnMultiPhotoToggle_Click" ToolTip="切换多图同屏 / 单图"/>
+                        <Button Content="清空" Style="{StaticResource ToolButtonStyle}" Padding="6,4" FontSize="11.5" Click="BtnClearPhonePhotos_Click" ToolTip="清空照片列表"/>
+                    </StackPanel>
+                    <Button x:Name="BtnCameraFitMode" Content="自适应" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="11.5" Click="BtnCameraFitMode_Click" ToolTip="切换自适应 / 铺满"/>
+                    <Button Content="旋转" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="11.5" Click="BtnCameraRotate_Click"/>
+                    <ToggleButton x:Name="BtnCameraMirror" Content="镜像" Style="{StaticResource ToolToggleStyle}" Padding="7,4" FontSize="11.5" Click="BtnCameraMirror_Click"/>
+                    <ToggleButton x:Name="BtnCameraFreeze" Content="定格" Style="{StaticResource ToolToggleStyle}" Padding="7,4" FontSize="11.5" Click="BtnCameraFreeze_Click"/>
+                    <ToggleButton x:Name="BtnScanEnhance" Content="扫描" Style="{StaticResource ToolToggleStyle}" Padding="7,4" FontSize="11.5" Click="BtnScanEnhance_Click" ToolTip="文档扫描增强"/>
+                    <Button Content="导出" Style="{StaticResource ToolButtonStyle}" Padding="7,4" FontSize="11.5" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出高清 PDF"/>
+                    <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="3,0"/>
+                    <Button Content="−" Style="{StaticResource ToolButtonStyle}" Padding="6,3" FontSize="14" Click="BtnCameraZoomOut_Click" ToolTip="缩小画面"/>
+                    <Button x:Name="BtnCameraZoomReset" Content="1.0x" Style="{StaticResource ToolButtonStyle}" Padding="4,4" FontSize="11" Click="BtnCameraZoomReset_Click" ToolTip="重置缩放"/>
+                    <Button Content="+" Style="{StaticResource ToolButtonStyle}" Padding="6,3" FontSize="14" Click="BtnCameraZoomIn_Click" ToolTip="放大画面"/>
+                    <Button Style="{StaticResource ToolButtonStyle}" Padding="6,4" Foreground="#FFEF4444" Click="BtnCloseCamera_Click" ToolTip="关闭展台">
+                        <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- 展台 + PDF 分屏专属左侧上下双半工具栏（与右侧工具栏完全统一风格：上半展台，下半 PDF） -->
+            <Border x:Name="SplitSideToolbar"
+                    Visibility="Collapsed"
+                    Canvas.Left="12"
+                    Canvas.Top="96"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="5,7">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                    <!-- 上半：展台控制 -->
+                    <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复展台画面">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="Pause" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="SplitFreezeLabel" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DocumentSearch" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="扫描" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraRotate_Click" ToolTip="旋转展台 90°">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ArrowRotateClockwise" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="旋转" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnCloseCamera_Click" ToolTip="关闭展台并退出分屏">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DismissCircle" FontSize="17" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                            <TextBlock Text="关展台" FontSize="9.5" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+
+                    <!-- 中间水平分割线 -->
+                    <Rectangle Height="1" Width="34" Fill="{DynamicResource IcaDividerBrush}" Margin="0,7"/>
+
+                    <!-- 下半：PDF 控制 -->
+                    <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="SlideLayout" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="目录" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfPrev_Click" ToolTip="PDF 上一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronLeft" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="上页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfNext_Click" ToolTip="PDF 下一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronRight" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="下页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnClosePdf_Click" ToolTip="关闭 PDF 并退出分屏">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DismissCircle" FontSize="17" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                            <TextBlock Text="关PDF" FontSize="9.5" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
 
             <!-- 极简套索操作气泡（与主工具栏同风格，动态悬浮在选中对象正上方或正下方） -->
             <Border x:Name="LassoActionBar"

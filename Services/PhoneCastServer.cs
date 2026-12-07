@@ -1038,13 +1038,19 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 自动匹配当前握持方向（竖屏 3:4 / 横屏 4:3）+ resizeMode:'none'，确保完整原生传感器视野不裁切！
+  // 显式请求原生 4:3 / 3:4 宽高，避免安卓 Chrome/WebView 在使用 resizeMode:'none' 时退回 1:1 方形流，与定格 4:3 比例严格一致
   var isPortrait = window.innerHeight > window.innerWidth;
   var nativeAspect = isPortrait ? (3 / 4) : (4 / 3);
+  var idealW = isPortrait ? 1200 : 1600;
+  var idealH = isPortrait ? 1600 : 1200;
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, aspectRatio: { ideal: nativeAspect }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: idealW }, height: { ideal: idealH }, aspectRatio: { ideal: nativeAspect }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, aspectRatio: { ideal: nativeAspect } },
       audio: false
     });
     tries.push({
@@ -1053,7 +1059,11 @@ function openCameraStream(preferExactDeviceId) {
     });
   } else {
     tries.push({
-      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: nativeAspect }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: idealW }, height: { ideal: idealH }, aspectRatio: { ideal: nativeAspect }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: nativeAspect }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({

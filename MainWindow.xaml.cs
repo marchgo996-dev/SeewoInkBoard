@@ -261,7 +261,7 @@ public partial class MainWindow : Window
             if (_hasPhoneCastActive || _hasCameraActive)
             {
                 _cameraZoom = z;
-                CameraScaleTransform.ScaleX = _cameraMirrored ? -z : z;
+                CameraScaleTransform.ScaleX = z;
                 CameraScaleTransform.ScaleY = z;
                 CameraPanTransform.X = offset.X;
                 CameraPanTransform.Y = offset.Y;
@@ -370,7 +370,7 @@ public partial class MainWindow : Window
                     ApplyCameraTransform();
                     CameraFeedImage.Visibility = Visibility.Visible;
                     MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
-                    CameraControlBar.Visibility = Visibility.Visible;
+                    UpdateMediaSplitLayout();
                     BtnCameraSwitch.Visibility = Visibility.Collapsed;
                     BtnPhoneQrReopen.Visibility = Visibility.Visible;
                     SetWhiteboardMode(true);
@@ -397,7 +397,7 @@ public partial class MainWindow : Window
                 {
                     _phoneCastFirstFrameReceived = true;
                     MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
-                    CameraControlBar.Visibility = Visibility.Visible;
+                    UpdateMediaSplitLayout();
                     BtnCameraSwitch.Visibility = Visibility.Collapsed;
                     BtnPhoneQrReopen.Visibility = Visibility.Visible;
                     SetWhiteboardMode(true);
@@ -997,15 +997,9 @@ public partial class MainWindow : Window
         }
         PageControlsPanel.Visibility = enabled && !_hasPdfLoaded && !_isA4ScrollMode ? Visibility.Visible : Visibility.Collapsed;
         A4ControlBar.Visibility = enabled && !_hasPdfLoaded && _isA4ScrollMode ? Visibility.Visible : Visibility.Collapsed;
-        PdfControlBar.Visibility = enabled && _hasPdfLoaded ? Visibility.Visible : Visibility.Collapsed;
-        RealignDockAfterLayout();
         PdfSidebar.Visibility = enabled && _hasPdfLoaded && _isPdfSidebarOpen ? Visibility.Visible : Visibility.Collapsed;
         VideoControlBar.Visibility = enabled && _hasVideoBackground ? Visibility.Visible : Visibility.Collapsed;
-        bool showCamBar = enabled && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));
-        bool wasCamBar = CameraControlBar.Visibility == Visibility.Visible;
-        CameraControlBar.Visibility = showCamBar ? Visibility.Visible : Visibility.Collapsed;
-        if (showCamBar && !wasCamBar)
-            FadeInElement(CameraControlBar, 180);
+        UpdateMediaSplitLayout();
         ModeBtnLabel.Text = enabled ? "桌面" : "白板";
 
         if (enabled)

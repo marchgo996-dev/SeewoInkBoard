@@ -444,7 +444,7 @@ public partial class MainWindow
             CameraFeedImage.Visibility = Visibility.Collapsed;
             CameraFeedImage.Source = null;
             MediaBackdropBorder.Visibility = Visibility.Collapsed;
-            CameraControlBar.Visibility = Visibility.Collapsed;
+            UpdateMediaSplitLayout();
         }
         BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
         BtnCameraSwitch.Visibility = Visibility.Visible;
@@ -475,7 +475,7 @@ public partial class MainWindow
             ApplyMediaFitMode();
             CameraFeedImage.Visibility = Visibility.Visible;
             MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
-            CameraControlBar.Visibility = Visibility.Visible;
+            UpdateMediaSplitLayout();
             BtnCameraSwitch.Visibility = Visibility.Visible;
             BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
             CameraNameText.Text = $"📹 {_cameraService.ActiveCameraName}";
@@ -501,7 +501,7 @@ public partial class MainWindow
         CameraFeedImage.Visibility = Visibility.Collapsed;
         CameraFeedImage.Source = null;
         MediaBackdropBorder.Visibility = Visibility.Collapsed;
-        CameraControlBar.Visibility = Visibility.Collapsed;
+        UpdateMediaSplitLayout();
         UpdateStatusBadge();
     }
 
@@ -627,7 +627,8 @@ public partial class MainWindow
         BtnCameraFreeze.IsChecked = frozen;
         _cameraService.IsFrozen = frozen;
         _phoneCastServer.IsFrozen = frozen;
-        BtnCameraFreeze.Content = frozen ? "▶ 恢复" : "❄ 定格";
+        BtnCameraFreeze.Content = frozen ? "恢复" : "定格";
+        SplitFreezeLabel.Text = frozen ? "恢复" : "定格";
 
         if (frozen && _isScanEnhanced && _lastRawLiveFrame != null && _phonePhotoOriginals.Count == 0)
         {
@@ -675,28 +676,66 @@ public partial class MainWindow
         }
     }
 
+    private void BtnSplitCameraFreeze_Click(object sender, RoutedEventArgs e)
+    {
+        bool next = BtnCameraFreeze.IsChecked != true;
+        ApplyFreezeState(next, fromPhone: false);
+    }
+
+    private void BtnSplitScanEnhance_Click(object sender, RoutedEventArgs e)
+    {
+        BtnScanEnhance.IsChecked = BtnScanEnhance.IsChecked != true;
+        BtnScanEnhance_Click(BtnScanEnhance, e);
+    }
+
     private void BtnCameraZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        _cameraZoom = Math.Min(5.0, Math.Round(_cameraZoom + 0.25, 2));
-        ApplyCameraTransform();
+        InkCanvas.SetZoom(Math.Min(3.5, Math.Round(InkCanvas.ZoomFactor + 0.25, 2)));
     }
 
     private void BtnCameraZoomOut_Click(object sender, RoutedEventArgs e)
     {
-        _cameraZoom = Math.Max(0.5, Math.Round(_cameraZoom - 0.25, 2));
-        ApplyCameraTransform();
+        InkCanvas.SetZoom(Math.Max(0.45, Math.Round(InkCanvas.ZoomFactor - 0.25, 2)));
     }
 
     private void ApplyCameraTransform()
     {
         CameraRotateTransform.Angle = _cameraRotation;
-        CameraScaleTransform.ScaleX = _cameraMirrored ? -_cameraZoom : _cameraZoom;
+        CameraMirrorTransform.ScaleX = _cameraMirrored ? -1.0 : 1.0;
+        CameraScaleTransform.ScaleX = _cameraZoom;
         CameraScaleTransform.ScaleY = _cameraZoom;
         MultiPhotoScaleTransform.ScaleX = _cameraZoom;
         MultiPhotoScaleTransform.ScaleY = _cameraZoom;
         if (_isMultiPhotoGridMode && _phonePhotos.Count > 1)
             RebuildMultiPhotoGrid();
         BtnCameraZoomReset.Content = $"{_cameraZoom:0.0}x";
+    }
+
+    private void UpdateMediaSplitLayout()
+    {
+        bool camOn = _isWhiteboardMode && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));
+        bool pdfOrA4On = _isWhiteboardMode && (_hasPdfLoaded || _isA4ScrollMode);
+        bool isSplit = camOn && _hasPdfLoaded;
+
+        if (isSplit)
+        {
+            CameraSplitCol.Width = new GridLength(1, GridUnitType.Star);
+            PdfSplitCol.Width = new GridLength(1, GridUnitType.Star);
+            SplitScreenDivider.Visibility = Visibility.Visible;
+            SplitSideToolbar.Visibility = Visibility.Visible;
+            CameraControlBar.Visibility = Visibility.Collapsed;
+            PdfControlBar.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            CameraSplitCol.Width = camOn ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            PdfSplitCol.Width = pdfOrA4On ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            SplitScreenDivider.Visibility = Visibility.Collapsed;
+            SplitSideToolbar.Visibility = Visibility.Collapsed;
+            CameraControlBar.Visibility = camOn ? Visibility.Visible : Visibility.Collapsed;
+            PdfControlBar.Visibility = (_isWhiteboardMode && _hasPdfLoaded) ? Visibility.Visible : Visibility.Collapsed;
+        }
+        RealignDockAfterLayout();
     }
 
     private async void BtnCloseCamera_Click(object sender, RoutedEventArgs e)

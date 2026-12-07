@@ -2894,12 +2894,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
         using var dc = _overlayLayer.RenderOpen();
         double r = (active || isPalm) ? _activeEraserRadius : Settings.EraserRadius;
 
-        // 统一透明磨砂玻璃橡皮擦样式：半透白玻璃本体 + 主题色外圈 + 白色内高光环（黑板/白纸均清晰可见）
-        dc.DrawEllipse(active ? EraserActiveFillBrush : EraserIdleFillBrush, active ? _eraserOuterPen : _eraserIdleOuterPen, pos, r, r);
-        if (r > 6.0)
-            dc.DrawEllipse(null, EraserInnerRimPen, pos, r - 1.6, r - 1.6);
-        if (active)
-            dc.DrawEllipse(_eraserCenterDotBrush, null, pos, 2.2, 2.2);
+        // 方形板擦形状（随触控接触面积实时等比缩放，透明磨砂本体 + 主题色边框 + 板擦握持装饰线）
+        double w = r * 2.0;
+        double h = r * 1.38;
+        double corner = Math.Clamp(r * 0.22, 4.0, 14.0);
+        Rect rect = new(pos.X - w * 0.5, pos.Y - h * 0.5, w, h);
+
+        dc.DrawRoundedRectangle(active ? EraserActiveFillBrush : EraserIdleFillBrush, active ? _eraserOuterPen : _eraserIdleOuterPen, rect, corner, corner);
+        if (w > 18.0 && h > 14.0)
+        {
+            Rect inner = new(rect.Left + 2.0, rect.Top + 2.0, rect.Width - 4.0, rect.Height - 4.0);
+            dc.DrawRoundedRectangle(null, EraserInnerRimPen, inner, Math.Max(2.0, corner - 1.5), Math.Max(2.0, corner - 1.5));
+            double bandY = rect.Top + h * 0.34;
+            dc.DrawLine(EraserInnerRimPen, new Point(rect.Left + 4.0, bandY), new Point(rect.Right - 4.0, bandY));
+        }
     }
 
     private static readonly Typeface CircleMathTypeface = new(
