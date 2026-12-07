@@ -92,6 +92,7 @@ public partial class SettingsWindow : Window
         SyncMediaFitButtons();
         ChkDarkBackdropMedia.IsChecked = _settings.DarkBackdropForMedia;
         ChkPdfDefaultScroll.IsChecked = _settings.PdfDefaultScrollMode;
+        ChkAllowCameraPdfSplit.IsChecked = _settings.AllowCameraPdfSplitScreen;
 
         // Interaction & Appearance
         SyncStartupModeButtons();
@@ -561,6 +562,7 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _settings.DarkBackdropForMedia = ChkDarkBackdropMedia.IsChecked == true;
         _settings.PdfDefaultScrollMode = ChkPdfDefaultScroll.IsChecked == true;
+        _settings.AllowCameraPdfSplitScreen = ChkAllowCameraPdfSplit.IsChecked == true;
         NotifyChanged();
     }
 
@@ -815,6 +817,7 @@ public partial class SettingsWindow : Window
         _settings.WhiteboardGridOpacity = defaults.WhiteboardGridOpacity;
         _settings.MediaFitMode = defaults.MediaFitMode;
         _settings.DarkBackdropForMedia = defaults.DarkBackdropForMedia;
+        _settings.AllowCameraPdfSplitScreen = defaults.AllowCameraPdfSplitScreen;
         _settings.StartupMode = defaults.StartupMode;
         _settings.HighlighterOpacity = defaults.HighlighterOpacity;
         _settings.DockScaleFactor = defaults.DockScaleFactor;

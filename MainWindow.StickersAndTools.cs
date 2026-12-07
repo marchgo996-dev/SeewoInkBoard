@@ -1300,6 +1300,7 @@ public partial class MainWindow
         LeftTouchWing.Visibility = vis;
         RightTouchWing.Visibility = vis;
         ToolsWingsLabel.Text = _settings.EnableDualSideTouchWings ? "关闭翼栏" : "双侧翼栏";
+        UpdateSideWingOffsets();
     }
 
     private void WingPen_Click(object sender, RoutedEventArgs e)

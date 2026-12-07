@@ -793,11 +793,18 @@
                                             <TextBlock Text="自动将画面四周压暗为深黑衬底，突出手机照片或投屏主体" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
                                         <CheckBox x:Name="ChkPdfDefaultScroll" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="PDF 讲义默认开启连续滚动模式" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="开启后滚轮或双指可直接上下连续滚动 PDF 与批注；关闭则默认按单页翻页" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkAllowCameraPdfSplit" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="展台 / 扫码与 PDF 左右分屏展示" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启时可同时左右 50/50 分屏展示；关闭后不可一起展示，打开其中一个自动关闭另一个" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

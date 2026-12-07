@@ -344,6 +344,8 @@ public sealed class AppSettings
     public MediaFitMode MediaFitMode { get; set; } = MediaFitMode.Uniform;
     public bool DarkBackdropForMedia { get; set; } = true;
     public bool PdfDefaultScrollMode { get; set; } = true;
+    /// <summary>展台/扫码与 PDF 是否允许左右分屏同时展示（关闭时互斥展示，打开其中一个自动关闭另一个）</summary>
+    public bool AllowCameraPdfSplitScreen { get; set; } = true;
     public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
     public double HighlighterOpacity { get; set; } = 0.42;
     public double DockScaleFactor { get; set; } = 1.0;

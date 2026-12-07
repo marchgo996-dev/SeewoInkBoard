@@ -37,8 +37,11 @@ public partial class MainWindow
     {
         try
         {
-            if (_hasPhoneCastActive) StopPhoneCast();
-            if (_hasCameraActive) await StopCameraAsync();
+            if (!_settings.AllowCameraPdfSplitScreen)
+            {
+                if (_hasPhoneCastActive) StopPhoneCast();
+                if (_hasCameraActive) await StopCameraAsync();
+            }
             StopAndClearVideo();
             BgImage.Source = null;
             BgImage.Visibility = Visibility.Collapsed;

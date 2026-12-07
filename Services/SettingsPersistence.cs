@@ -72,6 +72,7 @@ public static class SettingsPersistence
         public MediaFitMode MediaFitMode { get; set; } = MediaFitMode.Uniform;
         public bool DarkBackdropForMedia { get; set; } = true;
         public bool PdfDefaultScrollMode { get; set; } = true;
+        public bool AllowCameraPdfSplitScreen { get; set; } = true;
         public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
         public double HighlighterOpacity { get; set; } = 0.42;
         public double DockScaleFactor { get; set; } = 1.0;
@@ -160,6 +161,7 @@ public static class SettingsPersistence
         settings.MediaFitMode = dto.MediaFitMode;
         settings.DarkBackdropForMedia = dto.DarkBackdropForMedia;
         settings.PdfDefaultScrollMode = dto.PdfDefaultScrollMode;
+        settings.AllowCameraPdfSplitScreen = dto.AllowCameraPdfSplitScreen;
         settings.StartupMode = dto.StartupMode;
         settings.HighlighterOpacity = Math.Clamp(dto.HighlighterOpacity, 0.18, 0.85);
         settings.DockScaleFactor = Math.Clamp(dto.DockScaleFactor, 0.80, 1.25);
@@ -233,6 +235,7 @@ public static class SettingsPersistence
                 MediaFitMode = settings.MediaFitMode,
                 DarkBackdropForMedia = settings.DarkBackdropForMedia,
                 PdfDefaultScrollMode = settings.PdfDefaultScrollMode,
+                AllowCameraPdfSplitScreen = settings.AllowCameraPdfSplitScreen,
                 StartupMode = settings.StartupMode,
                 HighlighterOpacity = settings.HighlighterOpacity,
                 DockScaleFactor = settings.DockScaleFactor,

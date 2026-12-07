@@ -267,11 +267,9 @@ public partial class MainWindow : Window
                 CameraScaleTransform.ScaleY = z;
                 CameraPanTransform.X = offset.X;
                 CameraPanTransform.Y = offset.Y;
-                MultiPhotoScaleTransform.ScaleX = z;
-                MultiPhotoScaleTransform.ScaleY = z;
-                MultiPhotoPanTransform.X = offset.X;
-                MultiPhotoPanTransform.Y = offset.Y;
-                BtnCameraZoomReset.Content = $"{z:0.0}x";
+                string zoomTxt = $"{z:0.0}x";
+                BtnCameraZoomReset.Content = zoomTxt;
+                BtnCameraZoomResetRight.Content = zoomTxt;
             }
 
             if ((_hasPdfLoaded && _isPdfScrollMode) || _isA4ScrollMode)
@@ -362,19 +360,26 @@ public partial class MainWindow : Window
                 MultiPhotoGrid.Visibility = Visibility.Collapsed;
                 CameraFeedImage.Visibility = Visibility.Visible;
                 CameraFeedImage.Source = _lastRawLiveFrame;
-                CameraNameText.Text = $"📱 {_phoneCastServer.ActiveSourceLabel}";
+                CameraNameText.Text = _phoneCastServer.ActiveSourceLabel;
+                CameraNameTextRight.Text = _phoneCastServer.ActiveSourceLabel;
                 if (!_phoneCastFirstFrameReceived)
                 {
                     _phoneCastFirstFrameReceived = true;
+                    if (!_settings.AllowCameraPdfSplitScreen && _hasPdfLoaded)
+                        ClosePdfDocument();
                     _cameraZoom = 1.0;
                     _cameraRotation = 0;
+                    InkCanvas.SetZoom(1.0);
+                    InkCanvas.ResetPanOffset();
                     ApplyMediaFitMode();
                     ApplyCameraTransform();
                     CameraFeedImage.Visibility = Visibility.Visible;
                     MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
                     UpdateMediaSplitLayout();
                     BtnCameraSwitch.Visibility = Visibility.Collapsed;
+                    BtnCameraSwitchRight.Visibility = Visibility.Collapsed;
                     BtnPhoneQrReopen.Visibility = Visibility.Visible;
+                    BtnPhoneQrReopenRight.Visibility = Visibility.Visible;
                     SetWhiteboardMode(true);
                     _phoneCastWindow?.Hide();
                     ShowToast($"已接入{_phoneCastServer.ActiveSourceLabel}，已自适应屏幕大小");
@@ -391,7 +396,11 @@ public partial class MainWindow : Window
                 _phonePhotoIndex = _phonePhotos.Count - 1;
                 if (_phonePhotos.Count >= 2)
                     _isMultiPhotoGridMode = true;
+                if (!_settings.AllowCameraPdfSplitScreen && _hasPdfLoaded)
+                    ClosePdfDocument();
                 _cameraZoom = 1.0;
+                InkCanvas.SetZoom(1.0);
+                InkCanvas.ResetPanOffset();
                 ApplyMediaFitMode();
                 ApplyCameraTransform();
                 ShowCurrentPhonePhoto();
@@ -401,7 +410,9 @@ public partial class MainWindow : Window
                     MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
                     UpdateMediaSplitLayout();
                     BtnCameraSwitch.Visibility = Visibility.Collapsed;
+                    BtnCameraSwitchRight.Visibility = Visibility.Collapsed;
                     BtnPhoneQrReopen.Visibility = Visibility.Visible;
+                    BtnPhoneQrReopenRight.Visibility = Visibility.Visible;
                     SetWhiteboardMode(true);
                     _phoneCastWindow?.Hide();
                 }
@@ -584,6 +595,7 @@ public partial class MainWindow : Window
         ApplyDockDimming(isHovered: false);
         ApplyPptFlipButtonLayout();
         UpdateTouchWingsVisibility();
+        UpdateMediaSplitLayout();
         if (_settings.DockSnapMode != DockSnapMode.Manual)
             SnapDockToEdge(_settings.DockSnapMode, animate: false);
 
@@ -649,7 +661,9 @@ public partial class MainWindow : Window
             : Stretch.Uniform;
         CameraFeedImage.Stretch = stretch;
         BgImage.Stretch = stretch;
-        CameraFitLabel.Text = stretch == Stretch.Uniform ? "自适应" : "铺满";
+        string fitTxt = stretch == Stretch.Uniform ? "自适应" : "铺满";
+        CameraFitLabel.Text = fitTxt;
+        CameraFitLabelRight.Text = fitTxt;
     }
 
     private void ApplyToolbarTheme(ToolbarTheme theme)
@@ -1810,6 +1824,12 @@ public partial class MainWindow : Window
         PptRightFlipBtn.Visibility = Visibility.Collapsed;
         LeftTouchWing.Visibility = Visibility.Collapsed;
         RightTouchWing.Visibility = Visibility.Collapsed;
+        CameraControlBar.Visibility = Visibility.Collapsed;
+        CameraControlBarRight.Visibility = Visibility.Collapsed;
+        PdfSideToolbarLeft.Visibility = Visibility.Collapsed;
+        PdfSideToolbarRight.Visibility = Visibility.Collapsed;
+        SplitSideToolbar.Visibility = Visibility.Collapsed;
+        SplitSideToolbarRight.Visibility = Visibility.Collapsed;
         PdfSidebar.Visibility = Visibility.Collapsed;
         LassoActionBar.Visibility = Visibility.Collapsed;
         _phoneCastWindow?.Hide();
@@ -1971,6 +1991,7 @@ public partial class MainWindow : Window
         }
         if (_wasWhiteboardBeforeCollapse)
             SetWhiteboardMode(true);
+        UpdateMediaSplitLayout();
         ApplyToolMode(_toolBeforeCollapse);
 
         double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);

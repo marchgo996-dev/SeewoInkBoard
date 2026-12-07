@@ -44,60 +44,53 @@
                     <ColumnDefinition x:Name="PdfSplitCol" Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- 左半区：实物展台 / 手机照片 / 实时传屏画面（RenderTransformOrigin="0,0" 与 InkCanvas 严格对齐，缩放定格绝不错位） -->
+                <!-- 左半区：实物展台 / 手机照片 / 实时传屏画面（缩放与平移挂在零边距全尺寸容器 CameraViewportRoot，原点严格对齐 InkCanvas (0,0)，缩放定格绝不错位） -->
                 <Grid x:Name="CameraSplitHost" Grid.Column="0" ClipToBounds="True">
-                    <Image x:Name="CameraFeedImage"
-                           Stretch="Uniform"
-                           HorizontalAlignment="Stretch"
-                           VerticalAlignment="Stretch"
-                           Visibility="Collapsed"
-                           RenderOptions.BitmapScalingMode="Linear"
-                           RenderTransformOrigin="0,0">
-                        <Image.LayoutTransform>
-                            <TransformGroup>
-                                <ScaleTransform x:Name="CameraMirrorTransform" ScaleX="1" ScaleY="1"/>
-                                <RotateTransform x:Name="CameraRotateTransform" Angle="0"/>
-                            </TransformGroup>
-                        </Image.LayoutTransform>
-                        <Image.RenderTransform>
+                    <Grid x:Name="CameraViewportRoot" RenderTransformOrigin="0,0">
+                        <Grid.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform x:Name="CameraScaleTransform" ScaleX="1" ScaleY="1"/>
                                 <TranslateTransform x:Name="CameraPanTransform" X="0" Y="0"/>
                             </TransformGroup>
-                        </Image.RenderTransform>
-                    </Image>
+                        </Grid.RenderTransform>
+                        <Image x:Name="CameraFeedImage"
+                               Stretch="Uniform"
+                               HorizontalAlignment="Stretch"
+                               VerticalAlignment="Stretch"
+                               Visibility="Collapsed"
+                               RenderOptions.BitmapScalingMode="Linear">
+                            <Image.LayoutTransform>
+                                <TransformGroup>
+                                    <ScaleTransform x:Name="CameraMirrorTransform" ScaleX="1" ScaleY="1"/>
+                                    <RotateTransform x:Name="CameraRotateTransform" Angle="0"/>
+                                </TransformGroup>
+                            </Image.LayoutTransform>
+                        </Image>
 
-                    <!-- 多张手机照片同屏展示网格（支持双指拖动平移 + 缩放） -->
-                    <UniformGrid x:Name="MultiPhotoGrid"
-                                 Visibility="Collapsed"
-                                 Margin="24,54,24,116"
-                                 RenderTransformOrigin="0,0">
-                        <UniformGrid.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform x:Name="MultiPhotoScaleTransform" ScaleX="1" ScaleY="1"/>
-                                <TranslateTransform x:Name="MultiPhotoPanTransform" X="0" Y="0"/>
-                            </TransformGroup>
-                        </UniformGrid.RenderTransform>
-                    </UniformGrid>
+                        <!-- 多张手机照片同屏展示网格（随 CameraViewportRoot 与笔迹严格同步缩放平移） -->
+                        <UniformGrid x:Name="MultiPhotoGrid"
+                                     Visibility="Collapsed"
+                                     Margin="24,54,24,116"/>
+                    </Grid>
                 </Grid>
 
-                <!-- 右半区：PDF / A4 分页展示层（RenderTransformOrigin="0,0" 与笔迹严格同步） -->
+                <!-- 右半区：PDF / A4 分页展示层（零边距全尺寸容器严格对齐 InkCanvas (0,0)） -->
                 <Grid x:Name="PdfSplitHost" Grid.Column="1" ClipToBounds="True">
-                    <Image x:Name="PdfSinglePageImage"
-                           Stretch="Uniform"
-                           HorizontalAlignment="Stretch"
-                           VerticalAlignment="Stretch"
-                           Margin="0,12,0,92"
-                           Visibility="Collapsed"
-                           RenderOptions.BitmapScalingMode="Linear"
-                           RenderTransformOrigin="0,0">
-                        <Image.RenderTransform>
+                    <Grid x:Name="PdfSingleViewportRoot" RenderTransformOrigin="0,0">
+                        <Grid.RenderTransform>
                             <TransformGroup>
                                 <ScaleTransform x:Name="PdfSingleScaleTransform" ScaleX="1" ScaleY="1"/>
                                 <TranslateTransform x:Name="PdfSinglePanTransform" X="0" Y="0"/>
                             </TransformGroup>
-                        </Image.RenderTransform>
-                    </Image>
+                        </Grid.RenderTransform>
+                        <Image x:Name="PdfSinglePageImage"
+                               Stretch="Uniform"
+                               HorizontalAlignment="Stretch"
+                               VerticalAlignment="Stretch"
+                               Margin="0,12,0,92"
+                               Visibility="Collapsed"
+                               RenderOptions.BitmapScalingMode="Linear"/>
+                    </Grid>
 
                     <!-- 使用 Canvas 作为宿主以提供无限垂直测量高度，彻底修复多页 PDF / 连续 A4 纸只能显示第一页一部分的裁切 Bug -->
                     <Canvas x:Name="PdfScrollContainer" Visibility="Collapsed" ClipToBounds="True" IsHitTestVisible="False">
@@ -1509,6 +1502,213 @@
                 </ScrollViewer>
             </Border>
 
+            <!-- 展台 & 扫码右侧镜像竖向工具栏（大屏双侧触控，自动避让右侧翼栏不重叠） -->
+            <Border x:Name="CameraControlBarRight"
+                    Visibility="Collapsed"
+                    Canvas.Right="12"
+                    Canvas.Top="64"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="5,7">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="760">
+                    <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                        <TextBlock x:Name="CameraNameTextRight" Text="展台" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" FontSize="10" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,0,0,4" MaxWidth="46" TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="BtnCameraSwitchRight" Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSwitch_Click" ToolTip="切换摄像头">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="CameraSwitch" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="镜头" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnPhoneQrReopenRight" Visibility="Collapsed" Style="{StaticResource IcaDockButtonStyle}" Click="BtnOpenPhoneCast_Click" ToolTip="重新打开手机扫码连接窗口">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="QrCode" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="扫码" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复实时画面">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="Pause" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraFreezeLabelRight" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="DocumentSearch" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="扫描" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraRotate_Click" ToolTip="顺时针旋转 90°">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="ArrowRotateClockwise" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="旋转" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraMirrorRight_Click" ToolTip="水平镜像画面">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="FlipHorizontal" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="镜像" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraFitMode_Click" ToolTip="切换自适应 / 铺满">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="FullScreenMaximize" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraFitLabelRight" Text="自适应" FontSize="9.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出高清 PDF">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
+                        <Button Content="+" Style="{StaticResource ToolButtonStyle}" Width="40" Height="28" Padding="0" FontSize="14" Click="BtnCameraZoomIn_Click" ToolTip="放大画面"/>
+                        <Button x:Name="BtnCameraZoomResetRight" Content="1.0x" Style="{StaticResource ToolButtonStyle}" Width="40" Height="24" Padding="0" FontSize="10.5" Margin="0,2" Click="BtnCameraZoomReset_Click" ToolTip="重置缩放"/>
+                        <Button Content="−" Style="{StaticResource ToolButtonStyle}" Width="40" Height="28" Padding="0" FontSize="14" Click="BtnCameraZoomOut_Click" ToolTip="缩小画面"/>
+                        <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
+                        <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnCloseCamera_Click" ToolTip="关闭展台">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="DismissCircle" FontSize="17" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                                <TextBlock Text="关闭" FontSize="10" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- PDF 单开专属左/右双侧竖向工具栏（大屏双侧触控，自动避让双侧翼栏绝不重叠） -->
+            <Border x:Name="PdfSideToolbarLeft"
+                    Visibility="Collapsed"
+                    Canvas.Left="12"
+                    Canvas.Top="96"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="5,7">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                    <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="SlideLayout" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="目录" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfPrev_Click" ToolTip="PDF 上一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronLeft" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="上页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfNext_Click" ToolTip="PDF 下一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronRight" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="下页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfScrollMode_Click" ToolTip="切换连续滚动 / 单页翻页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DocumentMultiple" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="滚动" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfAddPage_Click" ToolTip="插入空白/横线新页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DocumentAdd" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注高清 PDF">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
+                    <Button Content="+" Style="{StaticResource ToolButtonStyle}" Width="40" Height="28" Padding="0" FontSize="14" Click="BtnPdfZoomIn_Click" ToolTip="放大 PDF"/>
+                    <Button Content="−" Style="{StaticResource ToolButtonStyle}" Width="40" Height="28" Padding="0" FontSize="14" Margin="0,2,0,0" Click="BtnPdfZoomOut_Click" ToolTip="缩小 PDF"/>
+                    <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnClosePdf_Click" ToolTip="关闭 PDF">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DismissCircle" FontSize="17" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                            <TextBlock Text="关闭" FontSize="10" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <Border x:Name="PdfSideToolbarRight"
+                    Visibility="Collapsed"
+                    Canvas.Right="12"
+                    Canvas.Top="96"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="5,7">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                    <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="SlideLayout" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="目录" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfPrev_Click" ToolTip="PDF 上一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronLeft" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="上页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfNext_Click" ToolTip="PDF 下一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronRight" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="下页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfScrollMode_Click" ToolTip="切换连续滚动 / 单页翻页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DocumentMultiple" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="滚动" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfAddPage_Click" ToolTip="插入空白/横线新页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DocumentAdd" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注高清 PDF">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
+                    <Button Content="+" Style="{StaticResource ToolButtonStyle}" Width="40" Height="28" Padding="0" FontSize="14" Click="BtnPdfZoomIn_Click" ToolTip="放大 PDF"/>
+                    <Button Content="−" Style="{StaticResource ToolButtonStyle}" Width="40" Height="28" Padding="0" FontSize="14" Margin="0,2,0,0" Click="BtnPdfZoomOut_Click" ToolTip="缩小 PDF"/>
+                    <Rectangle Height="1" Width="32" Fill="{DynamicResource IcaDividerBrush}" Margin="0,5"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnClosePdf_Click" ToolTip="关闭 PDF">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DismissCircle" FontSize="17" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                            <TextBlock Text="关闭" FontSize="10" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
+
             <!-- 展台 + PDF 分屏专属左侧上下双半工具栏（与右侧工具栏完全统一风格：上半展台，下半 PDF） -->
             <Border x:Name="SplitSideToolbar"
                     Visibility="Collapsed"
@@ -1554,6 +1754,74 @@
                     <Rectangle Height="1" Width="34" Fill="{DynamicResource IcaDividerBrush}" Margin="0,7"/>
 
                     <!-- 下半：PDF 控制 -->
+                    <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="SlideLayout" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="目录" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfPrev_Click" ToolTip="PDF 上一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronLeft" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="上页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfNext_Click" ToolTip="PDF 下一页">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ChevronRight" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="下页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnClosePdf_Click" ToolTip="关闭 PDF 并退出分屏">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DismissCircle" FontSize="17" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                            <TextBlock Text="关PDF" FontSize="9.5" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Border>
+
+            <!-- 展台 + PDF 分屏右侧镜像工具栏（与左侧对称，自动避让右侧翼栏） -->
+            <Border x:Name="SplitSideToolbarRight"
+                    Visibility="Collapsed"
+                    Canvas.Right="12"
+                    Canvas.Top="96"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="5,7">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel Orientation="Vertical" HorizontalAlignment="Center">
+                    <TextBlock Text="展台" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitCameraFreeze_Click" ToolTip="定格 / 恢复展台画面">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="Pause" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock x:Name="SplitFreezeLabelRight" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DocumentSearch" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="扫描" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraRotate_Click" ToolTip="旋转展台 90°">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="ArrowRotateClockwise" FontSize="17" HorizontalAlignment="Center"/>
+                            <TextBlock Text="旋转" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Style="{StaticResource IcaDockButtonStyle}" Foreground="#FFEF4444" Click="BtnCloseCamera_Click" ToolTip="关闭展台并退出分屏">
+                        <StackPanel>
+                            <ic:SymbolIcon Symbol="DismissCircle" FontSize="17" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                            <TextBlock Text="关展台" FontSize="9.5" Foreground="#FFEF4444" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                        </StackPanel>
+                    </Button>
+                    <Rectangle Height="1" Width="34" Fill="{DynamicResource IcaDividerBrush}" Margin="0,7"/>
                     <TextBlock Text="PDF" Foreground="{DynamicResource AccentBrush}" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,0,0,4"/>
                     <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录">
                         <StackPanel>

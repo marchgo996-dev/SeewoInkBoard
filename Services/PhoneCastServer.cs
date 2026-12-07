@@ -1038,19 +1038,19 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 显式请求原生 4:3 / 3:4 宽高，避免安卓 Chrome/WebView 在使用 resizeMode:'none' 时退回 1:1 方形流，与定格 4:3 比例严格一致
-  var isPortrait = window.innerHeight > window.innerWidth;
-  var nativeAspect = isPortrait ? (3 / 4) : (4 / 3);
-  var idealW = isPortrait ? 1200 : 1600;
-  var idealH = isPortrait ? 1600 : 1200;
+  // Android/iOS WebRTC 传感器原生约束始终为横屏宽高（width > height），切勿在竖屏时颠倒宽高，否则安卓 Chrome 会强制裁成 640×640 方形流！
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: idealW }, height: { ideal: idealH }, aspectRatio: { ideal: nativeAspect }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, aspectRatio: { ideal: nativeAspect } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -1059,21 +1059,22 @@ function openCameraStream(preferExactDeviceId) {
     });
   } else {
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: idealW }, height: { ideal: idealH }, aspectRatio: { ideal: nativeAspect }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: nativeAspect }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: facingMode },
+      video: { facingMode: facingMode, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } },
       audio: false
     });
+    tries.push({ video: { width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
     tries.push({ video: true, audio: false });
   }
 
@@ -1081,7 +1082,20 @@ function openCameraStream(preferExactDeviceId) {
   function tryNext(lastErr) {
     if (idx >= tries.length) return Promise.reject(lastErr || new Error('无法打开摄像头'));
     var c = tries[idx++];
-    return getLegacyUserMedia(c).catch(function(err) {
+    return getLegacyUserMedia(c).then(function(stream) {
+      // 二次校验：若部分安卓机型仍回退为 1:1 方形流（如 640×640），立即通过 applyConstraints 强制切回 4:3 原生比例
+      var tracks = stream.getVideoTracks();
+      if (tracks && tracks.length > 0 && typeof tracks[0].getSettings === 'function' && typeof tracks[0].applyConstraints === 'function') {
+        var st = tracks[0].getSettings();
+        if (st && st.width && st.height && Math.abs(st.width - st.height) <= 4) {
+          return tracks[0].applyConstraints({ width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 } })
+            .catch(function() { return tracks[0].applyConstraints({ width: { ideal: 1280 }, height: { ideal: 720 } }); })
+            .catch(function() {})
+            .then(function() { return stream; });
+        }
+      }
+      return stream;
+    }).catch(function(err) {
       if (err && err.name === 'NotAllowedError') throw err;
       return tryNext(err);
     });
@@ -1440,7 +1454,7 @@ function pumpNextFrame() {
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
-    var maxSide = currentMode === 'screen' ? 1080 : (isHdMode ? 1024 : 640);
+    var maxSide = currentMode === 'screen' ? 1080 : (isHdMode ? 1280 : 960);
     var longest = Math.max(vw, vh);
     var scale = longest > maxSide ? (maxSide / longest) : 1;
     var w = Math.round(vw * scale);
