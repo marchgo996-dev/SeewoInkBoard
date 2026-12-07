@@ -377,6 +377,8 @@ public sealed class AppSettings
     public double DockScaleFactor { get; set; } = 1.0;
     public double DockOpacity { get; set; } = 1.0;
     public bool ShowStatusBadge { get; set; } = false;
+    /// <summary>是否在左上角显示实时系统性能监测浮窗（CPU / 系统内存 / 本软件内存 / FPS）</summary>
+    public bool ShowPerfMonitor { get; set; } = false;
     public DockSnapMode DockSnapMode { get; set; } = DockSnapMode.BottomCenter;
     public ToolbarTheme ToolbarTheme { get; set; } = ToolbarTheme.ArtistryLight;
 

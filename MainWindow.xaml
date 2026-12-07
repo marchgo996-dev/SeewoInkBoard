@@ -321,6 +321,42 @@
 
         <!-- Layer 4.5: 大屏左右双侧触控随手翼栏已移入 UiOverlayCanvas，与 PDF/展台侧栏单列上下排布并支持防重叠上下拖动 -->
 
+        <!-- Layer 4.55: 左上角可选系统性能监测浮窗（默认关闭，可在设置中开启；实时显示 CPU / 内存 / 本软件占用 / FPS） -->
+        <Border x:Name="PerfMonitorCard"
+                Visibility="Collapsed"
+                HorizontalAlignment="Left"
+                VerticalAlignment="Top"
+                Margin="16,14,0,0"
+                Background="{DynamicResource IcaDockBgBrush}"
+                BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                BorderThickness="1"
+                CornerRadius="12"
+                Padding="10,5">
+            <Border.Effect>
+                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+            </Border.Effect>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse x:Name="PerfStatusDot" Width="7" Height="7" Fill="#FF22C55E" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                <TextBlock Text="CPU" Foreground="{DynamicResource IcaMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                <TextBlock x:Name="PerfCpuText" Text="0%" Foreground="{DynamicResource IcaTextBrush}" FontFamily="Consolas" FontWeight="SemiBold" FontSize="11.5" Width="32" VerticalAlignment="Center"/>
+                <Rectangle Width="1" Height="12" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0,7,0"/>
+                <TextBlock Text="内存" Foreground="{DynamicResource IcaMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                <TextBlock x:Name="PerfRamText" Text="0%" Foreground="{DynamicResource IcaTextBrush}" FontFamily="Consolas" FontWeight="SemiBold" FontSize="11.5" Width="32" VerticalAlignment="Center"/>
+                <Rectangle Width="1" Height="12" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0,7,0"/>
+                <TextBlock Text="软件" Foreground="{DynamicResource IcaMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                <TextBlock x:Name="PerfAppMemText" Text="0MB" Foreground="{DynamicResource AccentBrush}" FontFamily="Consolas" FontWeight="SemiBold" FontSize="11.5" MinWidth="42" VerticalAlignment="Center"/>
+                <Rectangle Width="1" Height="12" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0,7,0"/>
+                <TextBlock Text="FPS" Foreground="{DynamicResource IcaMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
+                <TextBlock x:Name="PerfFpsText" Text="60" Foreground="{DynamicResource IcaTextBrush}" FontFamily="Consolas" FontWeight="SemiBold" FontSize="11.5" Width="24" VerticalAlignment="Center"/>
+                <Button Width="22" Height="22" Margin="6,0,0,0" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnOptimizeMemory_Click" ToolTip="一键释放内存">
+                    <ic:SymbolIcon Symbol="Broom" FontSize="12"/>
+                </Button>
+                <Button Width="22" Height="22" Margin="2,0,0,0" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePerfMonitor_Click" ToolTip="隐藏性能监测浮窗（可在设置中重新开启）">
+                    <ic:SymbolIcon Symbol="Dismiss" FontSize="11"/>
+                </Button>
+            </StackPanel>
+        </Border>
+
         <!-- Layer 4.6: PDF 讲义侧边栏（GoodNotes 风格极简画廊：缩略图、星标与标签） -->
         <Border x:Name="PdfSidebar"
                 Visibility="Collapsed"

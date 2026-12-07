@@ -80,6 +80,7 @@ public static class SettingsPersistence
         public double DockScaleFactor { get; set; } = 1.0;
         public double DockOpacity { get; set; } = 1.0;
         public bool ShowStatusBadge { get; set; } = false;
+        public bool ShowPerfMonitor { get; set; } = false;
         public DockSnapMode DockSnapMode { get; set; } = DockSnapMode.BottomCenter;
         public ToolbarTheme ToolbarTheme { get; set; } = ToolbarTheme.ArtistryLight;
         public string LastPenColorHex { get; set; } = "#FFEF4444";
@@ -172,6 +173,7 @@ public static class SettingsPersistence
         settings.DockScaleFactor = Math.Clamp(dto.DockScaleFactor, 0.80, 1.25);
         settings.DockOpacity = Math.Clamp(dto.DockOpacity, 0.65, 1.0);
         settings.ShowStatusBadge = dto.ShowStatusBadge;
+        settings.ShowPerfMonitor = dto.ShowPerfMonitor;
         settings.DockSnapMode = dto.DockSnapMode;
         settings.ToolbarTheme = dto.ToolbarTheme;
         settings.LastPenColorHex = string.IsNullOrWhiteSpace(dto.LastPenColorHex) ? "#FFEF4444" : dto.LastPenColorHex;
@@ -248,6 +250,7 @@ public static class SettingsPersistence
                 DockScaleFactor = settings.DockScaleFactor,
                 DockOpacity = settings.DockOpacity,
                 ShowStatusBadge = settings.ShowStatusBadge,
+                ShowPerfMonitor = settings.ShowPerfMonitor,
                 DockSnapMode = settings.DockSnapMode,
                 ToolbarTheme = settings.ToolbarTheme,
                 LastPenColorHex = settings.LastPenColorHex,

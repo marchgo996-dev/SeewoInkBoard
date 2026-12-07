@@ -107,6 +107,7 @@ public partial class SettingsWindow : Window
         ChkFloatingBallAutoHide.IsChecked = _settings.FloatingBallAutoEdgeHide;
         ChkDualSideWings.IsChecked = _settings.EnableDualSideTouchWings;
         ChkShowStatusBadge.IsChecked = _settings.ShowStatusBadge;
+        ChkShowPerfMonitor.IsChecked = _settings.ShowPerfMonitor;
         SyncSnapButtons();
         ChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
         PalmThresholdSlider.Value = _settings.PalmThresholdPx;
@@ -697,6 +698,7 @@ public partial class SettingsWindow : Window
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
         _settings.ConfirmBeforeDeleteSticker = ChkConfirmDeleteSticker.IsChecked == true;
         _settings.ShowStatusBadge = ChkShowStatusBadge.IsChecked == true;
+        _settings.ShowPerfMonitor = ChkShowPerfMonitor.IsChecked == true;
         _settings.ShowDockButtonLabels = ChkShowDockLabels.IsChecked == true;
         _settings.DimDockInCursorMode = ChkDimDockCursor.IsChecked == true;
         _settings.FloatingBallAutoEdgeHide = ChkFloatingBallAutoHide.IsChecked == true;
@@ -865,6 +867,7 @@ public partial class SettingsWindow : Window
         _settings.DockScaleFactor = defaults.DockScaleFactor;
         _settings.DockOpacity = defaults.DockOpacity;
         _settings.ShowStatusBadge = defaults.ShowStatusBadge;
+        _settings.ShowPerfMonitor = defaults.ShowPerfMonitor;
         _settings.DockSnapMode = defaults.DockSnapMode;
         _settings.ToolbarTheme = defaults.ToolbarTheme;
         _settings.LastPenColorHex = defaults.LastPenColorHex;

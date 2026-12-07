@@ -135,6 +135,34 @@ public partial class MainWindow : Window
 
     private readonly double[] _videoSpeeds = { 0.5, 1.0, 1.5, 2.0 };
     private int _videoSpeedIndex = 1;
+
+    // 左上角系统性能监测浮窗状态（仅在开启时采样，关闭零开销）
+    private DispatcherTimer? _perfMonitorTimer;
+    private bool _perfRenderHooked;
+    private int _perfFrameCount;
+    private ulong _prevSysIdle;
+    private ulong _prevSysKernel;
+    private ulong _prevSysUser;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetSystemTimes(out ulong lpIdleTime, out ulong lpKernelTime, out ulong lpUserTime);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct MemoryStatusEx
+    {
+        public uint dwLength;
+        public uint dwMemoryLoad;
+        public ulong ullTotalPhys;
+        public ulong ullAvailPhys;
+        public ulong ullTotalPageFile;
+        public ulong ullAvailPageFile;
+        public ulong ullTotalVirtual;
+        public ulong ullAvailVirtual;
+        public ulong ullAvailExtendedVirtual;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
     private readonly DispatcherTimer _videoProgressTimer;
     private readonly DispatcherTimer _toastTimer;
     private readonly DispatcherTimer _colorLongPressTimer;
@@ -586,6 +614,7 @@ public partial class MainWindow : Window
         DockScale.ScaleX = scale;
         DockScale.ScaleY = scale;
         StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePerfMonitorVisibility();
 
         double corner = Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
         DockCapsule1.CornerRadius = new CornerRadius(corner);
@@ -1825,6 +1854,8 @@ public partial class MainWindow : Window
         ApplyToolMode(ToolMode.Cursor);
 
         StatusBadge.Visibility = Visibility.Collapsed;
+        PerfMonitorCard.Visibility = Visibility.Collapsed;
+        StopPerfMonitorSampling();
         ToastBadge.Visibility = Visibility.Collapsed;
         SpotlightLayer.Visibility = Visibility.Collapsed;
         PptLeftFlipBtn.Visibility = Visibility.Collapsed;
@@ -1990,6 +2021,7 @@ public partial class MainWindow : Window
         FloatingBall.Visibility = Visibility.Collapsed;
         DockContainer.Visibility = Visibility.Visible;
         StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
+        UpdatePerfMonitorVisibility();
         UpdateTouchWingsVisibility();
         if (_isPptActive)
         {
@@ -2012,8 +2044,107 @@ public partial class MainWindow : Window
         DockContainer.BeginAnimation(OpacityProperty, fade);
     }
 
+    private void UpdatePerfMonitorVisibility()
+    {
+        bool show = _settings.ShowPerfMonitor && FloatingBall.Visibility != Visibility.Visible;
+        PerfMonitorCard.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (!show)
+        {
+            StopPerfMonitorSampling();
+            return;
+        }
+
+        double top = _settings.ShowStatusBadge ? 52.0 : 14.0;
+        PerfMonitorCard.Margin = new Thickness(16, top, 0, 0);
+        StartPerfMonitorSampling();
+    }
+
+    private void StartPerfMonitorSampling()
+    {
+        if (!_perfRenderHooked)
+        {
+            _perfFrameCount = 0;
+            CompositionTarget.Rendering += PerfMonitor_OnRendering;
+            _perfRenderHooked = true;
+        }
+
+        if (_perfMonitorTimer == null)
+        {
+            _perfMonitorTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _perfMonitorTimer.Tick += (_, _) => SampleAndRenderPerfMonitor();
+        }
+
+        if (!_perfMonitorTimer.IsEnabled)
+        {
+            GetSystemTimes(out _prevSysIdle, out _prevSysKernel, out _prevSysUser);
+            SampleAndRenderPerfMonitor();
+            _perfMonitorTimer.Start();
+        }
+    }
+
+    private void StopPerfMonitorSampling()
+    {
+        _perfMonitorTimer?.Stop();
+        if (_perfRenderHooked)
+        {
+            CompositionTarget.Rendering -= PerfMonitor_OnRendering;
+            _perfRenderHooked = false;
+        }
+    }
+
+    private void PerfMonitor_OnRendering(object? sender, EventArgs e)
+    {
+        _perfFrameCount++;
+    }
+
+    private void SampleAndRenderPerfMonitor()
+    {
+        int cpuPct = 0;
+        if (GetSystemTimes(out ulong idle, out ulong kernel, out ulong user))
+        {
+            ulong dIdle = idle - _prevSysIdle;
+            ulong dKernel = kernel - _prevSysKernel;
+            ulong dUser = user - _prevSysUser;
+            ulong total = dKernel + dUser;
+            if (total > 0)
+                cpuPct = (int)Math.Clamp(Math.Round((total - dIdle) * 100.0 / total), 0, 100);
+            _prevSysIdle = idle;
+            _prevSysKernel = kernel;
+            _prevSysUser = user;
+        }
+
+        int ramPct = 0;
+        var mem = new MemoryStatusEx { dwLength = (uint)Marshal.SizeOf<MemoryStatusEx>() };
+        if (GlobalMemoryStatusEx(ref mem))
+            ramPct = (int)mem.dwMemoryLoad;
+
+        long appMb = System.Diagnostics.Process.GetCurrentProcess().WorkingSet64 / (1024 * 1024);
+        int fps = Math.Clamp(_perfFrameCount, 0, 240);
+        _perfFrameCount = 0;
+
+        PerfCpuText.Text = $"{cpuPct}%";
+        PerfRamText.Text = $"{ramPct}%";
+        PerfAppMemText.Text = $"{appMb}MB";
+        PerfFpsText.Text = $"{fps}";
+
+        int peak = Math.Max(cpuPct, ramPct);
+        Color dotColor = peak >= 85
+            ? Color.FromRgb(239, 68, 68)
+            : (peak >= 65 ? Color.FromRgb(245, 158, 11) : Color.FromRgb(34, 197, 94));
+        PerfStatusDot.Fill = new SolidColorBrush(dotColor);
+    }
+
+    private void BtnClosePerfMonitor_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.ShowPerfMonitor = false;
+        SettingsPersistence.Save(_settings);
+        UpdatePerfMonitorVisibility();
+        ShowToast("已隐藏性能监测浮窗（可在设置中重新开启）");
+    }
+
     private void BtnExit_Click(object sender, RoutedEventArgs e)
     {
+        StopPerfMonitorSampling();
         StopAndClearVideo();
         Close();
     }

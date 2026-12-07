@@ -955,11 +955,18 @@
                                             <TextBlock Text="在屏幕左右边缘悬浮笔/橡皮/撤销/翻页条，65~86 寸教室大屏站在两侧随手操作" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkShowStatusBadge" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="显示左上角模式状态指示胶囊" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="关闭后画面更极致纯净，仅保留底部悬浮工具栏" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkShowPerfMonitor" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="显示左上角系统性能监测浮窗" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="实时监测 CPU 占用、系统内存、本软件内存与渲染 FPS，并支持一键清理内存" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>
