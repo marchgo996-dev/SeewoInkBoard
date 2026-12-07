@@ -637,6 +637,8 @@ public partial class MainWindow
         BtnCameraMirror_Click(BtnCameraMirror, e);
     }
 
+    private CancellationTokenSource? _scanEnhanceCts;
+
     private void BtnCameraTakePhoto_Click(object sender, RoutedEventArgs e)
     {
         BtnCameraFreeze.IsChecked = false;
@@ -648,8 +650,9 @@ public partial class MainWindow
         }
 
         _phonePhotoOriginals.Add(snap);
-        _phonePhotos.Add(_isScanEnhanced ? DocumentScanEnhancer.Enhance(snap) : snap);
-        _phonePhotoIndex = _phonePhotos.Count - 1;
+        _phonePhotos.Add(snap);
+        int capturedIdx = _phonePhotos.Count - 1;
+        _phonePhotoIndex = capturedIdx;
         _isViewingCapturedPhoto = true;
         _isMultiPhotoGridMode = false;
         ShowCurrentPhonePhoto();
@@ -660,6 +663,26 @@ public partial class MainWindow
         CameraPhotoSidebar.Visibility = Visibility.Visible;
         RebuildCameraPhotoSidebar();
         ShowToast($"已拍照保存（共 {_phonePhotos.Count} 张），可在左侧相册随时切换");
+
+        if (_isScanEnhanced)
+        {
+            _ = Task.Run(() => DocumentScanEnhancer.Enhance(snap)).ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully && t.Result != null)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if (_isScanEnhanced && capturedIdx >= 0 && capturedIdx < _phonePhotos.Count)
+                        {
+                            _phonePhotos[capturedIdx] = t.Result;
+                            if (_isViewingCapturedPhoto && _phonePhotoIndex == capturedIdx)
+                                ShowCurrentPhonePhoto();
+                            RebuildCameraPhotoSidebar();
+                        }
+                    });
+                }
+            });
+        }
     }
 
     private void BtnCameraSidebar_Click(object sender, RoutedEventArgs e)
@@ -861,31 +884,128 @@ public partial class MainWindow
         ApplyScanEnhanceState(BtnScanEnhance.IsChecked == true);
     }
 
-    private void ApplyScanEnhanceState(bool enhanced)
+    private void StartScanSweepAnimation()
+    {
+        double h = CameraSplitHost.ActualHeight > 60 ? CameraSplitHost.ActualHeight : (ActualHeight > 60 ? ActualHeight : 900.0);
+        ScanSweepOverlay.Visibility = Visibility.Visible;
+        ScanSweepOverlay.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+
+        var sweep = new DoubleAnimation(-96.0, h + 16.0, TimeSpan.FromMilliseconds(920))
+        {
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        ScanSweepTranslate.BeginAnimation(TranslateTransform.YProperty, sweep);
+    }
+
+    private void StopScanSweepAnimation()
+    {
+        if (ScanSweepOverlay.Visibility != Visibility.Visible) return;
+        var fade = new DoubleAnimation(ScanSweepOverlay.Opacity, 0, TimeSpan.FromMilliseconds(220));
+        fade.Completed += (_, _) =>
+        {
+            ScanSweepTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+            ScanSweepOverlay.Visibility = Visibility.Collapsed;
+        };
+        ScanSweepOverlay.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private async void ApplyScanEnhanceState(bool enhanced)
     {
         _isScanEnhanced = enhanced;
         BtnScanEnhance.IsChecked = enhanced;
 
+        try { _scanEnhanceCts?.Cancel(); } catch { }
+        _scanEnhanceCts?.Dispose();
+        _scanEnhanceCts = new CancellationTokenSource();
+        CancellationToken ct = _scanEnhanceCts.Token;
+
         if (_phonePhotoOriginals.Count > 0)
         {
-            _phonePhotos.Clear();
-            foreach (var raw in _phonePhotoOriginals)
-                _phonePhotos.Add(enhanced ? DocumentScanEnhancer.Enhance(raw) : raw);
-            ShowCurrentPhonePhoto();
-            ShowToast(enhanced ? "已开启文档扫描增强（纸底漂白 + 字迹锐化）" : "已恢复照片原图");
+            if (!enhanced)
+            {
+                StopScanSweepAnimation();
+                _phonePhotos.Clear();
+                foreach (var raw in _phonePhotoOriginals)
+                    _phonePhotos.Add(raw);
+                ShowCurrentPhonePhoto();
+                RebuildCameraPhotoSidebar();
+                ShowToast("已恢复照片原图");
+                return;
+            }
+
+            // 后台异步逐张增强 + GPU 合成激光扫光动效（优先增强当前正在看的照片，绝不卡死主线程）
+            var originals = _phonePhotoOriginals.ToList();
+            int curIdx = Math.Clamp(_phonePhotoIndex, 0, originals.Count - 1);
+            StartScanSweepAnimation();
+            ShowToast(originals.Count > 1 ? $"正在后台扫描增强 {originals.Count} 张照片..." : "正在应用文档扫描增强...");
+
+            // 1. 优先处理当前展示的照片，立即可见
+            try
+            {
+                var firstEnhanced = await Task.Run(() => DocumentScanEnhancer.Enhance(originals[curIdx]), ct);
+                if (ct.IsCancellationRequested) return;
+                if (curIdx < _phonePhotos.Count)
+                {
+                    _phonePhotos[curIdx] = firstEnhanced;
+                    if (_isViewingCapturedPhoto && _phonePhotoIndex == curIdx)
+                        ShowCurrentPhonePhoto();
+                }
+
+                // 2. 后台逐张增强其余照片，每张处理完平滑更新缩略图
+                for (int i = 0; i < originals.Count; i++)
+                {
+                    if (ct.IsCancellationRequested) return;
+                    if (i == curIdx) continue;
+                    int idx = i;
+                    var bmp = await Task.Run(() => DocumentScanEnhancer.Enhance(originals[idx]), ct);
+                    if (ct.IsCancellationRequested) return;
+                    if (idx < _phonePhotos.Count)
+                        _phonePhotos[idx] = bmp;
+                }
+
+                if (!ct.IsCancellationRequested)
+                {
+                    if (_isMultiPhotoGridMode)
+                        ShowCurrentPhonePhoto();
+                    RebuildCameraPhotoSidebar();
+                    ShowToast($"已完成 {originals.Count} 张文档扫描增强（纸底漂白 + 字迹锐化）");
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                StopScanSweepAnimation();
+            }
             return;
         }
 
         if (_lastRawLiveFrame != null)
         {
-            if (enhanced && BtnCameraFreeze.IsChecked != true)
+            var rawLive = _lastRawLiveFrame;
+            if (!enhanced)
             {
-                ApplyFreezeState(true, fromPhone: false);
+                StopScanSweepAnimation();
+                CameraFeedImage.Source = rawLive;
+                ShowToast("已恢复原画");
+                return;
             }
-            CameraFeedImage.Source = enhanced
-                ? DocumentScanEnhancer.Enhance(_lastRawLiveFrame)
-                : _lastRawLiveFrame;
-            ShowToast(enhanced ? "已定格并应用文档扫描增强" : "已恢复原画");
+
+            StartScanSweepAnimation();
+            try
+            {
+                var enhancedLive = await Task.Run(() => DocumentScanEnhancer.Enhance(rawLive), ct);
+                if (!ct.IsCancellationRequested)
+                {
+                    CameraFeedImage.Source = enhancedLive;
+                    ShowToast("已应用文档扫描增强");
+                }
+            }
+            catch (OperationCanceledException) { }
+            finally
+            {
+                StopScanSweepAnimation();
+            }
         }
     }
 
@@ -1225,10 +1345,13 @@ public partial class MainWindow
 
     private async void BtnCloseCamera_Click(object sender, RoutedEventArgs e)
     {
+        string? saved = InkArchiveService.ArchiveSnapshot("camera", new[] { InkCanvas.CurrentPage });
         if (_hasPhoneCastActive)
             StopPhoneCast();
         if (_hasCameraActive)
             await StopCameraAsync();
+        if (saved != null)
+            ShowToast("已自动保存展台笔迹，可在「工具 → 导入笔迹」恢复");
     }
 
     private async void BtnClearMediaBg_Click(object sender, RoutedEventArgs e)

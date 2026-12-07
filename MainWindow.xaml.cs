@@ -557,6 +557,7 @@ public partial class MainWindow : Window
         _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
         _memoryOptimizer.AutoThresholdMb = _settings.AutoMemoryThresholdMb;
         _memoryOptimizer.Start();
+        RestoreAutoSavedSession();
 
         switch (_settings.StartupMode)
         {
@@ -754,6 +755,12 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        try
+        {
+            InkArchiveService.AutoSaveSession(_screenPage, _boardPages, _currentBoardPageIndex);
+        }
+        catch { }
+        StopPerfMonitorSampling();
         SettingsPersistence.Save(_settings);
         _ = _cameraService.StopAsync();
         _phoneCastServer.Dispose();
@@ -2159,6 +2166,113 @@ public partial class MainWindow : Window
         SettingsPersistence.Save(_settings);
         UpdatePerfMonitorVisibility();
         ShowToast("已隐藏性能监测浮窗（可在设置中重新开启）");
+    }
+
+    private void RestoreAutoSavedSession()
+    {
+        var loaded = InkArchiveService.TryLoadLatestSession();
+        if (loaded == null) return;
+        var (screen, boards, curIdx) = loaded.Value;
+
+        if (screen != null && screen.Strokes.Count > 0)
+        {
+            _screenPage.Strokes.Clear();
+            _screenPage.Strokes.AddRange(screen.Strokes);
+            _screenPage.ZoomFactor = screen.ZoomFactor;
+            _screenPage.PanOffset = screen.PanOffset;
+        }
+
+        if (boards.Count > 0)
+        {
+            _boardPages.Clear();
+            _boardPages.AddRange(boards);
+            _currentBoardPageIndex = Math.Clamp(curIdx, 0, _boardPages.Count - 1);
+            PageIndicatorText.Text = $"{_currentBoardPageIndex + 1} / {_boardPages.Count}";
+        }
+    }
+
+    private void BtnExportInk_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        var dlg = new SaveFileDialog
+        {
+            Title = "导出矢量笔迹存档",
+            Filter = "SeewoInkBoard 笔迹文件 (*.seewoink)|*.seewoink|所有文件 (*.*)|*.*",
+            FileName = $"笔迹存档_{DateTime.Now:yyyyMMdd_HHmm}.seewoink",
+            DefaultExt = ".seewoink"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        var exportPages = new List<WhiteboardPage>(_boardPages);
+        if (_hasPdfLoaded)
+        {
+            var pdfPage = _isPdfScrollMode ? _pdfScrollInkPage : GetOrCreatePdfSinglePage(_pdfCurrentPageIndex);
+            if (pdfPage.Strokes.Count > 0) exportPages.Add(pdfPage);
+        }
+        else if (_isA4ScrollMode && _a4ScrollInkPage.Strokes.Count > 0)
+        {
+            exportPages.Add(_a4ScrollInkPage);
+        }
+
+        bool ok = InkArchiveService.ExportToFile(dlg.FileName, _screenPage, exportPages, _currentBoardPageIndex);
+        ShowToast(ok ? $"已导出矢量笔迹至 {System.IO.Path.GetFileName(dlg.FileName)}" : "导出笔迹失败");
+    }
+
+    private void BtnImportInk_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        Directory.CreateDirectory(InkArchiveService.AutosaveDir);
+        var dlg = new OpenFileDialog
+        {
+            Title = "导入矢量笔迹存档（默认打开自动保存目录）",
+            Filter = "SeewoInkBoard 笔迹文件 (*.seewoink)|*.seewoink|所有文件 (*.*)|*.*",
+            InitialDirectory = InkArchiveService.AutosaveDir
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        var loaded = InkArchiveService.ImportFromFile(dlg.FileName);
+        if (loaded == null)
+        {
+            ShowToast("无法解析该笔迹文件");
+            return;
+        }
+
+        var (screen, boards, curIdx) = loaded.Value;
+        int importedStrokes = 0;
+
+        if (screen != null && screen.Strokes.Count > 0)
+        {
+            _screenPage.Strokes.Clear();
+            _screenPage.Strokes.AddRange(screen.Strokes);
+            importedStrokes += screen.Strokes.Count;
+        }
+
+        if (boards.Count > 0)
+        {
+            if (_isWhiteboardMode || (screen == null || screen.Strokes.Count == 0))
+            {
+                _boardPages.Clear();
+                _boardPages.AddRange(boards);
+                _currentBoardPageIndex = Math.Clamp(curIdx, 0, _boardPages.Count - 1);
+                importedStrokes += boards.Sum(p => p.Strokes.Count);
+                SetWhiteboardMode(true);
+                InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+                PageIndicatorText.Text = $"{_currentBoardPageIndex + 1} / {_boardPages.Count}";
+            }
+            else
+            {
+                _boardPages.Clear();
+                _boardPages.AddRange(boards);
+                _currentBoardPageIndex = Math.Clamp(curIdx, 0, _boardPages.Count - 1);
+                importedStrokes += boards.Sum(p => p.Strokes.Count);
+            }
+        }
+        else if (!_isWhiteboardMode)
+        {
+            InkCanvas.SetPage(_screenPage);
+        }
+
+        ShowToast($"已导入 {importedStrokes} 条笔迹（{System.IO.Path.GetFileName(dlg.FileName)}）");
     }
 
     private void BtnExit_Click(object sender, RoutedEventArgs e)

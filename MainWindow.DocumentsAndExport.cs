@@ -714,6 +714,12 @@ public partial class MainWindow
 
     private void ClosePdfDocument()
     {
+        var pdfInkToSave = new List<WhiteboardPage>();
+        if (_pdfScrollInkPage.Strokes.Count > 0) pdfInkToSave.Add(_pdfScrollInkPage);
+        foreach (var kv in _pdfSingleInkPages.OrderBy(k => k.Key))
+            if (kv.Value.Strokes.Count > 0) pdfInkToSave.Add(kv.Value);
+        string? savedPdfInk = InkArchiveService.ArchiveSnapshot("pdf", pdfInkToSave);
+
         _hasPdfLoaded = false;
         InkCanvas.IsScrollDocumentActive = _isA4ScrollMode;
         _pdfService?.Close();
@@ -733,6 +739,8 @@ public partial class MainWindow
         _pdfPageTags.Clear();
         if (!_hasCameraActive && !_hasPhoneCastActive)
             MediaBackdropBorder.Visibility = Visibility.Collapsed;
+        if (savedPdfInk != null)
+            ShowToast("已自动保存 PDF 批注笔迹，可在「工具 → 导入笔迹」恢复");
     }
 
     #endregion
@@ -898,11 +906,12 @@ public partial class MainWindow
 
     private void BtnExitA4Mode_Click(object sender, RoutedEventArgs e)
     {
+        string? savedA4 = InkArchiveService.ArchiveSnapshot("a4", new[] { _a4ScrollInkPage });
         _isA4ScrollMode = false;
         _isPromptingFirstA4Page = false;
         RefreshCurrentBoardPageVisual();
         UpdateToolbarState();
-        ShowToast("已退出 A4 分页模式");
+        ShowToast(savedA4 != null ? "已退出 A4 模式并自动保存笔迹" : "已退出 A4 分页模式");
     }
 
     private void PaperBgColor_Click(object sender, RoutedEventArgs e)

@@ -72,6 +72,23 @@
                                      Visibility="Collapsed"
                                      Margin="24,54,24,116"/>
                     </Grid>
+
+                    <!-- 文档扫描增强 GPU 合成激光扫光动效（纯 TranslateTransform + Opacity，60FPS 零卡顿） -->
+                    <Grid x:Name="ScanSweepOverlay" Visibility="Collapsed" IsHitTestVisible="False" Opacity="0">
+                        <Border x:Name="ScanSweepBeam" Height="92" VerticalAlignment="Top" HorizontalAlignment="Stretch">
+                            <Border.RenderTransform>
+                                <TranslateTransform x:Name="ScanSweepTranslate" Y="-100"/>
+                            </Border.RenderTransform>
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                                    <GradientStop Color="#0038BDF8" Offset="0"/>
+                                    <GradientStop Color="#3838BDF8" Offset="0.72"/>
+                                    <GradientStop Color="#CC38BDF8" Offset="0.96"/>
+                                    <GradientStop Color="#FFFFFFFF" Offset="1.0"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Grid>
                 </Grid>
 
                 <!-- 右半区：PDF / A4 分页展示层（零边距全尺寸容器严格对齐 InkCanvas (0,0)） -->
@@ -860,6 +877,18 @@
                                 <StackPanel HorizontalAlignment="Center">
                                     <ic:SymbolIcon Symbol="Camera" FontSize="20" HorizontalAlignment="Center"/>
                                     <TextBlock Text="截屏" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnExportInk_Click" ToolTip="将当前桌面与白板矢量笔迹导出为 .seewoink 文件">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Save" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="导出笔迹" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnImportInk_Click" ToolTip="导入 .seewoink 笔迹文件（含自动保存的历史 PDF/展台/A4/白板笔迹）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="FolderOpen" FontSize="20" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="导入笔迹" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
                                 </StackPanel>
                             </Button>
                         </UniformGrid>

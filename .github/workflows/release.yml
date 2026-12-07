@@ -1,0 +1,49 @@
+name: Build & Publish Win10 Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-win10-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish self-contained Win10 x64 single-file
+        run: |
+          dotnet publish SeewoInkBoard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o publish_out
+
+      - name: Package ZIP
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if (-not $tag -or -not $tag.StartsWith("v")) { $tag = "v1.2.0" }
+          Compress-Archive -Path "publish_out\*" -DestinationPath "SeewoInkBoard-$tag-win10-x64.zip" -Force
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: SeewoInkBoard-*-win10-x64.zip
+          generate_release_notes: true
+          name: SeewoInkBoard ${{ github.ref_name }} (Windows 10/11 免安装独立版)
+          body: |
+            ### SeewoInkBoard ${{ github.ref_name }}（兼容 Windows 10 1809+ / Windows 11 x64，免装 .NET 运行库，解压即用）
+
+            **本次核心更新：**
+            - 手机扫码高清升级至 1920px 全画幅 + `resizeMode:'none'` 原生 4:3 无裁切视野，完整重组 WebSocket 分片彻底消除底部灰条
+            - 实时展台/扫码下画笔改为低优先级后台刷帧 + 书写节流，批注丝滑不卡顿
+            - 「定格」升级为「拍照」+ 仿 PDF 左侧拍照相册栏，多张照片扫描增强改为后台逐张异步处理 + GPU 激光扫光动效（绝不卡死）
+            - 新增 `.seewoink` 矢量笔迹导出/导入，关闭 PDF / 展台 / A4 自动存档笔迹，关闭软件自动保存桌面与白板笔迹并在下次启动自动恢复
+            - 竖向方形板擦、左上角可选系统性能监测浮窗（CPU/内存/FPS）、双侧翼栏防重叠与高低同步拖动
