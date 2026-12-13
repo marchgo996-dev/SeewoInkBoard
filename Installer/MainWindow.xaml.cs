@@ -20,7 +20,7 @@ public partial class MainWindow : Window
         InstallPathBox.Text = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs",
-            "SeewoInkBoard");
+            "InkFlow");
     }
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -39,12 +39,12 @@ public partial class MainWindow : Window
     {
         var dlg = new OpenFolderDialog
         {
-            Title = "选择 SeewoInkBoard 安装目录",
+            Title = "选择 InkFlow 安装目录",
             InitialDirectory = InstallPathBox.Text
         };
         if (dlg.ShowDialog(this) == true && !string.IsNullOrWhiteSpace(dlg.FolderName))
         {
-            InstallPathBox.Text = Path.Combine(dlg.FolderName, "SeewoInkBoard");
+            InstallPathBox.Text = Path.Combine(dlg.FolderName, "InkFlow");
         }
     }
 
@@ -82,19 +82,22 @@ public partial class MainWindow : Window
             InstallProgress.Value = 5;
             await Task.Run(() =>
             {
-                foreach (var p in Process.GetProcessesByName("SeewoInkBoard"))
+                foreach (string procName in new[] { "InkFlow", "SeewoInkBoard" })
                 {
-                    try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    foreach (var p in Process.GetProcessesByName(procName))
+                    {
+                        try { p.Kill(); p.WaitForExit(1500); } catch { }
+                    }
                 }
             });
 
-            StatusText.Text = "正在解压 SeewoInkBoard 核心文件...";
+            StatusText.Text = "正在解压 InkFlow 核心文件...";
             await Task.Run(() => ExtractPayload(targetDir, pct =>
             {
                 Dispatcher.Invoke(() => InstallProgress.Value = 10 + pct * 75);
             }));
 
-            _installedExePath = Path.Combine(targetDir, "SeewoInkBoard.exe");
+            _installedExePath = Path.Combine(targetDir, "InkFlow.exe");
 
             StatusText.Text = "正在创建快捷方式与卸载脚本...";
             InstallProgress.Value = 90;
@@ -103,15 +106,15 @@ public partial class MainWindow : Window
                 string uninstallBat = WriteUninstaller(targetDir);
                 if (createDesktop)
                 {
-                    string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "SeewoInkBoard 教学白板.lnk");
-                    CreateShortcut(desktopLnk, _installedExePath, targetDir, "SeewoInkBoard 类希沃笔锋教学白板");
+                    string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "InkFlow 流墨教学白板.lnk");
+                    CreateShortcut(desktopLnk, _installedExePath, targetDir, "InkFlow 流墨教学白板（希沃适配版）");
                 }
                 if (createStartMenu)
                 {
-                    string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "SeewoInkBoard");
+                    string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "InkFlow");
                     Directory.CreateDirectory(startDir);
-                    CreateShortcut(Path.Combine(startDir, "SeewoInkBoard 教学白板.lnk"), _installedExePath, targetDir, "SeewoInkBoard 类希沃笔锋教学白板");
-                    CreateShortcut(Path.Combine(startDir, "卸载 SeewoInkBoard.lnk"), uninstallBat, targetDir, "卸载 SeewoInkBoard");
+                    CreateShortcut(Path.Combine(startDir, "InkFlow 流墨教学白板.lnk"), _installedExePath, targetDir, "InkFlow 流墨教学白板（希沃适配版）");
+                    CreateShortcut(Path.Combine(startDir, "卸载 InkFlow.lnk"), uninstallBat, targetDir, "卸载 InkFlow");
                 }
                 RegisterUninstallEntry(targetDir, _installedExePath, uninstallBat);
             });
@@ -165,20 +168,20 @@ public partial class MainWindow : Window
     private static string WriteUninstaller(string targetDir)
     {
         string uninstallPath = Path.Combine(targetDir, "Uninstall.cmd");
-        string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "SeewoInkBoard 教学白板.lnk");
-        string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "SeewoInkBoard");
+        string desktopLnk = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), "InkFlow 流墨教学白板.lnk");
+        string startDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), "InkFlow");
 
         string script = $"""
             @echo off
             chcp 65001 >nul
-            echo 正在卸载 SeewoInkBoard...
-            taskkill /F /IM SeewoInkBoard.exe >nul 2>&1
+            echo 正在卸载 InkFlow...
+            taskkill /F /IM InkFlow.exe >nul 2>&1
             timeout /t 1 /nobreak >nul
             del /F /Q "{desktopLnk}" >nul 2>&1
             rmdir /S /Q "{startDir}" >nul 2>&1
-            reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SeewoInkBoard" /f >nul 2>&1
+            reg delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\InkFlow" /f >nul 2>&1
             start "" /b cmd /c "timeout /t 1 /nobreak >nul & rmdir /S /Q "{targetDir}""
-            echo SeewoInkBoard 已卸载完成。
+            echo InkFlow 已卸载完成。
             """;
         File.WriteAllText(uninstallPath, script);
         return uninstallPath;
@@ -199,11 +202,11 @@ public partial class MainWindow : Window
 
     private static void RegisterUninstallEntry(string installDir, string exePath, string uninstallCmd)
     {
-        using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\SeewoInkBoard");
+        using var key = Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall\InkFlow");
         if (key == null) return;
-        key.SetValue("DisplayName", "SeewoInkBoard 教学白板");
+        key.SetValue("DisplayName", "InkFlow 流墨教学白板");
         key.SetValue("DisplayVersion", "1.2.2");
-        key.SetValue("Publisher", "SeewoInkBoard");
+        key.SetValue("Publisher", "InkFlow");
         key.SetValue("InstallLocation", installDir);
         key.SetValue("DisplayIcon", exePath);
         key.SetValue("UninstallString", $"\"{uninstallCmd}\"");

@@ -7,16 +7,16 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <AssemblyName>SeewoInkBoardSetup</AssemblyName>
+    <AssemblyName>InkFlowSetup</AssemblyName>
     <RootNamespace>SeewoInkBoardSetup</RootNamespace>
     <ApplicationIcon>..\Assets\app.ico</ApplicationIcon>
     <Version>1.2.2</Version>
-    <Product>SeewoInkBoard 安装程序</Product>
+    <Product>InkFlow 安装程序</Product>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="..\dist\SeewoInkBoard-v1.2.2-win-x64-Portable.zip" LogicalName="payload.zip" />
+    <EmbeddedResource Include="..\dist\InkFlow-v1.2.2-win-x64-Portable.zip" LogicalName="payload.zip" />
   </ItemGroup>
 
 </Project>
