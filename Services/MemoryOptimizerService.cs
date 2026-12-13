@@ -16,6 +16,7 @@ public sealed class MemoryOptimizerService : IDisposable
 {
     private readonly DispatcherTimer _timer;
     private DateTime _lastAutoOptimizeUtc = DateTime.MinValue;
+    private int _isAutoOptimizing;
 
     public bool AutoOptimizeEnabled { get; set; } = true;
     public int AutoThresholdMb { get; set; } = 480;
@@ -166,12 +167,8 @@ public sealed class MemoryOptimizerService : IDisposable
             systemCleaned |= TryFlushSystemFileCache();
             TryCombinePhysicalMemory();
 
-            // 3. 精简本进程及所有可访问用户进程的工作集（无管理员权限时也能显著释放内存）
-            TrimAccessibleProcesses();
-
-            // 4. 若内置 Native 系统清理未提权生效，则尝试静默调用同目录打包的 memreduct.exe -clean
-            if (!systemCleaned)
-                TryInvokeBundledMemReduct();
+            // 3. 精简本进程工作集（避免跨进程操作与外置可执行文件触发教室杀毒拦截或拖慢 PPT）
+            TrimCurrentProcessWorkingSet();
         }
         catch { }
 
@@ -272,53 +269,12 @@ public sealed class MemoryOptimizerService : IDisposable
         }
     }
 
-    private static void TrimAccessibleProcesses()
+    private static void TrimCurrentProcessWorkingSet()
     {
         try
         {
             using var current = Process.GetCurrentProcess();
             SetProcessWorkingSetSize(current.Handle, -1, -1);
-
-            foreach (var proc in Process.GetProcesses())
-            {
-                try
-                {
-                    if (proc.Id == current.Id || proc.Id <= 4) continue;
-                    SetProcessWorkingSetSize(proc.Handle, -1, -1);
-                }
-                catch { }
-                finally
-                {
-                    proc.Dispose();
-                }
-            }
-        }
-        catch { }
-    }
-
-    private static void TryInvokeBundledMemReduct()
-    {
-        try
-        {
-            string baseDir = AppDomain.CurrentDomain.BaseDirectory;
-            string[] candidates =
-            [
-                Path.Combine(baseDir, "memreduct.exe"),
-                Path.Combine(baseDir, "Tools", "memreduct", "memreduct", "64", "memreduct.exe")
-            ];
-            string? exe = candidates.FirstOrDefault(File.Exists);
-            if (exe == null) return;
-
-            var psi = new ProcessStartInfo
-            {
-                FileName = exe,
-                Arguments = "-clean",
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                WindowStyle = ProcessWindowStyle.Hidden
-            };
-            using var p = Process.Start(psi);
-            p?.WaitForExit(1800);
         }
         catch { }
     }
@@ -335,9 +291,22 @@ public sealed class MemoryOptimizerService : IDisposable
         var sys = GetSystemMemoryInfo();
         if (currentMb >= Math.Max(220, AutoThresholdMb) || sys.LoadPercent >= 86)
         {
+            if (Interlocked.CompareExchange(ref _isAutoOptimizing, 1, 0) != 0)
+                return;
+
             _lastAutoOptimizeUtc = DateTime.UtcNow;
-            var result = OptimizeNow();
-            AutoOptimized?.Invoke(this, (currentMb, result.CurrentProcMb, result.SystemLoadPercent));
+            _ = Task.Run(() =>
+            {
+                try
+                {
+                    var result = OptimizeNow();
+                    AutoOptimized?.Invoke(this, (currentMb, result.CurrentProcMb, result.SystemLoadPercent));
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref _isAutoOptimizing, 0);
+                }
+            });
         }
     }
 

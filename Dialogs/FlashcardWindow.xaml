@@ -62,7 +62,7 @@
                     <ScaleTransform x:Name="CardFlipScale" ScaleX="1" ScaleY="1"/>
                 </Border.RenderTransform>
                 <Border.Effect>
-                    <DropShadowEffect Color="#0F172A" BlurRadius="36" ShadowDepth="8" Opacity="0.16"/>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="36" ShadowDepth="8" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
                 <Grid>
                     <Grid.RowDefinitions>
@@ -124,7 +124,7 @@
 
                     <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,20,0,0">
                         <Button Content="取消" Style="{StaticResource PillButtonStyle}" Padding="20,10" FontSize="14" Margin="0,0,10,0" Click="BtnCancelEdit_Click"/>
-                        <Button Content="保存卡片" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="24,10" FontSize="14" Click="BtnSaveCard_Click"/>
+                        <Button Content="保存卡片" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" FontWeight="SemiBold" Padding="24,10" FontSize="14" Click="BtnSaveCard_Click"/>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -152,7 +152,7 @@
                     <TextBlock Text="记忆度：" Foreground="{DynamicResource TextMutedBrush}" FontSize="13" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button Content="难" Style="{StaticResource PillButtonStyle}" Padding="18,10" FontSize="14" Margin="0,0,6,0" Tag="1" Click="BtnRate_Click"/>
                     <Button Content="一般" Style="{StaticResource PillButtonStyle}" Padding="18,10" FontSize="14" Margin="0,0,6,0" Tag="2" Click="BtnRate_Click"/>
-                    <Button Content="已掌握" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="20,10" FontSize="14" Tag="3" Click="BtnRate_Click"/>
+                    <Button Content="已掌握" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" FontWeight="SemiBold" Padding="20,10" FontSize="14" Tag="3" Click="BtnRate_Click"/>
                 </StackPanel>
             </StackPanel>
         </Border>

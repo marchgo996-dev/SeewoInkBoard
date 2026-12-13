@@ -205,6 +205,111 @@ public static class ThemeManager
                     pillBg: Color.FromArgb(34, 255, 255, 255));
                 break;
 
+            case ToolbarTheme.LiquidCrystal:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(242, 248, 251, 255),
+                    dockBottom: Color.FromArgb(228, 232, 241, 254),
+                    panelTop: Color.FromArgb(248, 250, 252, 255),
+                    panelBottom: Color.FromArgb(238, 236, 244, 255),
+                    border: Color.FromArgb(220, 203, 219, 242),
+                    text: Color.FromRgb(15, 23, 42),
+                    muted: Color.FromRgb(82, 102, 128),
+                    accent: Color.FromRgb(0, 122, 255),
+                    accentEnd: Color.FromRgb(37, 99, 235),
+                    hoverBg: Color.FromArgb(22, 0, 122, 255),
+                    activeBg: Color.FromArgb(34, 0, 122, 255),
+                    divider: Color.FromArgb(36, 15, 23, 42),
+                    cardBg: Color.FromArgb(215, 255, 255, 255),
+                    cardBorder: Color.FromArgb(210, 214, 226, 244),
+                    sidebarBg: Color.FromArgb(165, 236, 244, 255),
+                    inputBg: Color.FromArgb(235, 255, 255, 255),
+                    pillBg: Color.FromArgb(22, 15, 23, 42));
+                break;
+
+            case ToolbarTheme.LiquidObsidian:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(238, 24, 29, 42),
+                    dockBottom: Color.FromArgb(224, 15, 19, 29),
+                    panelTop: Color.FromArgb(244, 26, 32, 46),
+                    panelBottom: Color.FromArgb(234, 16, 20, 31),
+                    border: Color.FromArgb(88, 186, 212, 245),
+                    text: Color.FromRgb(241, 245, 249),
+                    muted: Color.FromRgb(148, 163, 184),
+                    accent: Color.FromRgb(56, 189, 248),
+                    accentEnd: Color.FromRgb(2, 132, 199),
+                    hoverBg: Color.FromArgb(32, 255, 255, 255),
+                    activeBg: Color.FromArgb(46, 56, 189, 248),
+                    divider: Color.FromArgb(48, 255, 255, 255),
+                    cardBg: Color.FromArgb(28, 255, 255, 255),
+                    cardBorder: Color.FromArgb(52, 255, 255, 255),
+                    sidebarBg: Color.FromArgb(38, 0, 0, 0),
+                    inputBg: Color.FromArgb(32, 255, 255, 255),
+                    pillBg: Color.FromArgb(36, 255, 255, 255));
+                break;
+
+            case ToolbarTheme.LiquidAurora:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(238, 16, 44, 45),
+                    dockBottom: Color.FromArgb(224, 10, 31, 34),
+                    panelTop: Color.FromArgb(244, 18, 49, 49),
+                    panelBottom: Color.FromArgb(234, 11, 34, 37),
+                    border: Color.FromArgb(105, 94, 234, 212),
+                    text: Color.FromRgb(240, 253, 250),
+                    muted: Color.FromRgb(153, 246, 228),
+                    accent: Color.FromRgb(45, 212, 191),
+                    accentEnd: Color.FromRgb(13, 148, 136),
+                    hoverBg: Color.FromArgb(30, 94, 234, 212),
+                    activeBg: Color.FromArgb(46, 45, 212, 191),
+                    divider: Color.FromArgb(48, 94, 234, 212),
+                    cardBg: Color.FromArgb(24, 255, 255, 255),
+                    cardBorder: Color.FromArgb(56, 94, 234, 212),
+                    sidebarBg: Color.FromArgb(36, 0, 0, 0),
+                    inputBg: Color.FromArgb(30, 255, 255, 255),
+                    pillBg: Color.FromArgb(36, 255, 255, 255));
+                break;
+
+            case ToolbarTheme.LiquidSunset:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(242, 255, 245, 247),
+                    dockBottom: Color.FromArgb(228, 252, 229, 237),
+                    panelTop: Color.FromArgb(248, 255, 247, 249),
+                    panelBottom: Color.FromArgb(238, 252, 234, 240),
+                    border: Color.FromArgb(220, 246, 195, 211),
+                    text: Color.FromRgb(64, 24, 38),
+                    muted: Color.FromRgb(142, 86, 106),
+                    accent: Color.FromRgb(244, 63, 94),
+                    accentEnd: Color.FromRgb(225, 29, 72),
+                    hoverBg: Color.FromArgb(22, 244, 63, 94),
+                    activeBg: Color.FromArgb(34, 244, 63, 94),
+                    divider: Color.FromArgb(36, 64, 24, 38),
+                    cardBg: Color.FromArgb(215, 255, 255, 255),
+                    cardBorder: Color.FromArgb(210, 248, 210, 222),
+                    sidebarBg: Color.FromArgb(165, 253, 232, 240),
+                    inputBg: Color.FromArgb(235, 255, 255, 255),
+                    pillBg: Color.FromArgb(22, 64, 24, 38));
+                break;
+
+            case ToolbarTheme.LiquidNebula:
+                ApplyPalette(res,
+                    dockTop: Color.FromArgb(238, 30, 24, 56),
+                    dockBottom: Color.FromArgb(224, 18, 14, 39),
+                    panelTop: Color.FromArgb(244, 34, 27, 62),
+                    panelBottom: Color.FromArgb(234, 20, 16, 43),
+                    border: Color.FromArgb(105, 196, 181, 253),
+                    text: Color.FromRgb(245, 243, 255),
+                    muted: Color.FromRgb(196, 181, 253),
+                    accent: Color.FromRgb(168, 85, 247),
+                    accentEnd: Color.FromRgb(124, 58, 237),
+                    hoverBg: Color.FromArgb(30, 196, 181, 253),
+                    activeBg: Color.FromArgb(46, 168, 85, 247),
+                    divider: Color.FromArgb(48, 196, 181, 253),
+                    cardBg: Color.FromArgb(24, 255, 255, 255),
+                    cardBorder: Color.FromArgb(56, 196, 181, 253),
+                    sidebarBg: Color.FromArgb(36, 0, 0, 0),
+                    inputBg: Color.FromArgb(30, 255, 255, 255),
+                    pillBg: Color.FromArgb(36, 255, 255, 255));
+                break;
+
             default: // ArtistryLight
                 ApplyPalette(res,
                     dockTop: Color.FromArgb(250, 255, 255, 255),
@@ -268,9 +373,27 @@ public static class ThemeManager
 
         // 主题自适应阴影深度：浅色主题清透克制，暗色主题沉稳有层次
         double luma = 0.299 * panelTop.R + 0.587 * panelTop.G + 0.114 * panelTop.B;
-        res["AmbientShadowOpacity"] = luma > 150 ? 0.13 : 0.36;
+        bool isLight = luma > 150;
+        res["AmbientShadowOpacity"] = isLight ? 0.13 : 0.36;
         res["DockHighlightRimBrush"] = new SolidColorBrush(
-            luma > 150 ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(36, 255, 255, 255));
+            isLight ? Color.FromArgb(170, 255, 255, 255) : Color.FromArgb(36, 255, 255, 255));
+
+        // 液态玻璃浮动条（支持随 10 套明暗主题自动切换高透光/暗晶玻璃质感）
+        res["LiquidGlassBgBrush"] = isLight
+            ? new LinearGradientBrush(
+                Color.FromArgb(204, 255, 255, 255),
+                Color.FromArgb(178, dockBottom.R, dockBottom.G, dockBottom.B),
+                45)
+            : new LinearGradientBrush(
+                Color.FromArgb(196, dockTop.R, dockTop.G, dockTop.B),
+                Color.FromArgb(172, dockBottom.R, dockBottom.G, dockBottom.B),
+                45);
+        res["LiquidGlassSheenBrush"] = new LinearGradientBrush(
+            isLight ? Color.FromArgb(95, 255, 255, 255) : Color.FromArgb(42, 255, 255, 255),
+            Color.FromArgb(0, 255, 255, 255),
+            90);
+        res["LiquidGlassBorderBrush"] = new SolidColorBrush(
+            isLight ? Color.FromArgb(200, 255, 255, 255) : Color.FromArgb(92, 255, 255, 255));
 
         // 展台/传屏/PDF/A4 周边衬底色：严格跟随主题色，消除生硬黑边
         Color backdrop = Color.FromRgb(
@@ -303,6 +426,16 @@ public static class ThemeManager
             """{"name":"SeewoCyan","bar":"#e8f6fa","surface":"#ffffff","btn":"#dff2f8","border":"#a5dae8","text":"#0f2634","muted":"#4e7688","accent":"#0891b2","accentText":"#ffffff"}""",
         ToolbarTheme.ObsidianGold =>
             """{"name":"ObsidianGold","bar":"#101218","surface":"#1a1c24","btn":"#242732","border":"#4d3914","text":"#faf7f0","muted":"#baae9a","accent":"#f59e0b","accentText":"#101218"}""",
+        ToolbarTheme.LiquidCrystal =>
+            """{"name":"LiquidCrystal","bar":"#eef5ff","surface":"#ffffff","btn":"#e8f1fe","border":"#c7daf8","text":"#0f172a","muted":"#526680","accent":"#007aff","accentText":"#ffffff"}""",
+        ToolbarTheme.LiquidObsidian =>
+            """{"name":"LiquidObsidian","bar":"#0d1119","surface":"#161b26","btn":"#1f2736","border":"#334155","text":"#f1f5f9","muted":"#94a3b8","accent":"#38bdf8","accentText":"#082f49"}""",
+        ToolbarTheme.LiquidAurora =>
+            """{"name":"LiquidAurora","bar":"#091d20","surface":"#0f2929","btn":"#163838","border":"#1f5752","text":"#f0fdfa","muted":"#99f6e4","accent":"#2dd4bf","accentText":"#042f2e"}""",
+        ToolbarTheme.LiquidSunset =>
+            """{"name":"LiquidSunset","bar":"#fce7ee","surface":"#fff5f7","btn":"#fadbe5","border":"#f6c3d3","text":"#401826","muted":"#8e566a","accent":"#f43f5e","accentText":"#ffffff"}""",
+        ToolbarTheme.LiquidNebula =>
+            """{"name":"LiquidNebula","bar":"#110d24","surface":"#1c1634","btn":"#281f49","border":"#443578","text":"#f5f3ff","muted":"#c4b5fd","accent":"#a855f7","accentText":"#ffffff"}""",
         _ => // ObsidianGlass
             """{"name":"ObsidianGlass","bar":"#0c0d0f","surface":"#111214","btn":"#18191c","border":"#27272a","text":"#f4f4f5","muted":"#a1a1aa","accent":"#2563eb","accentText":"#ffffff"}"""
     };

@@ -168,6 +168,7 @@ public partial class MainWindow : Window
     private static extern bool GlobalMemoryStatusEx(ref MemoryStatusEx lpBuffer);
     private readonly DispatcherTimer _videoProgressTimer;
     private readonly DispatcherTimer _toastTimer;
+    private int _toastAnimVersion;
     private readonly DispatcherTimer _colorLongPressTimer;
     private Button? _longPressSwatch;
     private bool _colorLongPressFired;
@@ -251,6 +252,20 @@ public partial class MainWindow : Window
             BtnLassoHighlighterFill.Visibility = hasFillable ? Visibility.Visible : Visibility.Collapsed;
             if (hasFillable)
                 BtnLassoHighlighterFill.Content = InkCanvas.AreSelectedShapesFilled ? "取消填色" : "填色";
+            BtnLassoRecolor.Visibility = InkCanvas.HasRecolorableSelectedStrokes ? Visibility.Visible : Visibility.Collapsed;
+            BtnLassoThickness.Visibility = InkCanvas.HasResizableThicknessSelectedStrokes ? Visibility.Visible : Visibility.Collapsed;
+            if (!showBubble)
+            {
+                LassoColorPanel.Visibility = Visibility.Collapsed;
+                LassoThicknessPanel.Visibility = Visibility.Collapsed;
+                LassoBoardPanel.Visibility = Visibility.Collapsed;
+                LassoExportPanel.Visibility = Visibility.Collapsed;
+            }
+            else if (!InkCanvas.HasRecolorableSelectedStrokes)
+            {
+                LassoColorPanel.Visibility = Visibility.Collapsed;
+                LassoThicknessPanel.Visibility = Visibility.Collapsed;
+            }
 
             bool isOriginTarget = InkCanvas.IsSingleOriginTargetSelected;
             BtnLassoCircleCenterO.Visibility = isOriginTarget ? Visibility.Visible : Visibility.Collapsed;
@@ -264,6 +279,7 @@ public partial class MainWindow : Window
             BtnLassoFitScreen.Visibility = hasStrokes && InkCanvas.IsSelectionExceedingScreen(sw, sh)
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+            BtnLassoSendToBoardInkOnly.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoSaveStickerInkOnly.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDuplicate.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
             BtnLassoDelete.Visibility = hasStrokes ? Visibility.Visible : Visibility.Collapsed;
@@ -496,8 +512,13 @@ public partial class MainWindow : Window
         _toastTimer.Tick += (_, _) =>
         {
             _toastTimer.Stop();
+            int ver = _toastAnimVersion;
             var fadeOut = new DoubleAnimation(ToastBadge.Opacity, 0, TimeSpan.FromMilliseconds(240));
-            fadeOut.Completed += (_, _) => ToastBadge.Visibility = Visibility.Collapsed;
+            fadeOut.Completed += (_, _) =>
+            {
+                if (ver == _toastAnimVersion)
+                    ToastBadge.Visibility = Visibility.Collapsed;
+            };
             ToastBadge.BeginAnimation(OpacityProperty, fadeOut);
         };
 
@@ -769,6 +790,7 @@ public partial class MainWindow : Window
         _settingsWindow?.Close();
         _countdownWindow?.Close();
         _randomPickerWindow?.Close();
+        _flashcardWindow?.Close();
         _pptSync.Dispose();
         _pincoWatcher.Dispose();
         base.OnClosed(e);
@@ -778,6 +800,7 @@ public partial class MainWindow : Window
 
     private void ShowToast(string message)
     {
+        ++_toastAnimVersion;
         ToastText.Text = message;
         ToastBadge.Visibility = Visibility.Visible;
         var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
@@ -1133,6 +1156,7 @@ public partial class MainWindow : Window
     {
         BtnUndo.IsEnabled = InkCanvas.CurrentPage.CanUndo;
         BtnRedo.IsEnabled = InkCanvas.CurrentPage.CanRedo;
+        BtnDeletePage.IsEnabled = _boardPages.Count > 1;
         PageIndicatorText.Text = $"{_currentBoardPageIndex + 1} / {_boardPages.Count}";
         PptPageIndicatorText.Text = $"PPT {_currentPptSlide}/{_totalPptSlides}";
 
@@ -1683,9 +1707,10 @@ public partial class MainWindow : Window
         double sh = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
 
         double left = Math.Clamp(sel.Left + (sel.Width - barW) * 0.5, 14, Math.Max(14, sw - barW - 14));
-        // 优先显示在选中对象正上方；若上方空间不足则翻转到正下方，并避开底部主工具栏
-        double topAbove = sel.Top - barH - 12;
-        double topBelow = sel.Bottom + 12;
+        // 优先向上偏移（避开顶部旋转按钮与拉杆），上方空间不足时翻转到正下方并避开底部主工具栏
+        double topClearance = InkCanvas.HasSelectedStrokes ? 54.0 : 16.0;
+        double topAbove = sel.Top - barH - topClearance;
+        double topBelow = sel.Bottom + 16;
         double maxBottomTop = Math.Max(14, sh - barH - 102);
 
         double top = topAbove >= 14
@@ -2252,8 +2277,12 @@ public partial class MainWindow : Window
             InitialDirectory = InkArchiveService.AutosaveDir
         };
         if (dlg.ShowDialog(this) != true) return;
+        ImportInkFromFile(dlg.FileName);
+    }
 
-        var loaded = InkArchiveService.ImportFromFile(dlg.FileName);
+    private void ImportInkFromFile(string filePath)
+    {
+        var loaded = InkArchiveService.ImportFromFile(filePath);
         if (loaded == null)
         {
             ShowToast("无法解析该笔迹文件");
@@ -2295,7 +2324,8 @@ public partial class MainWindow : Window
             InkCanvas.SetPage(_screenPage);
         }
 
-        ShowToast($"已导入 {importedStrokes} 条笔迹（{System.IO.Path.GetFileName(dlg.FileName)}）");
+        UpdateToolbarState();
+        ShowToast($"已导入 {importedStrokes} 条笔迹（{System.IO.Path.GetFileName(filePath)}）");
     }
 
     private void BtnExit_Click(object sender, RoutedEventArgs e)
@@ -2428,6 +2458,8 @@ public partial class MainWindow : Window
             string ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
             if (ext == ".pdf")
                 await LoadPdfAsync(file);
+            else if (ext == ".seewoink")
+                ImportInkFromFile(file);
             else if (ext is ".mp4" or ".wmv" or ".mov" or ".avi" or ".mkv" or ".m4v")
                 LoadVideoBackground(file);
             else if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
@@ -2441,6 +2473,24 @@ public partial class MainWindow : Window
         {
             if (e.Key == Key.Z) { InkCanvas.Undo(); e.Handled = true; }
             else if (e.Key == Key.Y) { InkCanvas.Redo(); e.Handled = true; }
+            else if (Keyboard.FocusedElement is not TextBox)
+            {
+                if (e.Key == Key.V)
+                {
+                    PasteImageFromClipboard();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.D && InkCanvas.HasSelectedStrokes)
+                {
+                    InkCanvas.DuplicateSelectedStrokes();
+                    e.Handled = true;
+                }
+                else if (e.Key == Key.C && InkCanvas.HasSelection)
+                {
+                    BtnLassoCopyImage_Click(sender, new RoutedEventArgs());
+                    e.Handled = true;
+                }
+            }
         }
         else if (e.Key == Key.Escape)
         {
@@ -2460,9 +2510,14 @@ public partial class MainWindow : Window
                 ShapePopover.Visibility == Visibility.Visible ||
                 BgPopover.Visibility == Visibility.Visible ||
                 ToolsPopover.Visibility == Visibility.Visible ||
+                StickerPopover.Visibility == Visibility.Visible ||
                 AddPageTemplatePopover.Visibility == Visibility.Visible)
             {
                 CloseAllPopovers();
+            }
+            else if (InkCanvas.HasSelection)
+            {
+                InkCanvas.ClearSelection();
             }
             else
             {

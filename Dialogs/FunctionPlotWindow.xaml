@@ -18,7 +18,7 @@
             BorderThickness="1"
             CornerRadius="20">
         <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="6" Opacity="0.56"/>
+            <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
         </Border.Effect>
 
         <Grid Margin="18,14">
@@ -40,7 +40,7 @@
             <!-- 表达式输入 -->
             <StackPanel Grid.Row="1" Margin="0,0,0,10">
                 <DockPanel>
-                    <TextBlock Text="y =" Foreground="#FF38BDF8" FontFamily="Consolas" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                    <TextBlock Text="y =" Foreground="{DynamicResource AccentBrush}" FontFamily="Consolas" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" Margin="2,0,8,0"/>
                     <TextBox x:Name="ExprInput"
                              Text="sin(x)"
                              MinHeight="40"
@@ -126,7 +126,7 @@
             <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="取消" Style="{StaticResource PillButtonStyle}" Width="72" Click="BtnCancel_Click"/>
                 <Button x:Name="BtnMergePlot" Content="点选坐标系 O 合并" Visibility="Collapsed" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="12,5" Margin="4,0" Click="BtnMergePlot_Click" ToolTip="关闭弹窗后，直接点击画布上已有坐标系的原点 O，将函数合并绘入该坐标系"/>
-                <Button x:Name="BtnPlot" Content="绘制到画布" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Width="108" Click="BtnPlot_Click"/>
+                <Button x:Name="BtnPlot" Content="绘制到画布" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" FontWeight="SemiBold" Width="108" Click="BtnPlot_Click"/>
             </StackPanel>
         </Grid>
     </Border>

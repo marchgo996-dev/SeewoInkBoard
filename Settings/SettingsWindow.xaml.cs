@@ -195,6 +195,11 @@ public partial class SettingsWindow : Window
             ToolbarTheme.NordicBlue => "北欧冰蓝",
             ToolbarTheme.SakuraBlush => "樱花粉雾",
             ToolbarTheme.MidnightViolet => "星夜深紫",
+            ToolbarTheme.LiquidCrystal => "冰川微光",
+            ToolbarTheme.LiquidObsidian => "曜石薄雾",
+            ToolbarTheme.LiquidAurora => "极光翠雾",
+            ToolbarTheme.LiquidSunset => "晚霞轻纱",
+            ToolbarTheme.LiquidNebula => "星云暮紫",
             _ => "清透浅色"
         };
         HomePillTheme.Text = $"主题：{themeName}";
@@ -633,6 +638,11 @@ public partial class SettingsWindow : Window
         ThemeNordicBlueBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.NordicBlue;
         ThemeSakuraBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.SakuraBlush;
         ThemeVioletBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.MidnightViolet;
+        ThemeLiquidCrystalBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidCrystal;
+        ThemeLiquidObsidianBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidObsidian;
+        ThemeLiquidAuroraBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidAurora;
+        ThemeLiquidSunsetBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidSunset;
+        ThemeLiquidNebulaBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidNebula;
     }
 
     private void ToolbarTheme_Click(object sender, RoutedEventArgs e)
@@ -776,9 +786,9 @@ public partial class SettingsWindow : Window
     {
         var dlg = new Microsoft.Win32.SaveFileDialog
         {
-            Title = "导出 SeewoInkBoard 配置文件",
+            Title = "导出 InkFlow 配置文件",
             Filter = "JSON 配置文件 (*.json)|*.json",
-            FileName = $"SeewoInkBoard_Profile_{DateTime.Now:yyyyMMdd}.json"
+            FileName = $"InkFlow_Profile_{DateTime.Now:yyyyMMdd}.json"
         };
         if (dlg.ShowDialog(this) == true)
         {
@@ -791,7 +801,7 @@ public partial class SettingsWindow : Window
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "导入 SeewoInkBoard 配置文件",
+            Title = "导入 InkFlow 配置文件",
             Filter = "JSON 配置文件 (*.json)|*.json"
         };
         if (dlg.ShowDialog(this) == true)

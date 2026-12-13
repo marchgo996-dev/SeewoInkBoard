@@ -1064,6 +1064,36 @@ public partial class MainWindow
         ShowToast($"已新建第 {_currentBoardPageIndex + 1} 页");
     }
 
+    private void BtnDeletePage_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_boardPages.Count <= 1)
+        {
+            ShowToast("至少需保留 1 页白板");
+            return;
+        }
+
+        var current = _boardPages[_currentBoardPageIndex];
+        if (current.Strokes.Count > 0)
+        {
+            var res = MessageBox.Show(
+                this,
+                $"确定删除第 {_currentBoardPageIndex + 1} 页白板吗？（包含 {current.Strokes.Count} 条笔迹，删除后不可恢复）",
+                "删除白板页",
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (res != MessageBoxResult.Yes)
+                return;
+        }
+
+        _boardPages.RemoveAt(_currentBoardPageIndex);
+        _currentBoardPageIndex = Math.Clamp(_currentBoardPageIndex, 0, _boardPages.Count - 1);
+        InkCanvas.SetPage(_boardPages[_currentBoardPageIndex]);
+        RefreshCurrentBoardPageVisual();
+        UpdateToolbarState();
+        ShowToast($"已删除白板页，当前第 {_currentBoardPageIndex + 1} / {_boardPages.Count} 页");
+    }
+
     private void BtnExportPdf_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();

@@ -18,7 +18,7 @@
             BorderThickness="1"
             CornerRadius="20">
         <Border.Effect>
-            <DropShadowEffect Color="Black" BlurRadius="26" ShadowDepth="6" Opacity="0.55"/>
+            <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
         </Border.Effect>
 
         <Grid Margin="16,12">
@@ -45,11 +45,11 @@
                            FontWeight="Bold"
                            HorizontalAlignment="Center"/>
                 <ProgressBar x:Name="TimeProgress"
-                             Height="5"
+                             Height="6"
                              Minimum="0"
                              Maximum="300"
                              Value="300"
-                             Background="#22FFFFFF"
+                             Background="{DynamicResource PillBgBrush}"
                              Foreground="{DynamicResource AccentBrush}"
                              BorderThickness="0"
                              Margin="8,6,8,0"/>
@@ -66,7 +66,7 @@
 
             <!-- 控制按钮 -->
             <UniformGrid Grid.Row="3" Columns="2">
-                <Button x:Name="BtnStartPause" Content="▶ 开始" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Click="BtnStartPause_Click"/>
+                <Button x:Name="BtnStartPause" Content="▶ 开始" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" FontWeight="SemiBold" Click="BtnStartPause_Click"/>
                 <Button Content="↺ 重置" Style="{StaticResource PillButtonStyle}" Click="BtnReset_Click"/>
             </UniformGrid>
         </Grid>

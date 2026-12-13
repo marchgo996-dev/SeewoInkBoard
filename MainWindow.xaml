@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ink="clr-namespace:SeewoInkBoard.Ink"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
-        Title="SeewoInkBoard - 类希沃笔锋教学白板"
+        Title="InkFlow - 流墨教学白板"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -216,7 +216,7 @@
                 <TranslateTransform x:Name="MiniBoardPullTabTransform" Y="0"/>
             </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="14" ShadowDepth="2" Opacity="0.28"/>
+                <DropShadowEffect Color="#0F172A" BlurRadius="16" ShadowDepth="3" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Width="34" Height="4" CornerRadius="2" Background="{DynamicResource TextMutedBrush}" Opacity="0.65" VerticalAlignment="Center" IsHitTestVisible="False"/>
@@ -254,14 +254,18 @@
               MouseWheel="Spotlight_MouseWheel">
             <Path x:Name="SpotlightMaskPath" Fill="#BA000000"/>
             <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0"
-                    Background="{DynamicResource DockBgBrush}" BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1" CornerRadius="14" Padding="12,6">
+                    Background="{DynamicResource DockBgBrush}" BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="14,7">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="聚光灯（拖动/双指缩放）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ic:SymbolIcon Symbol="Lightbulb" FontSize="15" Foreground="#FFF59E0B" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="聚光灯（拖动/双指缩放）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button x:Name="BtnSpotlightMode" Content="切换阅读条" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightMode_Click"/>
                     <Button Content="− 缩小" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightSmaller_Click"/>
                     <Button Content="+ 放大" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightLarger_Click"/>
                     <Button x:Name="BtnSpotlightDim" Content="暗度：标准" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnSpotlightDim_Click"/>
-                    <Button Content="关闭" Style="{StaticResource PillButtonStyle}" Background="#38EF4444" Foreground="#FFFCA5A5" Padding="10,5" Margin="6,3,0,3" Click="BtnCloseSpotlight_Click"/>
+                    <Button Content="关闭" Style="{StaticResource PillButtonStyle}" Background="#24EF4444" Foreground="#FFEF4444" FontWeight="SemiBold" Padding="10,5" Margin="6,3,0,3" Click="BtnCloseSpotlight_Click"/>
                 </StackPanel>
             </Border>
         </Grid>
@@ -275,11 +279,11 @@
                 Background="{DynamicResource DockBgBrush}"
                 BorderBrush="{DynamicResource DockBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="12"
+                CornerRadius="14"
                 Padding="12,6"
                 IsHitTestVisible="False">
             <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="14" ShadowDepth="2" Opacity="0.35"/>
+                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse x:Name="ModeDot" Width="8" Height="8" Fill="#FF22C55E" Margin="0,0,8,0"/>
@@ -301,8 +305,8 @@
                 Background="{DynamicResource IcaDockBgBrush}"
                 BorderBrush="{DynamicResource IcaDockBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="12"
-                Padding="12,6"
+                CornerRadius="16"
+                Padding="14,7"
                 IsHitTestVisible="False">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="ToastSlideTransform" Y="0"/>
@@ -310,7 +314,10 @@
             <Border.Effect>
                 <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
-            <TextBlock x:Name="ToastText" Text="已自动识别图形" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="Medium" FontSize="12" FontFamily="Microsoft YaHei UI"/>
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                <TextBlock x:Name="ToastText" Text="已自动识别图形" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="Medium" FontSize="12" FontFamily="Microsoft YaHei UI" VerticalAlignment="Center"/>
+            </StackPanel>
         </Border>
 
         <!-- Layer 4: PPT 放映联动左右边缘翻页悬浮按钮 -->
@@ -353,7 +360,7 @@
                 Background="{DynamicResource IcaDockBgBrush}"
                 BorderBrush="{DynamicResource IcaDockBorderBrush}"
                 BorderThickness="1"
-                CornerRadius="12"
+                CornerRadius="14"
                 Padding="10,5">
             <Border.Effect>
                 <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
@@ -534,7 +541,7 @@
                         <TranslateTransform Y="0"/>
                     </Border.RenderTransform>
                     <Border.Effect>
-                        <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="6" Opacity="0.48"/>
+                        <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
                     <StackPanel Width="376">
                         <!-- 顶部当前笔型标题 + 实时笔迹曲线预览 -->
@@ -669,7 +676,7 @@
                     </StackPanel>
                 </Border>
 
-                <!-- 弹出面板 2：12 种教学几何图形 -->
+                <!-- 弹出面板 2：16 种教学几何图形 -->
                 <Border x:Name="ShapePopover"
                         Visibility="Collapsed"
                         HorizontalAlignment="Center"
@@ -677,7 +684,7 @@
                         Background="{DynamicResource PanelBgBrush}"
                         BorderBrush="{DynamicResource DockBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="18"
+                        CornerRadius="20"
                         Padding="14,12"
                         RenderTransformOrigin="0.5,1">
                     <Border.RenderTransform>
@@ -686,32 +693,162 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
-                    <StackPanel Width="376">
-                        <UniformGrid Columns="2" Margin="0,0,0,8">
-                            <Button Content="自动识别图形" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Tag="AutoShape" Click="ShapeSelect_Click"/>
-                            <Button Content="函数绘图 f(x)" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click"/>
+                    <StackPanel Width="356">
+                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                            <Button Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="10,8" Tag="AutoShape" Click="ShapeSelect_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Shapes" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="自动识别图形" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnOpenFunctionPlot_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="DataLine" FontSize="15" Foreground="#FF3B82F6" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="函数绘图 f(x)" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                         </UniformGrid>
-                        <TextBlock Text="指定几何图形（按住 Shift 锁定正圆/正方形/45°）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="4,0,0,6"/>
-                        <UniformGrid Columns="4" Rows="4">
-                            <Button Content="╱ 直线" Style="{StaticResource PillButtonStyle}" Tag="ShapeLine" Click="ShapeSelect_Click"/>
-                            <Button Content="┄ 虚线" Style="{StaticResource PillButtonStyle}" Tag="ShapeDashedLine" Click="ShapeSelect_Click"/>
-                            <Button Content="↗ 箭头" Style="{StaticResource PillButtonStyle}" Tag="ShapeArrow" Click="ShapeSelect_Click"/>
-                            <Button Content="↔ 双向" Style="{StaticResource PillButtonStyle}" Tag="ShapeDoubleArrow" Click="ShapeSelect_Click"/>
+                        <TextBlock Text="基础平面图形（按住 Shift 锁定正圆/正方形/45°）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,4"/>
+                        <UniformGrid Columns="4">
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeLine" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Line X1="4" Y1="20" X2="20" Y2="4" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="直线" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeDashedLine" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Line X1="4" Y1="20" X2="20" Y2="4" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.8" StrokeDashArray="2.5,2.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="虚线" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeArrow" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Path Data="M 4,20 L 20,4 M 12,4 L 20,4 L 20,12" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="箭头" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeDoubleArrow" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Path Data="M 5,19 L 19,5 M 12,5 L 19,5 L 19,12 M 5,12 L 5,19 L 12,19" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="双向箭头" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
 
-                            <Button Content="▭ 矩形" Style="{StaticResource PillButtonStyle}" Tag="ShapeRect" Click="ShapeSelect_Click"/>
-                            <Button Content="▢ 圆角" Style="{StaticResource PillButtonStyle}" Tag="ShapeRoundedRect" Click="ShapeSelect_Click"/>
-                            <Button Content="◯ 椭圆" Style="{StaticResource PillButtonStyle}" Tag="ShapeEllipse" Click="ShapeSelect_Click"/>
-                            <Button Content="△ 三角" Style="{StaticResource PillButtonStyle}" Tag="ShapeTriangle" Click="ShapeSelect_Click"/>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeRect" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Rectangle Canvas.Left="3" Canvas.Top="5" Width="18" Height="14" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="矩形" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeRoundedRect" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Rectangle Canvas.Left="3" Canvas.Top="5" Width="18" Height="14" RadiusX="4" RadiusY="4" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7"/>
+                                    </Canvas>
+                                    <TextBlock Text="圆角矩形" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeEllipse" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Ellipse Canvas.Left="3" Canvas.Top="4" Width="18" Height="16" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7"/>
+                                    </Canvas>
+                                    <TextBlock Text="椭圆/圆" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeTriangle" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Polygon Points="12,3 21,20 3,20" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="三角形" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
 
-                            <Button Content="⊿ 直角" Style="{StaticResource PillButtonStyle}" Tag="ShapeRightTriangle" Click="ShapeSelect_Click"/>
-                            <Button Content="◇ 菱形" Style="{StaticResource PillButtonStyle}" Tag="ShapeDiamond" Click="ShapeSelect_Click"/>
-                            <Button Content="☆ 星形" Style="{StaticResource PillButtonStyle}" Tag="ShapeStar" Click="ShapeSelect_Click"/>
-                            <Button Content="┼ 坐标" Style="{StaticResource PillButtonStyle}" Tag="ShapeAxes" Click="ShapeSelect_Click"/>
-
-                            <Button Content="长方体" Style="{StaticResource PillButtonStyle}" Tag="ShapeCuboid" Click="ShapeSelect_Click" ToolTip="立体几何：长方体（自动虚线隐藏棱）"/>
-                            <Button Content="圆柱" Style="{StaticResource PillButtonStyle}" Tag="ShapeCylinder" Click="ShapeSelect_Click" ToolTip="立体几何：圆柱（底面自动虚线）"/>
-                            <Button Content="圆锥" Style="{StaticResource PillButtonStyle}" Tag="ShapeCone" Click="ShapeSelect_Click" ToolTip="立体几何：圆锥（底面自动虚线）"/>
-                            <Button Content="球体" Style="{StaticResource PillButtonStyle}" Tag="ShapeSphere" Click="ShapeSelect_Click" ToolTip="立体几何：球体（赤道自动虚线）"/>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeRightTriangle" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Polygon Points="4,4 4,20 20,20" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="直角三角" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeDiamond" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Polygon Points="12,2.5 21,12 12,21.5 3,12" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.7" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="菱形" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeStar" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Polygon Points="12,2.5 14.9,8.4 21.5,9.3 16.7,13.9 17.9,20.5 12,17.3 6.1,20.5 7.3,13.9 2.5,9.3 9.1,8.4" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="五角星" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeAxes" Click="ShapeSelect_Click">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Path Data="M 3,13 L 21,13 M 18.5,10.5 L 21,13 L 18.5,15.5 M 11,21 L 11,3 M 8.5,5.5 L 11,3 L 13.5,5.5" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="坐标系" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+                        <TextBlock Text="立体几何（自动虚线隐藏棱/底面）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,8,0,4"/>
+                        <UniformGrid Columns="4">
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeCuboid" Click="ShapeSelect_Click" ToolTip="立体几何：长方体（自动虚线隐藏棱）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Path Data="M 3,8 L 15,8 L 15,21 L 3,21 Z M 3,8 L 8,3 L 20,3 L 20,16 L 15,21 M 15,8 L 20,3" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                        <Path Data="M 8,3 L 8,16 L 3,21 M 8,16 L 20,16" Stroke="{DynamicResource TextPrimaryBrush}" Opacity="0.6" StrokeThickness="1.3" StrokeDashArray="2.2,2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="长方体" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeCylinder" Click="ShapeSelect_Click" ToolTip="立体几何：圆柱（底面自动虚线）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Ellipse Canvas.Left="5" Canvas.Top="3" Width="14" Height="5" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6"/>
+                                        <Path Data="M 5,5.5 L 5,18.5 A 7,2.5 0 0 0 19,18.5 L 19,5.5" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <Path Data="M 5,18.5 A 7,2.5 0 0 1 19,18.5" Stroke="{DynamicResource TextPrimaryBrush}" Opacity="0.6" StrokeThickness="1.3" StrokeDashArray="2.2,2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="圆柱" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeCone" Click="ShapeSelect_Click" ToolTip="立体几何：圆锥（底面自动虚线）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Path Data="M 12,3 L 4.5,18.5 A 7.5,2.6 0 0 0 19.5,18.5 L 12,3" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                        <Path Data="M 4.5,18.5 A 7.5,2.6 0 0 1 19.5,18.5" Stroke="{DynamicResource TextPrimaryBrush}" Opacity="0.6" StrokeThickness="1.3" StrokeDashArray="2.2,2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="圆锥" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="60" Margin="3" Padding="4,6" Style="{StaticResource PillButtonStyle}" Tag="ShapeSphere" Click="ShapeSelect_Click" ToolTip="立体几何：球体（赤道自动虚线）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <Canvas Width="24" Height="24" HorizontalAlignment="Center">
+                                        <Ellipse Canvas.Left="3" Canvas.Top="3" Width="18" Height="18" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.6"/>
+                                        <Path Data="M 3,12 A 9,3.4 0 0 0 21,12" Stroke="{DynamicResource TextPrimaryBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <Path Data="M 3,12 A 9,3.4 0 0 1 21,12" Stroke="{DynamicResource TextPrimaryBrush}" Opacity="0.6" StrokeThickness="1.3" StrokeDashArray="2.2,2.2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                    </Canvas>
+                                    <TextBlock Text="球体" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -724,7 +861,7 @@
                         Background="{DynamicResource PanelBgBrush}"
                         BorderBrush="{DynamicResource DockBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="18"
+                        CornerRadius="20"
                         Padding="14,12"
                         RenderTransformOrigin="0.5,1">
                     <Border.RenderTransform>
@@ -734,7 +871,7 @@
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
                     <StackPanel Width="370">
-                        <TextBlock Text="白板底色（支持自定义任意颜色）与辅助网格" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="2,0,0,6"/>
+                        <TextBlock Text="白板底色（支持自定义任意颜色）与辅助网格" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
                         <UniformGrid Columns="4" Margin="0,0,0,6">
                             <Button Content="黑板绿" Style="{StaticResource PillButtonStyle}" Background="#FF1D3C34" Foreground="White" Click="BgPreset_Click" Tag="#FF1D3C34"/>
                             <Button Content="经典墨绿" Style="{StaticResource PillButtonStyle}" Background="#FF143326" Foreground="White" Click="BgPreset_Click" Tag="#FF143326"/>
@@ -746,16 +883,51 @@
                             <Button Content="淡雅灰" Style="{StaticResource PillButtonStyle}" Background="#FFE2E8F0" Foreground="#FF1E293B" Click="BgPreset_Click" Tag="#FFE2E8F0"/>
                             <Button Content="自定义" Style="{StaticResource PillButtonStyle}" Click="BtnCustomBoardColor_Click"/>
                         </UniformGrid>
-                        <ToggleButton x:Name="BtnGridToggle" Content="显示辅助网格" Style="{StaticResource ToolToggleStyle}" Margin="2,0,2,10" Click="BtnGridToggle_Click"/>
+                        <ToggleButton x:Name="BtnGridToggle" Style="{StaticResource ToolToggleStyle}" Padding="10,7" Margin="2,0,2,10" Click="BtnGridToggle_Click">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <ic:SymbolIcon Symbol="Grid" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="显示辅助网格" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
 
-                        <TextBlock Text="媒体与文档背景" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="2,0,0,6"/>
+                        <TextBlock Text="媒体与文档背景" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
                         <UniformGrid Columns="2" Margin="0,0,0,4">
-                            <Button Content="打开 PDF" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Click="BtnLoadPdf_Click"/>
-                            <Button Content="手机扫码投屏" Style="{StaticResource PillButtonStyle}" Click="BtnOpenPhoneCast_Click"/>
-                            <Button Content="电脑展台" Style="{StaticResource PillButtonStyle}" Click="BtnToggleCamera_Click"/>
-                            <Button Content="本地视频" Style="{StaticResource PillButtonStyle}" Click="BtnLoadVideo_Click"/>
-                            <Button Content="本地图片" Style="{StaticResource PillButtonStyle}" Click="BtnLoadImage_Click"/>
-                            <Button Content="清除背景" Style="{StaticResource PillButtonStyle}" Click="BtnClearMediaBg_Click"/>
+                            <Button Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="10,8" Click="BtnLoadPdf_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="DocumentPdf" FontSize="15" Foreground="#FFEF4444" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="打开 PDF" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnOpenPhoneCast_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Phone" FontSize="15" Foreground="#FF06B6D4" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="手机扫码投屏" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnToggleCamera_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Video" FontSize="15" Foreground="#FF10B981" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="电脑展台" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnLoadVideo_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Play" FontSize="15" Foreground="#FF6366F1" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="本地视频" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnLoadImage_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="ImageMultiple" FontSize="15" Foreground="#FF3B82F6" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="本地图片" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnClearMediaBg_Click">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Delete" FontSize="15" Foreground="#FFEF4444" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                    <TextBlock Text="清除背景" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
                         </UniformGrid>
                     </StackPanel>
                 </Border>
@@ -768,7 +940,7 @@
                         Background="{DynamicResource PanelBgBrush}"
                         BorderBrush="{DynamicResource DockBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="18"
+                        CornerRadius="20"
                         Padding="14,12"
                         RenderTransformOrigin="0.5,1">
                     <Border.RenderTransform>
@@ -777,133 +949,146 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
-                    <StackPanel Width="352">
-                        <TextBlock Text="课堂工具" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="4,0,0,8"/>
+                    <StackPanel Width="356">
+                        <TextBlock Text="课堂演示" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,4"/>
                         <UniformGrid Columns="4">
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenMiniBoard_Click" ToolTip="从屏幕上方拉下全屏板中板（共用底部工具栏）">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenMiniBoard_Click" ToolTip="从屏幕上方拉下全屏板中板（共用底部工具栏）">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Whiteboard" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="板中板" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="Whiteboard" FontSize="20" Foreground="#FF3B82F6" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="板中板" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenStickers_Click" ToolTip="打开贴纸库与贴纸夹">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenStickers_Click" ToolTip="打开贴纸库与贴纸夹">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Sticker" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="贴纸库" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="Sticker" FontSize="20" Foreground="#FFF59E0B" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="贴纸库" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFlashcards_Click" ToolTip="GoodNotes 风格翻转闪卡复习">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFlashcards_Click" ToolTip="GoodNotes 风格翻转闪卡复习">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Flash" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="闪卡" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="Flash" FontSize="20" Foreground="#FF8B5CF6" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="闪卡" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenPhoneCast_Click" ToolTip="手机扫码无线投屏与拍照同传">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenPhoneCast_Click" ToolTip="手机扫码无线投屏与拍照同传">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Phone" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="扫码投屏" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleCamera_Click" ToolTip="电脑实物展台">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Video" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="展台" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenCountdown_Click" ToolTip="课堂倒计时">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Timer" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="倒计时" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenRandomPicker_Click" ToolTip="课堂随机点名">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="People" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="点名" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleSpotlight_Click" ToolTip="课堂聚光灯">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Lightbulb" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="聚光灯" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="Phone" FontSize="20" Foreground="#FF06B6D4" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="扫码投屏" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
 
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnLoadPdf_Click" ToolTip="打开 PDF 讲义批注">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleCamera_Click" ToolTip="电脑实物展台">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="DocumentPdf" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="打开PDF" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="Video" FontSize="20" Foreground="#FF10B981" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="展台" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click" ToolTip="函数表达式绘图">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenCountdown_Click" ToolTip="课堂倒计时">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="DataLine" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="函数绘图" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="Timer" FontSize="20" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="倒计时" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenToolbarEditor_Click" ToolTip="自定义底栏显示按钮">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenRandomPicker_Click" ToolTip="课堂随机点名">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Edit" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="编辑栏" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="People" FontSize="20" Foreground="#FFEC4899" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="点名" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button x:Name="BtnToolsOptimizeMemory" Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOptimizeMemory_Click" ToolTip="立即释放多余内存">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleSpotlight_Click" ToolTip="课堂聚光灯">
                                 <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Broom" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock x:Name="ToolsMemLabel" Text="内存优化" FontSize="10.5" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenRuler_Click" ToolTip="触屏教学直尺（靠边自动磁吸画直线，支持双指旋转缩放）">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Ruler" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="教学直尺" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenProtractor_Click" ToolTip="触屏 180° 量角器（可动测角线 + 靠弧边磁吸画标准圆弧）">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="CompassNorthwest" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="量角器" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="开启/关闭大屏左右双侧随手触控翼栏">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="SlideLayout" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock x:Name="ToolsWingsLabel" Text="双侧翼栏" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenTouchKeyboard_Click" ToolTip="唤起 Windows 屏幕触控键盘（适配无实体键盘教学一体机）">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Keyboard" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="触屏键盘" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnInkReplay_Click" ToolTip="按书写顺序动画回放当前页板书（再次点击或按 Esc 停止）">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Play" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock x:Name="ToolsReplayLabel" Text="墨迹回放" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnSnapshot_Click" ToolTip="导出当前画板截图 (PNG)">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Camera" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="截屏" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnExportInk_Click" ToolTip="将当前桌面与白板矢量笔迹导出为 .seewoink 文件">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Save" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="导出笔迹" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </Button>
-                            <Button Height="68" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnImportInk_Click" ToolTip="导入 .seewoink 笔迹文件（含自动保存的历史 PDF/展台/A4/白板笔迹）">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="FolderOpen" FontSize="20" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="导入笔迹" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
+                                    <ic:SymbolIcon Symbol="Lightbulb" FontSize="20" Foreground="#FFF59E0B" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="聚光灯" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
+
+                        <TextBlock Text="数学与文档" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,8,0,4"/>
+                        <UniformGrid Columns="4">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnLoadPdf_Click" ToolTip="打开 PDF 讲义批注">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="DocumentPdf" FontSize="20" Foreground="#FFEF4444" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="打开PDF" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFunctionPlot_Click" ToolTip="函数表达式绘图">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="DataLine" FontSize="20" Foreground="#FF3B82F6" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="函数绘图" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenRuler_Click" ToolTip="触屏教学直尺（靠边自动磁吸画直线，支持双指旋转缩放）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Ruler" FontSize="20" Foreground="#FF10B981" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="教学直尺" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenProtractor_Click" ToolTip="触屏 180° 量角器（可动测角线 + 靠弧边磁吸画标准圆弧）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="CompassNorthwest" FontSize="20" Foreground="#FF14B8A6" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="量角器" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnInkReplay_Click" ToolTip="按书写顺序动画回放当前页板书（再次点击或按 Esc 停止）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Play" FontSize="20" Foreground="#FF6366F1" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="ToolsReplayLabel" Text="墨迹回放" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnSnapshot_Click" ToolTip="导出当前画板截图 (PNG)">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Camera" FontSize="20" Foreground="#FF0EA5E9" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="截屏" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnExportInk_Click" ToolTip="将当前桌面与白板矢量笔迹导出为 .seewoink 文件">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Save" FontSize="20" Foreground="#FF2563EB" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="导出笔迹" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnImportInk_Click" ToolTip="导入 .seewoink 笔迹文件（含自动保存的历史 PDF/展台/A4/白板笔迹）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="FolderOpen" FontSize="20" Foreground="#FF8B5CF6" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="导入笔迹" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+
+                        <TextBlock Text="界面与系统" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,8,0,4"/>
+                        <UniformGrid Columns="4">
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleTouchWings_Click" ToolTip="开启/关闭大屏左右双侧随手触控翼栏">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="SlideLayout" FontSize="20" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="ToolsWingsLabel" Text="双侧翼栏" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenTouchKeyboard_Click" ToolTip="唤起 Windows 屏幕触控键盘（适配无实体键盘教学一体机）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Keyboard" FontSize="20" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="触屏键盘" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenToolbarEditor_Click" ToolTip="自定义底栏显示按钮">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Edit" FontSize="20" Foreground="{DynamicResource TextMutedBrush}" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="编辑栏" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="BtnToolsOptimizeMemory" Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOptimizeMemory_Click" ToolTip="立即释放多余内存">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Broom" FontSize="20" Foreground="#FF10B981" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="ToolsMemLabel" Text="内存优化" FontSize="10.5" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                        </UniformGrid>
+
+                        <Button Margin="3,8,3,0" Padding="10,8" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Click="BtnPasteImage_Click" ToolTip="将剪贴板中的截图或图片文件直接贴到当前画布 (Ctrl+V)">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <ic:SymbolIcon Symbol="ImageMultiple" FontSize="16" Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="粘贴剪贴板图片 (Ctrl+V)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Border>
 
@@ -915,7 +1100,7 @@
                         Background="{DynamicResource PanelBgBrush}"
                         BorderBrush="{DynamicResource DockBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="18"
+                        CornerRadius="20"
                         Padding="14,12"
                         RenderTransformOrigin="0.5,1">
                     <Border.RenderTransform>
@@ -995,7 +1180,7 @@
                         Background="{DynamicResource PanelBgBrush}"
                         BorderBrush="{DynamicResource DockBorderBrush}"
                         BorderThickness="1"
-                        CornerRadius="18"
+                        CornerRadius="20"
                         Padding="14,12"
                         RenderTransformOrigin="0.5,1">
                     <Border.RenderTransform>
@@ -1074,11 +1259,13 @@
                             BorderBrush="{DynamicResource IcaDockBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="18"
-                            Padding="7,5">
+                            Padding="0">
                         <Border.Effect>
-                            <DropShadowEffect x:Name="DockCapsule1Shadow" Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                            <DropShadowEffect x:Name="DockCapsule1Shadow" Color="#0F172A" BlurRadius="18" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
-                        <StackPanel x:Name="DockCapsule1Panel" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid>
+                            <Rectangle Height="1" VerticalAlignment="Top" Margin="14,0" Fill="{DynamicResource DockHighlightRimBrush}" IsHitTestVisible="False"/>
+                            <StackPanel x:Name="DockCapsule1Panel" Orientation="Horizontal" VerticalAlignment="Center" Margin="7,5">
                             <Border x:Name="DockDragHandle"
                                     Background="Transparent"
                                     Cursor="Hand"
@@ -1162,6 +1349,7 @@
                                 </StackPanel>
                             </Button>
                         </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- 浮岛 2：白板、视频背景与课堂控制胶囊 -->
@@ -1171,11 +1359,13 @@
                             BorderBrush="{DynamicResource IcaDockBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="16"
-                            Padding="7,5">
+                            Padding="0">
                         <Border.Effect>
-                            <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                            <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
-                        <StackPanel x:Name="DockCapsule2Panel" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid>
+                            <Rectangle Height="1" VerticalAlignment="Top" Margin="14,0" Fill="{DynamicResource DockHighlightRimBrush}" IsHitTestVisible="False"/>
+                            <StackPanel x:Name="DockCapsule2Panel" Orientation="Horizontal" VerticalAlignment="Center" Margin="7,5">
                             <!-- 白板 / 桌面模式切换 -->
                             <ToggleButton x:Name="BtnWhiteboardMode" Style="{StaticResource IcaDockToggleStyle}" Click="BtnWhiteboardMode_Click" ToolTip="切换教学白板 / 屏幕批注 (B)">
                                 <StackPanel>
@@ -1246,6 +1436,12 @@
                                         <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
+                                <Button x:Name="BtnDeletePage" Style="{StaticResource IcaDockButtonStyle}" Click="BtnDeletePage_Click" ToolTip="删除当前白板页">
+                                    <StackPanel>
+                                        <ic:SymbolIcon Symbol="Delete" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="删页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
                                 <ToggleButton x:Name="BtnA4SplitMode" Style="{StaticResource IcaDockToggleStyle}" Click="BtnA4SplitMode_Click" ToolTip="GoodNotes 风格连续 A4 纸分页">
                                     <StackPanel>
                                         <ic:SymbolIcon Symbol="DocumentMultiple" FontSize="18" HorizontalAlignment="Center"/>
@@ -1308,6 +1504,7 @@
                                 </StackPanel>
                             </Button>
                         </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- 浮岛 3A：A4 分页同排控制胶囊（与主底栏同一水平行，大屏伸手即按，无两层堆叠） -->
@@ -1318,11 +1515,13 @@
                             BorderBrush="{DynamicResource IcaDockBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="16"
-                            Padding="7,5">
+                            Padding="0">
                         <Border.Effect>
                             <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid>
+                            <Rectangle Height="1" VerticalAlignment="Top" Margin="14,0" Fill="{DynamicResource DockHighlightRimBrush}" IsHitTestVisible="False"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="7,5">
                             <Button Style="{StaticResource IcaDockButtonStyle}" Padding="6,4" Click="BtnA4Prev_Click" ToolTip="上一页">
                                 <StackPanel>
                                     <ic:SymbolIcon Symbol="ChevronLeft" FontSize="18" HorizontalAlignment="Center"/>
@@ -1360,6 +1559,7 @@
                                 </StackPanel>
                             </Button>
                         </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- 浮岛 3B：PDF 讲义同排控制胶囊（与主底栏同一水平行，大屏伸手即按，无两层堆叠） -->
@@ -1370,11 +1570,13 @@
                             BorderBrush="{DynamicResource IcaDockBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="16"
-                            Padding="7,5">
+                            Padding="0">
                         <Border.Effect>
                             <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid>
+                            <Rectangle Height="1" VerticalAlignment="Top" Margin="14,0" Fill="{DynamicResource DockHighlightRimBrush}" IsHitTestVisible="False"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="7,5">
                             <TextBlock x:Name="PdfFileNameText" Visibility="Collapsed"/>
                             <Button x:Name="BtnPdfSidebar" Style="{StaticResource IcaDockButtonStyle}" Click="BtnPdfSidebar_Click" ToolTip="展开/收起 PDF 目录与标签侧边栏">
                                 <StackPanel>
@@ -1426,6 +1628,7 @@
                                 </StackPanel>
                             </Button>
                         </StackPanel>
+                        </Grid>
                     </Border>
 
                     <!-- 浮岛 3C：展台 / 扫码同排底部控制胶囊（当布局设为「底部 + 左侧栏」时显示） -->
@@ -1436,11 +1639,13 @@
                             BorderBrush="{DynamicResource IcaDockBorderBrush}"
                             BorderThickness="1"
                             CornerRadius="16"
-                            Padding="7,5">
+                            Padding="0">
                         <Border.Effect>
                             <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Grid>
+                            <Rectangle Height="1" VerticalAlignment="Top" Margin="14,0" Fill="{DynamicResource DockHighlightRimBrush}" IsHitTestVisible="False"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="7,5">
                             <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraSidebar_Click" ToolTip="展开/收起拍照相册侧边栏">
                                 <StackPanel>
                                     <ic:SymbolIcon Symbol="ImageMultiple" FontSize="18" HorizontalAlignment="Center"/>
@@ -1482,6 +1687,7 @@
                                 </StackPanel>
                             </Button>
                         </StackPanel>
+                        </Grid>
                     </Border>
                 </StackPanel>
             </StackPanel>
@@ -2112,34 +2318,108 @@
                 </DockPanel>
             </Border>
 
-            <!-- 极简套索操作气泡（与主工具栏同风格，动态悬浮在选中对象正上方或正下方） -->
+            <!-- 晶透薄雾套索操作气泡（动态悬浮在选中对象正上方或正下方，支持独立选色与调粗细） -->
             <Border x:Name="LassoActionBar"
                     Visibility="Collapsed"
-                    Background="{DynamicResource IcaDockBgBrush}"
-                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
-                    BorderThickness="1"
-                    CornerRadius="14"
-                    Padding="6,4">
+                    Background="{DynamicResource LiquidGlassBgBrush}"
+                    BorderBrush="{DynamicResource LiquidGlassBorderBrush}"
+                    BorderThickness="1.2"
+                    CornerRadius="18"
+                    Padding="0">
                 <Border.Effect>
-                    <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Button x:Name="BtnLassoEditBox" Visibility="Collapsed" Content="编辑" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoEditBox_Click" ToolTip="展开 8 点缩放/旋转编辑框或顶点调整手柄"/>
+                <Grid>
+                    <Border Height="16" VerticalAlignment="Top" CornerRadius="17,17,0,0" Background="{DynamicResource LiquidGlassSheenBrush}" IsHitTestVisible="False"/>
+                    <StackPanel Margin="8,6">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="BtnLassoEditBox" Visibility="Collapsed" Content="编辑" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoEditBox_Click" ToolTip="展开 9 点对称缩放/镜像/旋转编辑框或顶点调整手柄"/>
                     <Button x:Name="BtnLassoHighlighterFill" Visibility="Collapsed" Content="填色" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoHighlighterFill_Click" ToolTip="用当前画笔色对封闭图形/曲线一键荧光笔填色"/>
+                    <Button x:Name="BtnLassoRecolor" Visibility="Collapsed" Content="换色" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoRecolor_Click" ToolTip="单独选择颜色修改选中笔迹/图形（不影响当前画笔色）"/>
+                    <Button x:Name="BtnLassoThickness" Visibility="Collapsed" Content="粗细" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoThickness_Click" ToolTip="调整选中笔迹/图形粗细"/>
                     <Button x:Name="BtnLassoCircleCenterO" Visibility="Collapsed" Content="圆心O" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoCircleCenterO_Click" ToolTip="显示或隐藏圆心/原点 O"/>
                     <Button x:Name="BtnLassoFitScreen" Visibility="Collapsed" Content="适应屏幕" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="8,4" FontSize="11.5" Click="BtnLassoFitScreen_Click" ToolTip="等比缩放并居中至当前屏幕内"/>
                     <Button x:Name="BtnLassoDuplicate" Content="复制" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoDuplicate_Click" ToolTip="复制选中笔迹/图形"/>
-                    <Button Content="截图" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoCopyImage_Click" ToolTip="复制选区截图到剪贴板"/>
-                    <Button Content="白板" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoSendToBoard_Click" ToolTip="发送到白板继续批注"/>
-                    <Button Content="保存" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoScreenshot_Click" ToolTip="保存选区为 PNG 图片"/>
-                    <Button Content="贴纸" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoSaveStickerWithBg_Click" ToolTip="含背景存为贴纸"/>
-                    <Button x:Name="BtnLassoSaveStickerInkOnly" Content="纯笔贴纸" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoSaveStickerInkOnly_Click" ToolTip="仅将选中笔迹存为透明贴纸"/>
+                    <Button x:Name="BtnLassoBoardMenu" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoBoardMenu_Click" ToolTip="发送到白板（带背景 / 纯笔迹）">
+                        <StackPanel Orientation="Horizontal">
+                            <ic:SymbolIcon Symbol="Whiteboard" FontSize="13" Margin="0,0,4,0"/>
+                            <TextBlock Text="白板 ▾"/>
+                        </StackPanel>
+                    </Button>
+                    <Button x:Name="BtnLassoExportMenu" Style="{StaticResource ToolButtonStyle}" Padding="8,4" FontSize="11.5" Click="BtnLassoExportMenu_Click" ToolTip="截图 / 保存 PNG / 存为贴纸">
+                        <StackPanel Orientation="Horizontal">
+                            <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="13" Margin="0,0,4,0"/>
+                            <TextBlock Text="导出 ▾"/>
+                        </StackPanel>
+                    </Button>
                     <Rectangle Width="1" Height="16" Fill="{DynamicResource IcaDividerBrush}" Margin="4,0"/>
                     <Button x:Name="BtnLassoDelete" Content="删除" Style="{StaticResource ToolButtonStyle}" Foreground="#FFEF4444" Padding="8,4" FontSize="11.5" Click="BtnLassoDelete_Click"/>
                     <Button Style="{StaticResource ToolButtonStyle}" Padding="6,4" Click="BtnLassoClear_Click" ToolTip="取消选择">
                         <ic:SymbolIcon Symbol="Dismiss" FontSize="13"/>
                     </Button>
-                </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="LassoBoardPanel" Visibility="Collapsed" Margin="2,6,2,1">
+                            <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="白板" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                                <Button Content="带背景白板" Style="{StaticResource ToolButtonStyle}" Padding="10,4" FontSize="11.5" Click="BtnLassoSendToBoard_Click" ToolTip="含背景发送到白板继续批注"/>
+                                <Button x:Name="BtnLassoSendToBoardInkOnly" Content="纯笔迹白板（不带背景）" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="10,4" FontSize="11.5" Click="BtnLassoSendToBoardInkOnly_Click" ToolTip="不含背景，仅将选中笔迹发送到白板（保留矢量可编辑）"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="LassoExportPanel" Visibility="Collapsed" Margin="2,6,2,1">
+                            <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="导出" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,8,0"/>
+                                <Button Content="复制截图" Style="{StaticResource ToolButtonStyle}" Padding="9,4" FontSize="11.5" Click="BtnLassoCopyImage_Click" ToolTip="复制选区截图到剪贴板"/>
+                                <Button Content="保存 PNG" Style="{StaticResource ToolButtonStyle}" Padding="9,4" FontSize="11.5" Click="BtnLassoScreenshot_Click" ToolTip="保存选区为 PNG 图片"/>
+                                <Button Content="带背景贴纸" Style="{StaticResource ToolButtonStyle}" Padding="9,4" FontSize="11.5" Click="BtnLassoSaveStickerWithBg_Click" ToolTip="含背景存为贴纸"/>
+                                <Button x:Name="BtnLassoSaveStickerInkOnly" Content="纯笔贴纸" Style="{StaticResource ToolButtonStyle}" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Padding="9,4" FontSize="11.5" Click="BtnLassoSaveStickerInkOnly_Click" ToolTip="仅将选中笔迹存为透明贴纸"/>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="LassoColorPanel" Visibility="Collapsed" Margin="2,6,2,1">
+                            <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="选色" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFEF4444" Tag="#FFEF4444" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFF97316" Tag="#FFF97316" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFACC15" Tag="#FFFACC15" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF22C55E" Tag="#FF22C55E" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF38BDF8" Tag="#FF38BDF8" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF3B82F6" Tag="#FF3B82F6" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFC084FC" Tag="#FFC084FC" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF111827" Tag="#FF111827" Click="LassoColorSwatch_Click"/>
+                                <Button Width="26" Height="26" Margin="4,0,0,0" Padding="0" Style="{StaticResource PillButtonStyle}" Click="BtnLassoCustomColor_Click" ToolTip="打开 2D 选色板">
+                                    <ic:SymbolIcon Symbol="Color" FontSize="15"/>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+
+                        <StackPanel x:Name="LassoThicknessPanel" Visibility="Collapsed" Margin="2,6,2,1">
+                            <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="0,0,0,6"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="粗细" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,6,0"/>
+                                <Button Content="3px" Style="{StaticResource PillButtonStyle}" Padding="7,3" FontSize="11" Tag="3.0" Click="LassoThicknessPreset_Click"/>
+                                <Button Content="6px" Style="{StaticResource PillButtonStyle}" Padding="7,3" FontSize="11" Tag="6.0" Click="LassoThicknessPreset_Click"/>
+                                <Button Content="11px" Style="{StaticResource PillButtonStyle}" Padding="7,3" FontSize="11" Tag="11.0" Click="LassoThicknessPreset_Click"/>
+                                <Button Content="18px" Style="{StaticResource PillButtonStyle}" Padding="7,3" FontSize="11" Tag="18.0" Click="LassoThicknessPreset_Click"/>
+                                <Slider x:Name="LassoThicknessSlider"
+                                        Width="160"
+                                        Minimum="0.5"
+                                        Maximum="28"
+                                        SmallChange="0.5"
+                                        Margin="8,0,6,0"
+                                        PreviewMouseLeftButtonDown="LassoThicknessSlider_DragStart"
+                                        PreviewMouseLeftButtonUp="LassoThicknessSlider_DragEnd"
+                                        ValueChanged="LassoThicknessSlider_ValueChanged"/>
+                                <TextBlock x:Name="LassoThicknessValueText" Text="6.0px" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" FontWeight="SemiBold" Width="40" TextAlignment="Right" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </Grid>
             </Border>
 
             <!-- 收起后的侧边极简小按钮（紧贴左/右屏幕边缘，不遮挡桌面，可沿边上下拖动或甩到对侧，轻点即展开） -->

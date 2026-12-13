@@ -60,6 +60,7 @@ public static class InkArchiveService
         public double EndX { get; set; }
         public double EndY { get; set; }
         public bool IsCustomPathClosed { get; set; }
+        public bool IsRecognizedPerfectCircle { get; set; }
         public bool ShowCircleCenterO { get; set; }
         public double AxesOriginRatioX { get; set; } = 0.5;
         public double AxesOriginRatioY { get; set; } = 0.5;
@@ -219,6 +220,7 @@ public static class InkArchiveService
             EndX = st.ShapeEnd.X,
             EndY = st.ShapeEnd.Y,
             IsCustomPathClosed = st.IsCustomPathClosed,
+            IsRecognizedPerfectCircle = st.IsRecognizedPerfectCircle,
             ShowCircleCenterO = st.ShowCircleCenterO,
             AxesOriginRatioX = st.AxesOriginRatioX,
             AxesOriginRatioY = st.AxesOriginRatioY,
@@ -266,6 +268,7 @@ public static class InkArchiveService
             ShapeStart = new Point(dto.StartX, dto.StartY),
             ShapeEnd = new Point(dto.EndX, dto.EndY),
             IsCustomPathClosed = dto.IsCustomPathClosed,
+            IsRecognizedPerfectCircle = dto.IsRecognizedPerfectCircle,
             ShowCircleCenterO = dto.ShowCircleCenterO,
             AxesOriginRatioX = dto.AxesOriginRatioX,
             AxesOriginRatioY = dto.AxesOriginRatioY,
@@ -303,11 +306,7 @@ public static class InkArchiveService
                 bmp.EndInit();
                 bmp.Freeze();
                 st.StickerImage = bmp;
-                var rect = new Rect(st.ShapeStart, st.ShapeEnd);
-                st.Bounds = rect;
-                var rg = new RectangleGeometry(rect);
-                rg.Freeze();
-                st.CachedGeometry = rg;
+                SeewoStrokeAlgorithm.RebuildShapeGeometry(st);
                 return st;
             }
             catch

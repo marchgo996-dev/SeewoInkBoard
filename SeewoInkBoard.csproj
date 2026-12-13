@@ -2,12 +2,13 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.17763.0</TargetFramework>
     <SupportedOSPlatformVersion>10.0.17763.0</SupportedOSPlatformVersion>
+    <CETCompat>false</CETCompat>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <AssemblyName>SeewoInkBoard</AssemblyName>
+    <AssemblyName>InkFlow</AssemblyName>
     <RootNamespace>SeewoInkBoard</RootNamespace>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -15,11 +16,8 @@
     <Version>1.2.2</Version>
     <AssemblyVersion>1.2.2.0</AssemblyVersion>
     <FileVersion>1.2.2.0</FileVersion>
-    <Product>SeewoInkBoard 教学白板</Product>
-    <Description>类希沃笔锋教学白板、视频背景批注、PDF讲义、实物展台与手机无线传屏工具</Description>
-    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
-    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
-    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <Product>InkFlow 流墨教学白板</Product>
+    <Description>适配希沃一体机的流畅笔锋教学白板、透明屏幕批注、PDF讲义、实物展台与手机无线传屏工具</Description>
     <DefaultItemExcludes>$(DefaultItemExcludes);Installer\**;dist\**</DefaultItemExcludes>
   </PropertyGroup>
 

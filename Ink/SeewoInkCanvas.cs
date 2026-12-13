@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -20,20 +20,56 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly DrawingVisual _committedLayer = new();
     private readonly DrawingVisual _activeLayer = new();
     private readonly ContainerVisual _laserTrailsLayer = new();
+    private readonly DrawingVisual _activeLaserLiveHalo = new();
     private readonly ContainerVisual _activeLaserBakedBodyChunks = new();
     private readonly DrawingVisual _activeLaserLiveBody = new();
-    private readonly ContainerVisual _activeLaserBakedCoreChunks = new();
     private readonly DrawingVisual _activeLaserLiveCore = new();
     private readonly DrawingVisual _overlayLayer = new();
     private readonly ScaleTransform _zoomTransform = new(1.0, 1.0);
     private readonly TranslateTransform _panTransform = new();
     private readonly TransformGroup _viewportTransform = new();
+    private readonly MatrixTransform _activeLassoGpuTransform = new();
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _laserTimer;
     private readonly DispatcherTimer _holdShapeTimer;
     private double _lastLaserRenderMs;
     private int _activeLaserBakedUpToIndex;
+
+    // 冻结画刷/画笔缓存（避免套索拖动与重绘时高频重复分配）
+    private readonly Dictionary<Color, SolidColorBrush> _strokeBrushCache = new();
+    private readonly Dictionary<(Color Color, int ThicknessTenths, bool IsDashed), Pen> _shapePenCache = new();
+
+    private SolidColorBrush GetCachedStrokeBrush(Color color)
+    {
+        if (_strokeBrushCache.TryGetValue(color, out var brush))
+            return brush;
+        if (_strokeBrushCache.Count >= 256)
+            _strokeBrushCache.Clear();
+        brush = CreateFrozenBrush(color);
+        _strokeBrushCache[color] = brush;
+        return brush;
+    }
+
+    private Pen GetCachedShapePen(Color color, double thickness, bool isDashed)
+    {
+        int tenths = Math.Max(1, (int)Math.Round(thickness * 10.0));
+        var key = (color, tenths, isDashed);
+        if (_shapePenCache.TryGetValue(key, out var pen))
+            return pen;
+        if (_shapePenCache.Count >= 256)
+            _shapePenCache.Clear();
+        pen = new Pen(GetCachedStrokeBrush(color), tenths / 10.0)
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round,
+            DashStyle = isDashed ? DashStyles.Dash : DashStyles.Solid
+        };
+        pen.Freeze();
+        _shapePenCache[key] = pen;
+        return pen;
+    }
 
     // 激光笔冻结画刷/画笔缓存（避免实时书写每帧重复分配）
     private (Color Color, double Thickness, double Intensity, double Spread) _cachedLaserKey;
@@ -72,6 +108,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         public required InkStrokeData Stroke { get; init; }
         public required ContainerVisual Visual { get; init; }
         public double CreatedAtMs { get; set; }
+        public double HoldDurationMs { get; init; }
         public double FadeDurationMs { get; init; }
     }
 
@@ -118,11 +155,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private LassoHandle _activeLassoHandle = LassoHandle.None;
     private int _activeShapeControlIndex = -1;
     private Point _lassoTransformAnchor;
-    private Point _lassoTransformLastPos;
+    private Point _lassoTransformStartPos;
+    private Rect _lassoTransformInitialBounds = Rect.Empty;
+    private Matrix _lassoTransformCurrentMatrix = Matrix.Identity;
     private bool _lassoTransformSavedUndo;
 
     private InkStrokeData? SingleSelectedShape =>
-        _selectedStrokes.Count == 1 && _selectedStrokes[0].IsShape ? _selectedStrokes[0] : null;
+        _selectedStrokes.Count == 1 && _selectedStrokes[0].IsShape && _selectedStrokes[0].ShapeMode != ToolMode.StickerImage
+            ? _selectedStrokes[0]
+            : null;
 
     private bool IsAnyInputActive =>
         _isDrawing || _isErasing || _isLaserDotActive || _isLassoSelecting || _isDraggingSelection ||
@@ -136,6 +177,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public bool IsLassoEditBoxActive => _isLassoEditBoxActive;
     public bool HasFillableSelectedShapes => _selectedStrokes.Any(s => s.IsClosedFillableShape);
     public bool AreSelectedShapesFilled => _selectedStrokes.Any(s => s.IsClosedFillableShape && s.FillColor.HasValue);
+    public bool HasRecolorableSelectedStrokes => _selectedStrokes.Any(s => s.ShapeMode != ToolMode.StickerImage);
+    public bool HasResizableThicknessSelectedStrokes => _selectedStrokes.Any(s => s.ShapeMode != ToolMode.StickerImage);
     public bool HasAnyAxesOnCurrentPage => CurrentPage.Strokes.Any(s => s.ShapeMode == ToolMode.ShapeAxes);
 
     public void EnableLassoEditBox()
@@ -171,6 +214,65 @@ public sealed class SeewoInkCanvas : FrameworkElement
         SelectionChanged?.Invoke(this, HasSelection);
         StateChanged?.Invoke(this, EventArgs.Empty);
         StatusToastRequested?.Invoke(this, allSameFilled ? "已取消图形填色" : "已用荧光笔填色");
+    }
+
+    public int RecolorSelectedStrokes(Color color)
+    {
+        var targets = _selectedStrokes.Where(s => s.ShapeMode != ToolMode.StickerImage).ToList();
+        if (targets.Count == 0)
+            return 0;
+
+        CurrentPage.SaveUndoSnapshot();
+        foreach (var s in targets)
+            s.Color = color;
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return targets.Count;
+    }
+
+    public double GetSelectedStrokesAverageThickness()
+    {
+        var targets = _selectedStrokes.Where(s => s.ShapeMode != ToolMode.StickerImage).ToList();
+        if (targets.Count == 0)
+            return Math.Clamp(PenThickness, 0.5, 28.0);
+        return Math.Clamp(targets.Average(s => s.BaseThickness), 0.5, 28.0);
+    }
+
+    public int SetSelectedStrokesThickness(double newThickness, bool saveUndo = true)
+    {
+        var targets = _selectedStrokes.Where(s => s.ShapeMode != ToolMode.StickerImage).ToList();
+        if (targets.Count == 0)
+            return 0;
+
+        newThickness = Math.Clamp(newThickness, 0.5, 28.0);
+        if (saveUndo)
+            CurrentPage.SaveUndoSnapshot();
+
+        foreach (var s in targets)
+        {
+            double oldThick = Math.Max(0.3, s.BaseThickness);
+            double ratio = newThickness / oldThick;
+            s.BaseThickness = newThickness;
+            if (!s.IsShape)
+            {
+                for (int i = 0; i < s.RawPoints.Count; i++)
+                {
+                    var pt = s.RawPoints[i];
+                    s.RawPoints[i] = pt with { Radius = Math.Clamp(pt.Radius * ratio, 0.2, 60.0) };
+                }
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(s);
+            }
+            else
+            {
+                SeewoStrokeAlgorithm.RebuildShapeGeometry(s);
+            }
+        }
+
+        RecomputeSelectionBounds();
+        RenderCommittedLayer();
+        RenderLassoOverlay();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return targets.Count;
     }
 
     public void AddStickerStroke(BitmapSource bmp, Rect logicalRect)
@@ -337,9 +439,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _committedLayer,
             _activeLayer,
             _laserTrailsLayer,
+            _activeLaserLiveHalo,
             _activeLaserBakedBodyChunks,
             _activeLaserLiveBody,
-            _activeLaserBakedCoreChunks,
             _activeLaserLiveCore,
             _overlayLayer
         };
@@ -348,11 +450,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _viewportTransform.Children.Add(_panTransform);
 
         _committedLayer.Transform = _viewportTransform;
-        _activeLayer.Transform = _viewportTransform;
+        var activeTransformGroup = new TransformGroup();
+        activeTransformGroup.Children.Add(_activeLassoGpuTransform);
+        activeTransformGroup.Children.Add(_viewportTransform);
+        _activeLayer.Transform = activeTransformGroup;
         _laserTrailsLayer.Transform = _viewportTransform;
+        _activeLaserLiveHalo.Transform = _viewportTransform;
         _activeLaserBakedBodyChunks.Transform = _viewportTransform;
         _activeLaserLiveBody.Transform = _viewportTransform;
-        _activeLaserBakedCoreChunks.Transform = _viewportTransform;
         _activeLaserLiveCore.Transform = _viewportTransform;
         _overlayLayer.Transform = _viewportTransform;
 
@@ -391,6 +496,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isPalmErasing = false;
         _isRightButtonErasing = false;
         _palmTouchId = null;
+        ClearSelection();
         CurrentPage = page;
         ApplyPanTransform();
         RenderCommittedLayer();
@@ -460,6 +566,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         if (CurrentPage.Undo())
         {
+            ClearSelection();
             RenderCommittedLayer();
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -469,6 +576,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         if (CurrentPage.Redo())
         {
+            ClearSelection();
             RenderCommittedLayer();
             StateChanged?.Invoke(this, EventArgs.Empty);
         }
@@ -601,8 +709,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isLassoBubbleVisible = false;
         _isLassoEditBoxActive = false;
         _lassoTapCandidate = false;
+        bool wasTransformingLasso = _activeLassoHandle != LassoHandle.None;
         _activeLassoHandle = LassoHandle.None;
         _activeShapeControlIndex = -1;
+        _lassoTransformInitialBounds = Rect.Empty;
+        _lassoTransformCurrentMatrix = Matrix.Identity;
+        _activeLassoGpuTransform.Matrix = Matrix.Identity;
+        if (wasTransformingLasso)
+        {
+            ClearVisual(_activeLayer);
+            RenderCommittedLayer();
+        }
         ClearVisual(_overlayLayer);
         SelectionChanged?.Invoke(this, false);
     }
@@ -625,8 +742,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return null;
 
         const double pad = 12.0;
-        int pixelW = Math.Clamp((int)Math.Ceiling(union.Width + pad * 2), 16, 4096);
-        int pixelH = Math.Clamp((int)Math.Ceiling(union.Height + pad * 2), 16, 4096);
+        double logicalW = union.Width + pad * 2;
+        double logicalH = union.Height + pad * 2;
+        // 高清：3 倍超采样（最长边上限 6000px），DPI 同步放大保持显示尺寸不变
+        double scale = Math.Min(3.0, 6000.0 / Math.Max(logicalW, logicalH));
+        scale = Math.Max(1.0, scale);
+        int pixelW = Math.Max(16, (int)Math.Ceiling(logicalW * scale));
+        int pixelH = Math.Max(16, (int)Math.Ceiling(logicalH * scale));
 
         var dv = new DrawingVisual();
         using (var dc = dv.RenderOpen())
@@ -637,7 +759,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             dc.Pop();
         }
 
-        var rtb = new RenderTargetBitmap(pixelW, pixelH, 96, 96, PixelFormats.Pbgra32);
+        var rtb = new RenderTargetBitmap(pixelW, pixelH, 96.0 * scale, 96.0 * scale, PixelFormats.Pbgra32);
         rtb.Render(dv);
         rtb.Freeze();
         return rtb;
@@ -674,10 +796,22 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _selectedStrokes.Clear();
         _selectedStrokes.AddRange(copies);
+        for (int i = 0; i < _committedLassoLoop.Count; i++)
+            _committedLassoLoop[i] += new Vector(24, 24);
+        if (!_lastLassoRect.IsEmpty)
+            _lastLassoRect.Offset(24, 24);
         RecomputeSelectionBounds();
         RenderCommittedLayer();
         RenderLassoOverlay();
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public List<InkStrokeData> CloneSelectedStrokes()
+    {
+        var copies = new List<InkStrokeData>(_selectedStrokes.Count);
+        foreach (var s in _selectedStrokes)
+            copies.Add(SeewoStrokeAlgorithm.CloneStroke(s));
+        return copies;
     }
 
     public void AddCommittedStrokes(IEnumerable<InkStrokeData> strokes)
@@ -1467,13 +1601,19 @@ public sealed class SeewoInkCanvas : FrameworkElement
             // 2. 仅在点击气泡「编辑」后，多笔/贴纸/自由笔迹才启用 9 点缩放/旋转编辑框手柄
             if (_isLassoEditBoxActive && SingleSelectedShape == null && _selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
             {
-                var hitHandle = HitTestLassoHandle(_selectionBounds, pos);
+                var hitHandle = HitTestLassoHandle(_selectionBounds, pos, 1.0 / zoom);
                 if (hitHandle != LassoHandle.None)
                 {
                     _activeLassoHandle = hitHandle;
-                    _lassoTransformLastPos = pos;
+                    _lassoTransformInitialBounds = _selectionBounds;
+                    _lassoTransformStartPos = pos;
+                    _lassoTransformCurrentMatrix = Matrix.Identity;
+                    _activeLassoGpuTransform.Matrix = Matrix.Identity;
                     _lassoTransformSavedUndo = false;
                     _lassoTransformAnchor = GetHandleAnchor(_selectionBounds, hitHandle);
+                    RenderCommittedLayerExcluding(new HashSet<InkStrokeData>(_selectedStrokes));
+                    RenderSelectedStrokesToActiveLayer();
+                    RenderLassoOverlay();
                     return;
                 }
             }
@@ -1605,65 +1745,64 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_activeLassoHandle != LassoHandle.None && _selectedStrokes.Count > 0)
         {
-            if (!_lassoTransformSavedUndo)
-            {
-                CurrentPage.SaveUndoSnapshot();
-                _lassoTransformSavedUndo = true;
-            }
-
             Matrix m = Matrix.Identity;
             if (_activeLassoHandle == LassoHandle.Rotate)
             {
                 Point c = _lassoTransformAnchor;
-                double a0 = Math.Atan2(_lassoTransformLastPos.Y - c.Y, _lassoTransformLastPos.X - c.X);
+                double a0 = Math.Atan2(_lassoTransformStartPos.Y - c.Y, _lassoTransformStartPos.X - c.X);
                 double a1 = Math.Atan2(pos.Y - c.Y, pos.X - c.X);
                 double deg = (a1 - a0) * 180.0 / Math.PI;
-                if (Math.Abs(deg) > 0.05)
-                {
+                if (Math.Abs(deg) > 0.01)
                     m.RotateAt(deg, c.X, c.Y);
-                    _lassoTransformLastPos = pos;
-                }
             }
             else
             {
                 Point anchor = _lassoTransformAnchor;
-                double oldDx = _lassoTransformLastPos.X - anchor.X;
-                double oldDy = _lassoTransformLastPos.Y - anchor.Y;
-                double newDx = pos.X - anchor.X;
-                double newDy = pos.Y - anchor.Y;
+                double origDx = _lassoTransformStartPos.X - anchor.X;
+                double origDy = _lassoTransformStartPos.Y - anchor.Y;
+                double curDx = pos.X - anchor.X;
+                double curDy = pos.Y - anchor.Y;
 
                 bool scaleX = _activeLassoHandle is LassoHandle.TopLeft or LassoHandle.TopRight
                     or LassoHandle.MidLeft or LassoHandle.MidRight
                     or LassoHandle.BottomLeft or LassoHandle.BottomRight;
                 bool scaleY = _activeLassoHandle is LassoHandle.TopLeft or LassoHandle.TopCenter or LassoHandle.TopRight
                     or LassoHandle.BottomLeft or LassoHandle.BottomCenter or LassoHandle.BottomRight;
+                bool isCorner = scaleX && scaleY;
 
                 double sx = 1.0;
                 double sy = 1.0;
-                if (scaleX && Math.Abs(oldDx) > 12.0 && Math.Sign(newDx) == Math.Sign(oldDx) && Math.Abs(newDx) > 12.0)
-                    sx = Math.Clamp(newDx / oldDx, 0.5, 2.0);
-                if (scaleY && Math.Abs(oldDy) > 12.0 && Math.Sign(newDy) == Math.Sign(oldDy) && Math.Abs(newDy) > 12.0)
-                    sy = Math.Clamp(newDy / oldDy, 0.5, 2.0);
-
-                if (Math.Abs(sx - 1.0) > 0.002 || Math.Abs(sy - 1.0) > 0.002)
+                if (scaleX && Math.Abs(origDx) > 8.0)
                 {
-                    m.ScaleAt(sx, sy, anchor.X, anchor.Y);
-                    _lassoTransformLastPos = pos;
+                    double origSignX = Math.Sign(origDx);
+                    double rawSignX = Math.Abs(curDx) < 1e-3 ? origSignX : Math.Sign(curDx);
+                    double absX = Math.Max(12.0, Math.Abs(curDx));
+                    double magX = Math.Clamp(absX / Math.Abs(origDx), 0.08, 15.0);
+                    sx = (rawSignX * origSignX) * magX;
                 }
+                if (scaleY && Math.Abs(origDy) > 8.0)
+                {
+                    double origSignY = Math.Sign(origDy);
+                    double rawSignY = Math.Abs(curDy) < 1e-3 ? origSignY : Math.Sign(curDy);
+                    double absY = Math.Max(12.0, Math.Abs(curDy));
+                    double magY = Math.Clamp(absY / Math.Abs(origDy), 0.08, 15.0);
+                    sy = (rawSignY * origSignY) * magY;
+                }
+
+                if (isCorner && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
+                {
+                    double mag = Math.Clamp(Math.Max(Math.Abs(sx), Math.Abs(sy)), 0.08, 15.0);
+                    sx = Math.Sign(sx) * mag;
+                    sy = Math.Sign(sy) * mag;
+                }
+
+                if (Math.Abs(sx - 1.0) > 1e-4 || Math.Abs(sy - 1.0) > 1e-4)
+                    m.ScaleAt(sx, sy, anchor.X, anchor.Y);
             }
 
-            if (!m.IsIdentity)
-            {
-                foreach (var s in _selectedStrokes)
-                    SeewoStrokeAlgorithm.TransformStroke(s, m);
-                for (int i = 0; i < _committedLassoLoop.Count; i++)
-                    _committedLassoLoop[i] = m.Transform(_committedLassoLoop[i]);
-                RecomputeSelectionBounds();
-                _lastLassoRect = _selectionBounds;
-                RenderCommittedLayer();
-                RenderLassoOverlay();
-                SelectionChanged?.Invoke(this, HasSelection);
-            }
+            _lassoTransformCurrentMatrix = m;
+            _activeLassoGpuTransform.Matrix = m;
+            RenderLassoOverlay();
             return;
         }
 
@@ -1818,9 +1957,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_activeLassoHandle != LassoHandle.None)
         {
+            Matrix finalM = _lassoTransformCurrentMatrix;
             _activeLassoHandle = LassoHandle.None;
+            _lassoTransformCurrentMatrix = Matrix.Identity;
+            _lassoTransformInitialBounds = Rect.Empty;
+            _activeLassoGpuTransform.Matrix = Matrix.Identity;
+            ClearVisual(_activeLayer);
+
+            bool transformed = !finalM.IsIdentity;
+            if (transformed)
+            {
+                CurrentPage.SaveUndoSnapshot();
+                foreach (var s in _selectedStrokes)
+                    SeewoStrokeAlgorithm.TransformStroke(s, finalM);
+                for (int i = 0; i < _committedLassoLoop.Count; i++)
+                    _committedLassoLoop[i] = finalM.Transform(_committedLassoLoop[i]);
+                RecomputeSelectionBounds();
+                _lastLassoRect = _selectionBounds;
+            }
+
+            RenderCommittedLayer();
+            RenderLassoOverlay();
             SelectionChanged?.Invoke(this, HasSelection);
-            if (_lassoTransformSavedUndo)
+            if (transformed)
                 StateChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
@@ -1854,7 +2013,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     _lastLassoRect = _rectLassoCurrent;
                     foreach (var s in CurrentPage.Strokes)
                     {
-                        if (!s.Bounds.IsEmpty && s.Bounds.IntersectsWith(_lastLassoRect))
+                        if (IsStrokeTouchedByRect(s, _lastLassoRect))
                             _selectedStrokes.Add(s);
                     }
                 }
@@ -1872,21 +2031,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
                     foreach (var s in CurrentPage.Strokes)
                     {
-                        if (s.Bounds.IsEmpty) continue;
-                        Point center = new(s.Bounds.Left + s.Bounds.Width * 0.5, s.Bounds.Top + s.Bounds.Height * 0.5);
-                        bool hit = SeewoStrokeAlgorithm.IsPointInPolygon(center, _lassoLoop);
-                        if (!hit && s.SmoothedPoints.Count > 0)
-                        {
-                            for (int i = 0; i < s.SmoothedPoints.Count; i += Math.Max(1, s.SmoothedPoints.Count / 8))
-                            {
-                                if (SeewoStrokeAlgorithm.IsPointInPolygon(s.SmoothedPoints[i].Position, _lassoLoop))
-                                {
-                                    hit = true;
-                                    break;
-                                }
-                            }
-                        }
-                        if (hit) _selectedStrokes.Add(s);
+                        if (IsStrokeTouchedByPolygon(s, _lassoLoop, loopBounds))
+                            _selectedStrokes.Add(s);
                     }
                 }
             }
@@ -1963,55 +2109,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     existing.Visual.Opacity = 1.0;
             }
 
-            ContainerVisual trailVisual;
-            if (finished.IsShape)
+            // 抬笔后合并为单一连续矢量 Visual：光晕与白芯全程单路径绘制，淡出阶段零接缝、零圆头叠斑
+            SeewoStrokeAlgorithm.FinalizeStroke(finished);
+            ClearActiveLaserVisuals();
+            var trailVisual = new DrawingVisual();
+            using (var dc = trailVisual.RenderOpen())
             {
-                SeewoStrokeAlgorithm.FinalizeStroke(finished);
-                ClearActiveLaserVisuals();
-                var shapeVisual = new DrawingVisual();
-                using (var dc = shapeVisual.RenderOpen())
-                {
-                    DrawLaserStroke(dc, finished);
-                }
-                trailVisual = shapeVisual;
-            }
-            else
-            {
-                // 直接复用已烘焙的中间分段 + 烘焙最后一段笔尾（主体层在下、白芯层在上，保证中心白线全程无缝连续！）
-                var (tailBody, tailCore) = BuildLaserSliceVisuals(finished, _activeLaserBakedUpToIndex, finished.RawPoints.Count - 1, applyTailTaper: true);
-                var group = new ContainerVisual();
-                var bodyGroup = new ContainerVisual();
-                var coreGroup = new ContainerVisual();
-
-                while (_activeLaserBakedBodyChunks.Children.Count > 0)
-                {
-                    var child = _activeLaserBakedBodyChunks.Children[0];
-                    _activeLaserBakedBodyChunks.Children.RemoveAt(0);
-                    bodyGroup.Children.Add(child);
-                }
-                bodyGroup.Children.Add(tailBody);
-
-                while (_activeLaserBakedCoreChunks.Children.Count > 0)
-                {
-                    var child = _activeLaserBakedCoreChunks.Children[0];
-                    _activeLaserBakedCoreChunks.Children.RemoveAt(0);
-                    coreGroup.Children.Add(child);
-                }
-                coreGroup.Children.Add(tailCore);
-
-                group.Children.Add(bodyGroup);
-                group.Children.Add(coreGroup);
-                trailVisual = group;
-                ClearActiveLaserVisuals();
+                DrawLaserStroke(dc, finished);
             }
 
             _laserTrailsLayer.Children.Add(trailVisual);
+            double fadeMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000);
+            double holdMs = Math.Clamp(fadeMs * 0.45, 450, 900);
             _laserTrails.Add(new LaserTrail
             {
                 Stroke = finished,
                 Visual = trailVisual,
                 CreatedAtMs = now,
-                FadeDurationMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000)
+                HoldDurationMs = holdMs,
+                FadeDurationMs = fadeMs
             });
 
             if (!_laserTimer.IsEnabled)
@@ -2137,6 +2253,23 @@ public sealed class SeewoInkCanvas : FrameworkElement
             DrawStroke(dc, stroke, 1.0);
     }
 
+    private void RenderCommittedLayerExcluding(HashSet<InkStrokeData> excluded)
+    {
+        using var dc = _committedLayer.RenderOpen();
+        foreach (var stroke in CurrentPage.Strokes)
+        {
+            if (!excluded.Contains(stroke))
+                DrawStroke(dc, stroke, 1.0);
+        }
+    }
+
+    private void RenderSelectedStrokesToActiveLayer()
+    {
+        using var dc = _activeLayer.RenderOpen();
+        foreach (var stroke in _selectedStrokes)
+            DrawStroke(dc, stroke, 1.0);
+    }
+
     private void RenderActiveLayer()
     {
         if (_activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser)
@@ -2165,7 +2298,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
         for (int i = _laserTrails.Count - 1; i >= 0; i--)
         {
             var trail = _laserTrails[i];
-            double alpha = Math.Clamp(1.0 - ((now - trail.CreatedAtMs) / trail.FadeDurationMs), 0.0, 1.0);
+            double elapsed = now - trail.CreatedAtMs;
+            if (elapsed < trail.HoldDurationMs)
+            {
+                if (trail.Visual.Opacity < 0.999)
+                    trail.Visual.Opacity = 1.0;
+                continue;
+            }
+
+            double alpha = Math.Clamp(1.0 - ((elapsed - trail.HoldDurationMs) / trail.FadeDurationMs), 0.0, 1.0);
             if (alpha <= 0.005)
             {
                 _laserTrailsLayer.Children.Remove(trail.Visual);
@@ -2195,7 +2336,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         outerBrush.Freeze();
         _cachedLaserOuterPen = new Pen(outerBrush, baseW * (1.8 + spread * 0.95))
         {
-            LineJoin = PenLineJoin.Bevel, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
         _cachedLaserOuterPen.Freeze();
 
@@ -2203,7 +2344,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         innerBrush.Freeze();
         _cachedLaserInnerPen = new Pen(innerBrush, baseW * (1.15 + spread * 0.42))
         {
-            LineJoin = PenLineJoin.Bevel, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
         _cachedLaserInnerPen.Freeze();
 
@@ -2217,7 +2358,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         coreBrush.Freeze();
         _cachedLaserCorePen = new Pen(coreBrush, Math.Clamp(thickness * 0.24, 1.2, 3.2))
         {
-            LineJoin = PenLineJoin.Bevel, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
+            LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
         _cachedLaserCorePen.Freeze();
 
@@ -2237,9 +2378,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void ClearActiveLaserVisuals()
     {
+        ClearVisual(_activeLaserLiveHalo);
         _activeLaserBakedBodyChunks.Children.Clear();
         ClearVisual(_activeLaserLiveBody);
-        _activeLaserBakedCoreChunks.Children.Clear();
         ClearVisual(_activeLaserLiveCore);
         _activeLaserBakedUpToIndex = 0;
     }
@@ -2267,19 +2408,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return slice;
     }
 
-    private (DrawingVisual Body, DrawingVisual Core) BuildLaserSliceVisuals(InkStrokeData source, int startIdx, int endIdx, bool applyTailTaper)
+    private DrawingVisual BuildLaserBodySliceVisual(InkStrokeData source, int startIdx, int endIdx, bool applyTailTaper)
     {
         var bodyVisual = new DrawingVisual();
-        var coreVisual = new DrawingVisual();
         if (source.RawPoints.Count == 0)
-            return (bodyVisual, coreVisual);
+            return bodyVisual;
 
         var slice = CreateLaserSliceStroke(source, startIdx, endIdx, applyTailTaper);
         using (var bdc = bodyVisual.RenderOpen())
-            DrawLaserStrokeBody(bdc, slice, trimCoreTail: applyTailTaper);
-        using (var cdc = coreVisual.RenderOpen())
-            DrawLaserStrokeCore(cdc, slice, trimCoreTail: applyTailTaper);
-        return (bodyVisual, coreVisual);
+            DrawLaserStrokeBody(bdc, slice, trimCoreTail: applyTailTaper, includeHalo: false);
+        return bodyVisual;
     }
 
     private void RenderActiveLaserIncremental()
@@ -2297,7 +2435,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (total == 0)
             return;
 
-        // 每累积 36 个原始点，将前段烘焙为不可变分段（光晕+主体在下层，中心白芯在上层，确保白线无缝连续）
+        // 1. 仅对不透明主体轮廓做增量分段烘焙（每 36 点切一块，实色无接缝，长笔画同样丝滑）
         const int tailKeepPoints = 12;
         const int bakeBatchThreshold = 36;
 
@@ -2307,26 +2445,58 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (bakeEnd <= _activeLaserBakedUpToIndex + 2)
                 break;
 
-            var (bodyChunk, coreChunk) = BuildLaserSliceVisuals(_activeStroke, _activeLaserBakedUpToIndex, bakeEnd, applyTailTaper: false);
+            var bodyChunk = BuildLaserBodySliceVisual(_activeStroke, _activeLaserBakedUpToIndex, bakeEnd, applyTailTaper: false);
             _activeLaserBakedBodyChunks.Children.Add(bodyChunk);
-            _activeLaserBakedCoreChunks.Children.Add(coreChunk);
             _activeLaserBakedUpToIndex = bakeEnd;
         }
 
         var liveSlice = CreateLaserSliceStroke(_activeStroke, _activeLaserBakedUpToIndex, total - 1, applyTailTaper: true);
         using (var bdc = _activeLaserLiveBody.RenderOpen())
-            DrawLaserStrokeBody(bdc, liveSlice, trimCoreTail: true);
+            DrawLaserStrokeBody(bdc, liveSlice, trimCoreTail: true, includeHalo: false);
+
+        // 2. 半透明双层外晕与中心白芯统一按整条平滑中轴线单路径绘制，彻底杜绝分段圆头叠斑与折角
+        double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
+        double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+        EnsureLaserResources(_activeStroke.Color, _activeStroke.BaseThickness, intensity, spread);
+
+        double[]? sharedArc = ComputeCumulativeArcLengths(_activeStroke.RawPoints);
+        Geometry? haloCenterGeo = intensity > 0.01
+            ? BuildSmoothCenterGeometry(_activeStroke.RawPoints, _activeStroke.BaseThickness, forCore: false, trimTail: true, precomputedArc: sharedArc)
+            : null;
+        Geometry? coreCenterGeo = BuildSmoothCenterGeometry(_activeStroke.RawPoints, _activeStroke.BaseThickness, forCore: true, trimTail: true, precomputedArc: sharedArc);
+        using (var hdc = _activeLaserLiveHalo.RenderOpen())
+        {
+            if (intensity > 0.01)
+            {
+                Geometry? haloGeo = haloCenterGeo ?? liveSlice.CachedGeometry;
+                if (haloGeo != null)
+                {
+                    hdc.DrawGeometry(null, _cachedLaserOuterPen, haloGeo);
+                    hdc.DrawGeometry(null, _cachedLaserInnerPen, haloGeo);
+                }
+            }
+        }
+
         using (var cdc = _activeLaserLiveCore.RenderOpen())
-            DrawLaserStrokeCore(cdc, liveSlice, trimCoreTail: true);
+        {
+            if (coreCenterGeo != null)
+                cdc.DrawGeometry(null, _cachedLaserCorePen, coreCenterGeo);
+        }
     }
 
     private void RenderActiveLaserLayer()
     {
         bool isWritingLaser = _isDrawing && _activeStroke != null && _activeStroke.PenStyle == PenStyle.Laser;
+        using (var hdc = _activeLaserLiveHalo.RenderOpen())
+        {
+            if (isWritingLaser && _activeStroke != null)
+                DrawLaserStrokeHalo(hdc, _activeStroke, trimCoreTail: true);
+        }
+
         using (var bdc = _activeLaserLiveBody.RenderOpen())
         {
             if (isWritingLaser && _activeStroke != null)
-                DrawLaserStrokeBody(bdc, _activeStroke, trimCoreTail: true);
+                DrawLaserStrokeBody(bdc, _activeStroke, trimCoreTail: true, includeHalo: false);
 
             if (_isLaserDotActive)
             {
@@ -2348,11 +2518,32 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void DrawLaserStroke(DrawingContext dc, InkStrokeData stroke)
     {
-        DrawLaserStrokeBody(dc, stroke, trimCoreTail: true);
+        DrawLaserStrokeHalo(dc, stroke, trimCoreTail: true);
+        DrawLaserStrokeBody(dc, stroke, trimCoreTail: true, includeHalo: false);
         DrawLaserStrokeCore(dc, stroke, trimCoreTail: true);
     }
 
-    private void DrawLaserStrokeBody(DrawingContext dc, InkStrokeData stroke, bool trimCoreTail)
+    private void DrawLaserStrokeHalo(DrawingContext dc, InkStrokeData stroke, bool trimCoreTail)
+    {
+        if (stroke.CachedGeometry == null) return;
+
+        double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
+        if (intensity <= 0.01) return;
+
+        double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+        EnsureLaserResources(stroke.Color, stroke.BaseThickness, intensity, spread);
+
+        Geometry? haloGeo = stroke.IsShape
+            ? stroke.CachedGeometry
+            : (BuildSmoothCenterGeometry(stroke.SmoothedPoints, stroke.BaseThickness, forCore: false, trimTail: trimCoreTail) ?? stroke.CachedGeometry);
+        if (haloGeo != null)
+        {
+            dc.DrawGeometry(null, _cachedLaserOuterPen, haloGeo);
+            dc.DrawGeometry(null, _cachedLaserInnerPen, haloGeo);
+        }
+    }
+
+    private void DrawLaserStrokeBody(DrawingContext dc, InkStrokeData stroke, bool trimCoreTail, bool includeHalo = true)
     {
         if (stroke.CachedGeometry == null) return;
 
@@ -2360,13 +2551,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         EnsureLaserResources(stroke.Color, stroke.BaseThickness, intensity, spread);
 
-        Geometry? coreGeo = stroke.IsShape ? stroke.CachedGeometry : EnsureLaserCoreGeometry(stroke, trimCoreTail);
-
-        // 1. 纯矢量双层柔光外晕
-        if (intensity > 0.01 && coreGeo != null)
+        if (includeHalo)
         {
-            dc.DrawGeometry(null, _cachedLaserOuterPen, coreGeo);
-            dc.DrawGeometry(null, _cachedLaserInnerPen, coreGeo);
+            DrawLaserStrokeHalo(dc, stroke, trimCoreTail);
         }
 
         if (stroke.IsShape)
@@ -2380,7 +2567,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        // 2. 纯正本色带笔锋主体
+        // 纯正本色带笔锋主体（完全不透明，分段烘焙无接缝）
         dc.DrawGeometry(_cachedLaserMainBrush, null, stroke.CachedGeometry);
     }
 
@@ -2406,41 +2593,134 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
+    private static double[]? ComputeCumulativeArcLengths(List<InkSamplePoint> pts)
+    {
+        int n = pts.Count;
+        if (n < 2)
+            return null;
+        var cumLen = new double[n];
+        cumLen[0] = 0.0;
+        for (int i = 1; i < n; i++)
+        {
+            double dx = pts[i].Position.X - pts[i - 1].Position.X;
+            double dy = pts[i].Position.Y - pts[i - 1].Position.Y;
+            cumLen[i] = cumLen[i - 1] + Math.Sqrt(dx * dx + dy * dy);
+        }
+        return cumLen;
+    }
+
+    private static Geometry? BuildSmoothCenterGeometry(List<InkSamplePoint> pts, double baseThickness, bool forCore, bool trimTail, double[]? precomputedArc = null)
+    {
+        int n = pts.Count;
+        if (n < 2)
+            return null;
+
+        // 计算累计弧长，用于按实际像素距离平滑回缩首尾，避免中心白芯过长或戳出收尖笔锋
+        double[]? cumLen = precomputedArc is { Length: > 0 } && precomputedArc.Length == n
+            ? precomputedArc
+            : ComputeCumulativeArcLengths(pts);
+        if (cumLen == null)
+            return null;
+
+        double totalLen = cumLen[n - 1];
+        if (totalLen < 2.0)
+            return null;
+
+        double headTrim = 0.0;
+        double tailTrim = 0.0;
+        if (forCore)
+        {
+            // 白芯：头部微收进圆头内，尾部按弧长回缩避开整个收锋尖端
+            headTrim = Math.Min(totalLen * 0.08, Math.Max(2.0, baseThickness * 0.45));
+            tailTrim = trimTail ? Math.Min(totalLen * 0.34, Math.Max(16.0, baseThickness * 3.0)) : 0.0;
+        }
+        else if (trimTail)
+        {
+            // 光晕：完整包裹主体，仅极尖端略收一点
+            tailTrim = Math.Min(totalLen * 0.06, Math.Max(3.0, baseThickness * 0.4));
+        }
+
+        double startDist = headTrim;
+        double endDist = totalLen - tailTrim;
+        if (endDist - startDist < (forCore ? 4.0 : 1.5))
+            return null;
+
+        static Point SampleAtArcLength(List<InkSamplePoint> source, double[] arc, double targetDist)
+        {
+            int count = source.Count;
+            if (targetDist <= 0.0) return source[0].Position;
+            if (targetDist >= arc[count - 1]) return source[count - 1].Position;
+
+            int lo = 0, hi = count - 1;
+            while (lo + 1 < hi)
+            {
+                int mid = (lo + hi) >> 1;
+                if (arc[mid] <= targetDist) lo = mid;
+                else hi = mid;
+            }
+            double seg = arc[hi] - arc[lo];
+            double t = seg > 1e-6 ? (targetDist - arc[lo]) / seg : 0.0;
+            Point a = source[lo].Position;
+            Point b = source[hi].Position;
+            return new Point(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+        }
+
+        var sampled = new List<Point>(n);
+        Point startPt = SampleAtArcLength(pts, cumLen, startDist);
+        Point endPt = SampleAtArcLength(pts, cumLen, endDist);
+        sampled.Add(startPt);
+
+        Point last = startPt;
+        const double minDistSq = 16.0;
+        for (int i = 1; i < n - 1; i++)
+        {
+            if (cumLen[i] <= startDist || cumLen[i] >= endDist)
+                continue;
+
+            Point p = pts[i].Position;
+            double dx = p.X - last.X;
+            double dy = p.Y - last.Y;
+            if (dx * dx + dy * dy >= minDistSq)
+            {
+                sampled.Add(p);
+                last = p;
+            }
+        }
+        sampled.Add(endPt);
+
+        var centerGeo = new StreamGeometry();
+        using (var ctx = centerGeo.Open())
+        {
+            ctx.BeginFigure(sampled[0], false, false);
+            if (sampled.Count == 2)
+            {
+                ctx.LineTo(sampled[1], true, true);
+            }
+            else if (sampled.Count >= 3)
+            {
+                for (int i = 1; i < sampled.Count - 1; i++)
+                {
+                    Point mid = new((sampled[i].X + sampled[i + 1].X) * 0.5, (sampled[i].Y + sampled[i + 1].Y) * 0.5);
+                    ctx.QuadraticBezierTo(sampled[i], mid, true, true);
+                }
+                ctx.LineTo(sampled[^1], true, true);
+            }
+        }
+        centerGeo.Freeze();
+        return centerGeo;
+    }
+
     private static Geometry? EnsureLaserCoreGeometry(InkStrokeData stroke, bool trimTail)
     {
         var pts = stroke.SmoothedPoints;
         if (pts.Count < 2)
-            return stroke.CachedGeometry;
+            return null;
 
         // 编码缓存键：正数表示 trimTail=true，负数表示 trimTail=false
         int cacheKey = trimTail ? pts.Count : -pts.Count;
         if (stroke.CachedLaserCoreGeometry == null || stroke.CachedLaserCorePointCount != cacheKey)
         {
-            var centerGeo = new StreamGeometry();
-            using (var ctx = centerGeo.Open())
-            {
-                // 中间烘焙段严格连接到最后一个点 pts[^1]（与下一段 pts[0] 完全重合，零断口）；
-                // 仅末尾收锋段略微回缩 1 个点，避免白芯冲出针尖笔锋
-                int endIdx = (trimTail && pts.Count >= 4) ? pts.Count - 1 : pts.Count;
-                Point last = pts[0].Position;
-                ctx.BeginFigure(last, false, false);
-                const double minDistSq = 16.0;
-                for (int i = 1; i < endIdx - 1; i++)
-                {
-                    Point p = pts[i].Position;
-                    double dx = p.X - last.X;
-                    double dy = p.Y - last.Y;
-                    if (dx * dx + dy * dy >= minDistSq)
-                    {
-                        ctx.LineTo(p, true, false);
-                        last = p;
-                    }
-                }
-                if (endIdx > 1)
-                    ctx.LineTo(pts[endIdx - 1].Position, true, false);
-            }
-            centerGeo.Freeze();
-            stroke.CachedLaserCoreGeometry = centerGeo;
+            stroke.CachedLaserCoreGeometry = BuildSmoothCenterGeometry(pts, stroke.BaseThickness, forCore: true, trimTail: trimTail);
             stroke.CachedLaserCorePointCount = cacheKey;
         }
         return stroke.CachedLaserCoreGeometry;
@@ -2465,7 +2745,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _selectionBounds = union;
     }
 
-    private static (LassoHandle Handle, Point Pos)[] GetLassoHandles(Rect b)
+    private static (LassoHandle Handle, Point Pos)[] GetLassoHandles(Rect b, double invZoom = 1.0)
     {
         double mx = b.Left + b.Width * 0.5;
         double my = b.Top + b.Height * 0.5;
@@ -2479,14 +2759,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
             (LassoHandle.BottomLeft, new Point(b.Left, b.Bottom)),
             (LassoHandle.BottomCenter, new Point(mx, b.Bottom)),
             (LassoHandle.BottomRight, new Point(b.Right, b.Bottom)),
-            (LassoHandle.Rotate, new Point(mx, b.Top - 28.0))
+            (LassoHandle.Rotate, new Point(mx, b.Top - 28.0 * invZoom))
         ];
     }
 
-    private static LassoHandle HitTestLassoHandle(Rect box, Point pos)
+    private static LassoHandle HitTestLassoHandle(Rect box, Point pos, double invZoom = 1.0)
     {
-        const double hitR = 14.0;
-        foreach (var (handle, pt) in GetLassoHandles(box))
+        double hitR = 22.0 * invZoom;
+        foreach (var (handle, pt) in GetLassoHandles(box, invZoom))
         {
             if (Distance(pt, pos) <= hitR)
                 return handle;
@@ -2512,19 +2792,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
         };
     }
 
-    private InkStrokeData? FindTopmostShapeAt(Point pos, double hitRadius)
-    {
-        for (int i = CurrentPage.Strokes.Count - 1; i >= 0; i--)
-        {
-            var s = CurrentPage.Strokes[i];
-            if (!s.IsShape)
-                continue;
-            if (SeewoStrokeAlgorithm.HitTestStroke(s, pos, hitRadius))
-                return s;
-        }
-        return null;
-    }
-
     private static int HitTestShapeControlPoint(InkStrokeData shape, Point pos, double hitRadius)
     {
         var pts = SeewoStrokeAlgorithm.GetShapeControlPoints(shape);
@@ -2542,16 +2809,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return bestIdx;
     }
 
-    // 主题自适应冻结的套索与透明橡皮光标画刷/画笔（所有非笔迹元素与主题色统一）
+    // 主题自适应冻结的液态玻璃套索与透明橡皮光标画刷/画笔（所有非笔迹元素与主题色统一）
+    private static readonly DashStyle LassoSilkyDash = CreateFrozenDash(4.5, 3.5);
+    private static readonly SolidColorBrush LassoHandleGlassGlowBrush = CreateFrozenBrush(Color.FromArgb(72, 255, 255, 255));
     private SolidColorBrush _lassoAccentBrush = CreateFrozenBrush(Color.FromRgb(37, 99, 235));
     private SolidColorBrush _shapeVertexActiveBrush = CreateFrozenBrush(Color.FromRgb(29, 78, 216));
-    private SolidColorBrush _lassoSelectFillBrush = CreateFrozenBrush(Color.FromArgb(26, 37, 99, 235));
-    private SolidColorBrush _lassoBoxFillBrush = CreateFrozenBrush(Color.FromArgb(20, 37, 99, 235));
-    private Pen _lassoSelectPen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(37, 99, 235)), 2.0, DashStyles.Dash);
-    private Pen _lassoBoxPen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(37, 99, 235)), 1.8, DashStyles.Dash);
-    private Pen _lassoSubtleGuidePen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(135, 37, 99, 235)), 1.3, DashStyles.Dash);
-    private Pen _lassoHandlePen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(37, 99, 235)), 2.0);
-    private Pen _shapeVertexActivePen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(29, 78, 216)), 2.4);
+    private Brush _lassoSelectFillBrush = CreateLiquidGlassFillBrush(Color.FromRgb(37, 99, 235), 22);
+    private Brush _lassoBoxFillBrush = CreateLiquidGlassFillBrush(Color.FromRgb(37, 99, 235), 14);
+    private Pen _lassoHandlePen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(37, 99, 235)), 1.6);
+    private Pen _shapeVertexActivePen = CreateFrozenPen(CreateFrozenBrush(Color.FromRgb(29, 78, 216)), 2.2);
+    private static readonly Pen LassoActiveHandleBorderPen = CreateFrozenPen(Brushes.White, 1.6);
 
     // 透明磨砂玻璃橡皮擦样式（手掌擦与普通橡皮统一）
     private static readonly SolidColorBrush EraserActiveFillBrush = CreateFrozenBrush(Color.FromArgb(46, 255, 255, 255));
@@ -2570,13 +2837,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _lassoAccentBrush = CreateFrozenBrush(accent);
         _shapeVertexActiveBrush = CreateFrozenBrush(deep);
-        _lassoSelectFillBrush = CreateFrozenBrush(Color.FromArgb(26, accent.R, accent.G, accent.B));
-        _lassoBoxFillBrush = CreateFrozenBrush(Color.FromArgb(20, accent.R, accent.G, accent.B));
-        _lassoSelectPen = CreateFrozenPen(_lassoAccentBrush, 2.0, DashStyles.Dash);
-        _lassoBoxPen = CreateFrozenPen(_lassoAccentBrush, 1.8, DashStyles.Dash);
-        _lassoSubtleGuidePen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(135, accent.R, accent.G, accent.B)), 1.3, DashStyles.Dash);
-        _lassoHandlePen = CreateFrozenPen(_lassoAccentBrush, 2.0);
-        _shapeVertexActivePen = CreateFrozenPen(_shapeVertexActiveBrush, 2.4);
+        _lassoSelectFillBrush = CreateLiquidGlassFillBrush(accent, 22);
+        _lassoBoxFillBrush = CreateLiquidGlassFillBrush(accent, 14);
+        _lassoHandlePen = CreateFrozenPen(_lassoAccentBrush, 1.6);
+        _shapeVertexActivePen = CreateFrozenPen(_shapeVertexActiveBrush, 2.2);
 
         _eraserOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(205, accent.R, accent.G, accent.B)), 1.8);
         _eraserIdleOuterPen = CreateFrozenPen(CreateFrozenBrush(Color.FromArgb(145, accent.R, accent.G, accent.B)), 1.5);
@@ -2586,6 +2850,27 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderLassoOverlay();
     }
 
+    private static DashStyle CreateFrozenDash(double dashLen, double gapLen)
+    {
+        var d = new DashStyle(new[] { dashLen, gapLen }, 0);
+        d.Freeze();
+        return d;
+    }
+
+    private static Brush CreateLiquidGlassFillBrush(Color accent, byte glassAlpha)
+    {
+        var lgb = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1)
+        };
+        lgb.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Min(70, glassAlpha + 18), 255, 255, 255), 0.0));
+        lgb.GradientStops.Add(new GradientStop(Color.FromArgb(glassAlpha, accent.R, accent.G, accent.B), 0.55));
+        lgb.GradientStops.Add(new GradientStop(Color.FromArgb((byte)Math.Max(10, glassAlpha - 6), accent.R, accent.G, accent.B), 1.0));
+        lgb.Freeze();
+        return lgb;
+    }
+
     private static SolidColorBrush CreateFrozenBrush(Color color)
     {
         var b = new SolidColorBrush(color);
@@ -2593,10 +2878,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return b;
     }
 
-    private static Pen CreateFrozenPen(Brush brush, double thickness, DashStyle? dash = null)
+    private static Pen CreateFrozenPen(Brush brush, double thickness, DashStyle? dash = null, bool roundCaps = false)
     {
         var p = new Pen(brush, thickness);
         if (dash != null) p.DashStyle = dash;
+        if (roundCaps)
+        {
+            p.DashCap = PenLineCap.Round;
+            p.StartLineCap = PenLineCap.Round;
+            p.EndLineCap = PenLineCap.Round;
+            p.LineJoin = PenLineJoin.Round;
+        }
         p.Freeze();
         return p;
     }
@@ -2604,12 +2896,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void RenderLassoOverlay()
     {
         using var dc = _overlayLayer.RenderOpen();
+        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        Pen selectPen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, LassoSilkyDash, roundCaps: true);
+        Pen dashedBoxPen = CreateFrozenPen(_lassoAccentBrush, 1.4 * invZoom, LassoSilkyDash, roundCaps: true);
+        Pen solidEditPen = CreateFrozenPen(_lassoAccentBrush, 1.35 * invZoom, null, roundCaps: true);
+        Pen handlePen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, null, roundCaps: true);
 
         if (_isLassoSelecting)
         {
             if (IsRectLasso && !_rectLassoCurrent.IsEmpty)
             {
-                dc.DrawRectangle(_lassoSelectFillBrush, _lassoSelectPen, _rectLassoCurrent);
+                dc.DrawRectangle(_lassoSelectFillBrush, selectPen, _rectLassoCurrent);
             }
             else if (_lassoLoop.Count >= 2)
             {
@@ -2621,11 +2918,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         ctx.LineTo(_lassoLoop[i], isStroked: true, isSmoothJoin: true);
                 }
                 sg.Freeze();
-                dc.DrawGeometry(_lassoSelectFillBrush, _lassoSelectPen, sg);
+                dc.DrawGeometry(_lassoSelectFillBrush, selectPen, sg);
             }
         }
 
-        // 单选几何图形时：先显示简洁轮廓；点击气泡「编辑」后才展开原生顶点/8点编辑手柄！
+        // 单选几何图形时：先显示简洁圆角框；点击气泡「编辑」后才展开原生顶点/端点控制柄！
         if (SingleSelectedShape is { } selShape)
         {
             var ctrlPts = SeewoStrokeAlgorithm.GetShapeControlPoints(selShape);
@@ -2634,35 +2931,22 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 if (ctrlPts.Length == 8)
                 {
                     Rect shapeBox = new(ctrlPts[0], ctrlPts[4]);
-                    dc.DrawRectangle(null, _lassoSubtleGuidePen, shapeBox);
+                    dc.DrawRectangle(null, dashedBoxPen, shapeBox);
                 }
                 else if (selShape.ShapeMode == ToolMode.RecognizedParabola && ctrlPts.Length == 3)
                 {
-                    dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[0], ctrlPts[1]);
-                    dc.DrawLine(_lassoSubtleGuidePen, ctrlPts[2], ctrlPts[1]);
+                    dc.DrawLine(dashedBoxPen, ctrlPts[0], ctrlPts[1]);
+                    dc.DrawLine(dashedBoxPen, ctrlPts[2], ctrlPts[1]);
                 }
-            }
-            else if (!IsRectLasso && _committedLassoLoop.Count >= 3)
-            {
-                var sg = new StreamGeometry();
-                using (var ctx = sg.Open())
-                {
-                    ctx.BeginFigure(_committedLassoLoop[0], isFilled: true, isClosed: true);
-                    for (int i = 1; i < _committedLassoLoop.Count; i++)
-                        ctx.LineTo(_committedLassoLoop[i], isStroked: true, isSmoothJoin: true);
-                }
-                sg.Freeze();
-                dc.DrawGeometry(_lassoBoxFillBrush, _lassoBoxPen, sg);
             }
             else if (!_selectionBounds.IsEmpty)
             {
-                dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, _selectionBounds, 6, 6);
+                dc.DrawRoundedRectangle(_lassoBoxFillBrush, dashedBoxPen, _selectionBounds, 6 * invZoom, 6 * invZoom);
             }
 
-            double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-            double rNormal = 7.2 * invZoom;
-            double rActive = 9.5 * invZoom;
-            double rDot = 2.6 * invZoom;
+            double rNormal = 6.2 * invZoom;
+            double rActive = 8.4 * invZoom;
+            double rDot = 2.4 * invZoom;
 
             // 圆/椭圆或坐标系被套索点中时，在圆心/原点位置显示可点击的「+O」轻触靶标（点一下即添加/隐藏 O）
             if (selShape.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes)
@@ -2674,7 +2958,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         Math.Min(selShape.ShapeStart.Y, selShape.ShapeEnd.Y) + Math.Abs(selShape.ShapeEnd.Y - selShape.ShapeStart.Y) * 0.5);
                 if (!selShape.ShowCircleCenterO)
                 {
-                    dc.DrawEllipse(_lassoSelectFillBrush, _lassoSubtleGuidePen, center, 11.5 * invZoom, 11.5 * invZoom);
+                    dc.DrawEllipse(_lassoSelectFillBrush, dashedBoxPen, center, 11.5 * invZoom, 11.5 * invZoom);
                     dc.DrawEllipse(_lassoAccentBrush, null, center, 2.5 * invZoom, 2.5 * invZoom);
                     var hintFt = new FormattedText(
                         "+O",
@@ -2688,7 +2972,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
                 else
                 {
-                    dc.DrawEllipse(null, _lassoSubtleGuidePen, center, 11.0 * invZoom, 11.0 * invZoom);
+                    dc.DrawEllipse(null, dashedBoxPen, center, 11.0 * invZoom, 11.0 * invZoom);
                 }
             }
 
@@ -2702,7 +2986,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     bool active = i == _activeShapeControlIndex;
                     dc.DrawEllipse(
                         Brushes.White,
-                        active ? _shapeVertexActivePen : _lassoHandlePen,
+                        active ? _shapeVertexActivePen : handlePen,
                         ctrlPts[i],
                         active ? rActive : rNormal,
                         active ? rActive : rNormal);
@@ -2720,51 +3004,300 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Rect box = !_selectionBounds.IsEmpty ? _selectionBounds : _lastLassoRect;
         if (!box.IsEmpty && (_selectedStrokes.Count > 0 || !_lastLassoRect.IsEmpty))
         {
-            // 点击「编辑」后才显示 8/9 点编辑框；此前保留自由套索轮廓直接拖动移动笔划
+            // 点击「编辑」后显示 Figma 风格实线 9 点编辑框；此前显示紧贴选区的极简圆角细虚线框
             if (_isLassoEditBoxActive && _selectedStrokes.Count > 0 && !_selectionBounds.IsEmpty)
             {
-                dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, _selectionBounds, 4, 4);
+                (LassoHandle Handle, Point Pos)[] handles;
+                Point topCenter;
+                Point rotPt;
 
-                Point topCenter = new(_selectionBounds.Left + _selectionBounds.Width * 0.5, _selectionBounds.Top);
-                Point rotPt = new(topCenter.X, _selectionBounds.Top - 28.0);
-                dc.DrawLine(_lassoHandlePen, topCenter, rotPt);
-
-                foreach (var (handle, pt) in GetLassoHandles(_selectionBounds))
+                if (_activeLassoHandle != LassoHandle.None && !_lassoTransformInitialBounds.IsEmpty)
                 {
+                    Rect b0 = _lassoTransformInitialBounds;
+                    Point tl = _lassoTransformCurrentMatrix.Transform(new Point(b0.Left, b0.Top));
+                    Point tr = _lassoTransformCurrentMatrix.Transform(new Point(b0.Right, b0.Top));
+                    Point br = _lassoTransformCurrentMatrix.Transform(new Point(b0.Right, b0.Bottom));
+                    Point bl = _lassoTransformCurrentMatrix.Transform(new Point(b0.Left, b0.Bottom));
+
+                    var quad = new StreamGeometry();
+                    using (var ctx = quad.Open())
+                    {
+                        ctx.BeginFigure(tl, isFilled: true, isClosed: true);
+                        ctx.LineTo(tr, isStroked: true, isSmoothJoin: true);
+                        ctx.LineTo(br, isStroked: true, isSmoothJoin: true);
+                        ctx.LineTo(bl, isStroked: true, isSmoothJoin: true);
+                    }
+                    quad.Freeze();
+                    dc.DrawGeometry(_lassoBoxFillBrush, solidEditPen, quad);
+
+                    topCenter = new Point((tl.X + tr.X) * 0.5, (tl.Y + tr.Y) * 0.5);
+                    double det = _lassoTransformCurrentMatrix.M11 * _lassoTransformCurrentMatrix.M22
+                        - _lassoTransformCurrentMatrix.M12 * _lassoTransformCurrentMatrix.M21;
+                    Vector edge = tr - tl;
+                    Vector upDir = edge.Length > 1e-3 ? new Vector(edge.Y, -edge.X) : new Vector(0, -1);
+                    if (det < 0)
+                        upDir = -upDir;
+                    upDir.Normalize();
+                    rotPt = topCenter + upDir * (28.0 * invZoom);
+
+                    handles =
+                    [
+                        (LassoHandle.TopLeft, tl),
+                        (LassoHandle.TopCenter, topCenter),
+                        (LassoHandle.TopRight, tr),
+                        (LassoHandle.MidLeft, new Point((tl.X + bl.X) * 0.5, (tl.Y + bl.Y) * 0.5)),
+                        (LassoHandle.MidRight, new Point((tr.X + br.X) * 0.5, (tr.Y + br.Y) * 0.5)),
+                        (LassoHandle.BottomLeft, bl),
+                        (LassoHandle.BottomCenter, new Point((bl.X + br.X) * 0.5, (bl.Y + br.Y) * 0.5)),
+                        (LassoHandle.BottomRight, br),
+                        (LassoHandle.Rotate, rotPt)
+                    ];
+                }
+                else
+                {
+                    dc.DrawRoundedRectangle(_lassoBoxFillBrush, solidEditPen, _selectionBounds, 4 * invZoom, 4 * invZoom);
+                    topCenter = new Point(_selectionBounds.Left + _selectionBounds.Width * 0.5, _selectionBounds.Top);
+                    rotPt = new Point(topCenter.X, _selectionBounds.Top - 28.0 * invZoom);
+                    handles = GetLassoHandles(_selectionBounds, invZoom);
+                }
+
+                dc.DrawLine(solidEditPen, topCenter, rotPt);
+
+                double rNormal = 4.6 * invZoom;
+                double rActive = 6.0 * invZoom;
+                double rGlowNormal = 6.4 * invZoom;
+                double rGlowActive = 8.2 * invZoom;
+                foreach (var (handle, pt) in handles)
+                {
+                    bool isActive = handle == _activeLassoHandle;
+                    dc.DrawEllipse(
+                        LassoHandleGlassGlowBrush,
+                        null,
+                        pt,
+                        isActive ? rGlowActive : rGlowNormal,
+                        isActive ? rGlowActive : rGlowNormal);
+
                     if (handle == LassoHandle.Rotate)
                     {
-                        dc.DrawEllipse(Brushes.White, _lassoHandlePen, pt, 6.5, 6.5);
-                        dc.DrawEllipse(_lassoAccentBrush, null, pt, 2.2, 2.2);
+                        dc.DrawEllipse(
+                            Brushes.White,
+                            isActive ? _shapeVertexActivePen : handlePen,
+                            pt,
+                            (isActive ? 7.6 : 6.2) * invZoom,
+                            (isActive ? 7.6 : 6.2) * invZoom);
+                        dc.DrawEllipse(
+                            isActive ? _shapeVertexActiveBrush : _lassoAccentBrush,
+                            null,
+                            pt,
+                            (isActive ? 2.6 : 2.1) * invZoom,
+                            (isActive ? 2.6 : 2.1) * invZoom);
+                    }
+                    else if (isActive)
+                    {
+                        dc.DrawEllipse(_lassoAccentBrush, LassoActiveHandleBorderPen, pt, rActive, rActive);
                     }
                     else
                     {
-                        dc.DrawRoundedRectangle(Brushes.White, _lassoHandlePen, new Rect(pt.X - 5.0, pt.Y - 5.0, 10.0, 10.0), 2.5, 2.5);
+                        dc.DrawEllipse(Brushes.White, handlePen, pt, rNormal, rNormal);
                     }
                 }
             }
-            else if (!IsRectLasso && _committedLassoLoop.Count >= 3)
-            {
-                var sg = new StreamGeometry();
-                using (var ctx = sg.Open())
-                {
-                    ctx.BeginFigure(_committedLassoLoop[0], isFilled: true, isClosed: true);
-                    for (int i = 1; i < _committedLassoLoop.Count; i++)
-                        ctx.LineTo(_committedLassoLoop[i], isStroked: true, isSmoothJoin: true);
-                }
-                sg.Freeze();
-                dc.DrawGeometry(_lassoBoxFillBrush, _lassoBoxPen, sg);
-            }
             else
             {
-                dc.DrawRoundedRectangle(_lassoBoxFillBrush, _lassoBoxPen, box, IsRectLasso ? 2 : 8, IsRectLasso ? 2 : 8);
+                double rBox = (IsRectLasso ? 3.0 : 8.0) * invZoom;
+                dc.DrawRoundedRectangle(_lassoBoxFillBrush, dashedBoxPen, box, rBox, rBox);
             }
 
             if (_selectedStrokes.Any(s => s.ShapeMode is ToolMode.ShapeAxes or ToolMode.CustomFunction))
             {
-                double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
                 DrawOtherAxesMergeTargets(dc, invZoom);
             }
         }
+    }
+
+    // 套索命中规则：笔迹/图形/图片只要有任意一部分被圈中（碰到）即算选中
+    private static bool IsStrokeTouchedByRect(InkStrokeData stroke, Rect lassoRect)
+    {
+        if (stroke.Bounds.IsEmpty)
+            return false;
+        Rect tolerant = lassoRect;
+        tolerant.Inflate(2.0, 2.0);
+        if (!tolerant.IntersectsWith(stroke.Bounds))
+            return false;
+        if (IsAreaStroke(stroke))
+            return true; // 图片/封闭图形：外接框与矩形相交即视为圈中
+        if (AnyHitPoint(stroke, pt => tolerant.Contains(pt)))
+            return true;
+        // 套索框完全落在长笔画中间（未包含采样点）时，用采样线段与矩形边相交兜底
+        var poly = new List<Point> { tolerant.TopLeft, tolerant.TopRight, tolerant.BottomRight, tolerant.BottomLeft };
+        return AnySegmentCrossesPolygon(stroke, poly);
+    }
+
+    private static bool IsStrokeTouchedByPolygon(InkStrokeData stroke, List<Point> polygon, Rect polygonBounds)
+    {
+        if (stroke.Bounds.IsEmpty || polygon.Count < 3)
+            return false;
+        Rect tolerant = polygonBounds;
+        tolerant.Inflate(2.0, 2.0);
+        if (!tolerant.IntersectsWith(stroke.Bounds))
+            return false;
+        if (AnyHitPoint(stroke, pt => SeewoStrokeAlgorithm.IsPointInPolygon(pt, polygon)))
+            return true;
+        if (IsAreaStroke(stroke))
+        {
+            // 小套索圈在大图片/大图形内部：套索任一顶点落在对象区域内即算圈中
+            foreach (var p in polygon)
+            {
+                if (IsPointInsideAreaStroke(stroke, p))
+                    return true;
+            }
+        }
+        return AnySegmentCrossesPolygon(stroke, polygon);
+    }
+
+    private static bool IsAreaStroke(InkStrokeData stroke) =>
+        stroke.ShapeMode == ToolMode.StickerImage || stroke.IsClosedFillableShape;
+
+    private static bool IsPointInsideAreaStroke(InkStrokeData stroke, Point p)
+    {
+        if (stroke.ShapeMode == ToolMode.StickerImage)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            if (Math.Abs(stroke.StickerRotationDeg) > 0.1)
+            {
+                Point c = new(r.Left + r.Width * 0.5, r.Top + r.Height * 0.5);
+                double rad = -stroke.StickerRotationDeg * Math.PI / 180.0;
+                double dx = p.X - c.X, dy = p.Y - c.Y;
+                p = new Point(c.X + dx * Math.Cos(rad) - dy * Math.Sin(rad), c.Y + dx * Math.Sin(rad) + dy * Math.Cos(rad));
+            }
+            return r.Contains(p);
+        }
+        if (stroke.CachedGeometry != null)
+        {
+            try { return stroke.CachedGeometry.FillContains(p); } catch { }
+        }
+        return stroke.Bounds.Contains(p);
+    }
+
+    private static List<Point> GetHitSamplePoints(InkStrokeData stroke)
+    {
+        var pts = new List<Point>();
+        if (stroke.ShapeMode == ToolMode.StickerImage)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            Point center = new(r.Left + r.Width * 0.5, r.Top + r.Height * 0.5);
+            double rad = stroke.StickerRotationDeg * Math.PI / 180.0;
+            double cos = Math.Cos(rad), sin = Math.Sin(rad);
+            const int n = 6;
+            for (int i = 0; i <= n; i++)
+            {
+                for (int j = 0; j <= n; j++)
+                {
+                    double x = r.Left + r.Width * i / n, y = r.Top + r.Height * j / n;
+                    double dx = x - center.X, dy = y - center.Y;
+                    pts.Add(new Point(center.X + dx * cos - dy * sin, center.Y + dx * sin + dy * cos));
+                }
+            }
+            return pts;
+        }
+
+        if (stroke.ShapeMode == ToolMode.ShapeEllipse)
+        {
+            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            double cx = r.Left + r.Width * 0.5, cy = r.Top + r.Height * 0.5;
+            pts.Add(new Point(cx, cy));
+            for (int i = 0; i < 48; i++)
+            {
+                double a = i * (Math.PI * 2.0 / 48);
+                pts.Add(new Point(cx + r.Width * 0.5 * Math.Cos(a), cy + r.Height * 0.5 * Math.Sin(a)));
+            }
+            return pts;
+        }
+
+        if (stroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
+        {
+            for (int i = 0; i <= 32; i++)
+            {
+                double t = i / 32.0;
+                pts.Add(new Point(
+                    stroke.ShapeStart.X + (stroke.ShapeEnd.X - stroke.ShapeStart.X) * t,
+                    stroke.ShapeStart.Y + (stroke.ShapeEnd.Y - stroke.ShapeStart.Y) * t));
+            }
+            return pts;
+        }
+
+        if (stroke.IsShape && stroke.CustomPathPoints is { Count: >= 2 } customPts)
+        {
+            pts.AddRange(customPts);
+            return pts;
+        }
+
+        if (stroke.IsShape)
+        {
+            var ctrlPts = SeewoStrokeAlgorithm.GetShapeControlPoints(stroke);
+            if (ctrlPts.Length > 0)
+            {
+                // 控制点之间插值，保证边上任意一点碰到都能命中
+                for (int i = 0; i < ctrlPts.Length; i++)
+                {
+                    Point a = ctrlPts[i], b = ctrlPts[(i + 1) % ctrlPts.Length];
+                    for (int k = 0; k < 12; k++)
+                        pts.Add(a + (b - a) * (k / 12.0));
+                }
+                pts.Add(new Point(stroke.Bounds.Left + stroke.Bounds.Width * 0.5, stroke.Bounds.Top + stroke.Bounds.Height * 0.5));
+                return pts;
+            }
+        }
+
+        var samplePts = stroke.SmoothedPoints.Count > 0 ? stroke.SmoothedPoints : stroke.RawPoints;
+        if (samplePts.Count > 0)
+        {
+            foreach (var sp in samplePts)
+                pts.Add(sp.Position);
+            return pts;
+        }
+
+        Rect bb = stroke.Bounds;
+        pts.Add(bb.TopLeft);
+        pts.Add(bb.TopRight);
+        pts.Add(bb.BottomRight);
+        pts.Add(bb.BottomLeft);
+        pts.Add(new Point(bb.Left + bb.Width * 0.5, bb.Top + bb.Height * 0.5));
+        return pts;
+    }
+
+    private static bool AnyHitPoint(InkStrokeData stroke, Func<Point, bool> containsPoint)
+    {
+        foreach (var pt in GetHitSamplePoints(stroke))
+        {
+            if (containsPoint(pt))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool AnySegmentCrossesPolygon(InkStrokeData stroke, List<Point> polygon)
+    {
+        var pts = GetHitSamplePoints(stroke);
+        if (pts.Count < 2 || polygon.Count < 3)
+            return false;
+        for (int i = 1; i < pts.Count; i++)
+        {
+            for (int j = 0; j < polygon.Count; j++)
+            {
+                if (SegmentsIntersect(pts[i - 1], pts[i], polygon[j], polygon[(j + 1) % polygon.Count]))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool SegmentsIntersect(Point p1, Point p2, Point q1, Point q2)
+    {
+        static double Cross(Point o, Point a, Point b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
+        double d1 = Cross(q1, q2, p1), d2 = Cross(q1, q2, p2);
+        double d3 = Cross(p1, p2, q1), d4 = Cross(p1, p2, q2);
+        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
     }
 
     private bool IsPointInsideCurrentLasso(Point pos)
@@ -2915,10 +3448,21 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (r.Width >= 2 && r.Height >= 2)
             {
                 bool hasRot = Math.Abs(stroke.StickerRotationDeg) > 0.1;
-                if (hasRot)
-                    dc.PushTransform(new RotateTransform(stroke.StickerRotationDeg, r.Left + r.Width * 0.5, r.Top + r.Height * 0.5));
+                bool hasFlip = stroke.StickerFlipX || stroke.StickerFlipY;
+                double cx = r.Left + r.Width * 0.5;
+                double cy = r.Top + r.Height * 0.5;
+                if (hasRot || hasFlip)
+                {
+                    var tg = new TransformGroup();
+                    if (hasFlip)
+                        tg.Children.Add(new ScaleTransform(stroke.StickerFlipX ? -1.0 : 1.0, stroke.StickerFlipY ? -1.0 : 1.0, cx, cy));
+                    if (hasRot)
+                        tg.Children.Add(new RotateTransform(stroke.StickerRotationDeg, cx, cy));
+                    tg.Freeze();
+                    dc.PushTransform(tg);
+                }
                 dc.DrawImage(stroke.StickerImage, r);
-                if (hasRot)
+                if (hasRot || hasFlip)
                     dc.Pop();
             }
             return;
@@ -2930,20 +3474,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (stroke.FillColor is { } fc)
             {
                 byte fa = (byte)Math.Clamp(stroke.FillAlpha * opacityScale, 0, 255);
-                fillBrush = new SolidColorBrush(Color.FromArgb(fa, fc.R, fc.G, fc.B));
-                fillBrush.Freeze();
+                fillBrush = GetCachedStrokeBrush(Color.FromArgb(fa, fc.R, fc.G, fc.B));
             }
 
-            var penBrush = new SolidColorBrush(renderColor);
-            penBrush.Freeze();
-            var pen = new Pen(penBrush, stroke.BaseThickness)
-            {
-                StartLineCap = PenLineCap.Round,
-                EndLineCap = PenLineCap.Round,
-                LineJoin = PenLineJoin.Round,
-                DashStyle = stroke.IsDashedShape ? DashStyles.Dash : DashStyles.Solid
-            };
-            pen.Freeze();
+            var penBrush = GetCachedStrokeBrush(renderColor);
+            var pen = GetCachedShapePen(renderColor, stroke.BaseThickness, stroke.IsDashedShape);
             dc.DrawGeometry(fillBrush, pen, stroke.CachedGeometry);
 
             if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.ShowCircleCenterO)
@@ -2984,14 +3519,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        var brush = new SolidColorBrush(renderColor);
-        brush.Freeze();
+        var brush = GetCachedStrokeBrush(renderColor);
         if (stroke.PenStyle == PenStyle.Tape && stroke.IsTapeRevealed)
         {
-            var outlineBrush = new SolidColorBrush(Color.FromArgb(140, baseColor.R, baseColor.G, baseColor.B));
-            outlineBrush.Freeze();
-            var outlinePen = new Pen(outlineBrush, 1.4) { DashStyle = DashStyles.Dash };
-            outlinePen.Freeze();
+            var outlinePen = GetCachedShapePen(Color.FromArgb(140, baseColor.R, baseColor.G, baseColor.B), 1.4, isDashed: true);
             dc.DrawGeometry(brush, outlinePen, stroke.CachedGeometry);
             return;
         }

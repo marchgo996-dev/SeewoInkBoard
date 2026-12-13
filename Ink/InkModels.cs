@@ -101,7 +101,12 @@ public enum ToolbarTheme
     SakuraBlush,
     MidnightViolet,
     SeewoCyan,
-    ObsidianGold
+    ObsidianGold,
+    LiquidCrystal,
+    LiquidObsidian,
+    LiquidAurora,
+    LiquidSunset,
+    LiquidNebula
 }
 
 public enum WhiteboardPanMode
@@ -439,6 +444,8 @@ public sealed class InkStrokeData
     /// <summary>贴纸本质也是笔划：直接作为矢量画布对象参与套索/拖动/缩放/旋转/撤销/导出</summary>
     public System.Windows.Media.Imaging.BitmapSource? StickerImage { get; set; }
     public double StickerRotationDeg { get; set; }
+    public bool StickerFlipX { get; set; }
+    public bool StickerFlipY { get; set; }
 
     public bool IsClosedFillableShape =>
         ShapeMode is ToolMode.ShapeRect or ToolMode.ShapeRoundedRect or ToolMode.ShapeEllipse

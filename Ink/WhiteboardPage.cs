@@ -19,9 +19,12 @@ public sealed class WhiteboardPage
     public bool CanUndo => _undoStack.Count > 0;
     public bool CanRedo => _redoStack.Count > 0;
 
+    private static List<InkStrokeData> CloneStrokes(List<InkStrokeData> source) =>
+        source.Select(SeewoStrokeAlgorithm.CloneStroke).ToList();
+
     public void SaveUndoSnapshot()
     {
-        _undoStack.Push(new List<InkStrokeData>(Strokes));
+        _undoStack.Push(CloneStrokes(Strokes));
         _redoStack.Clear();
 
         // 限制历史深度，避免长时间授课占用过多内存
@@ -41,7 +44,7 @@ public sealed class WhiteboardPage
         if (_undoStack.Count == 0)
             return false;
 
-        _redoStack.Push(new List<InkStrokeData>(Strokes));
+        _redoStack.Push(CloneStrokes(Strokes));
         Strokes = _undoStack.Pop();
         return true;
     }
@@ -51,7 +54,7 @@ public sealed class WhiteboardPage
         if (_redoStack.Count == 0)
             return false;
 
-        _undoStack.Push(new List<InkStrokeData>(Strokes));
+        _undoStack.Push(CloneStrokes(Strokes));
         Strokes = _redoStack.Pop();
         return true;
     }

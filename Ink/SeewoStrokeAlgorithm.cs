@@ -533,7 +533,9 @@ public static class SeewoStrokeAlgorithm
             ToolMode.ShapeCylinder => BuildCylinderGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
             ToolMode.ShapeCone => BuildConeGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
             ToolMode.ShapeSphere => BuildSphereGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
-            ToolMode.StickerImage => new RectangleGeometry(rect),
+            ToolMode.StickerImage => Math.Abs(stroke.StickerRotationDeg) > 0.1
+                ? new RectangleGeometry(rect, 0, 0, new RotateTransform(stroke.StickerRotationDeg, rect.Left + rect.Width * 0.5, rect.Top + rect.Height * 0.5))
+                : new RectangleGeometry(rect),
             ToolMode.RecognizedPolygon or ToolMode.RecognizedPolyline or ToolMode.RecognizedParabola or ToolMode.RecognizedArc or ToolMode.RecognizedCurve =>
                 BuildCustomPathGeometry(stroke.CustomPathPoints, stroke.IsCustomPathClosed),
             _ => new LineGeometry(a, b)
@@ -1994,9 +1996,23 @@ public static class SeewoStrokeAlgorithm
             var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
             Point oldCenter = new(r.Left + r.Width * 0.5, r.Top + r.Height * 0.5);
             Point newCenter = matrix.Transform(oldCenter);
-            double sx = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
-            double sy = Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22);
-            double rotDelta = Math.Atan2(matrix.M12, matrix.M11) * 180.0 / Math.PI;
+            double sx, sy, rotDelta;
+            if (Math.Abs(matrix.M12) < 1e-4 && Math.Abs(matrix.M21) < 1e-4)
+            {
+                sx = Math.Abs(matrix.M11);
+                sy = Math.Abs(matrix.M22);
+                rotDelta = 0;
+                if (matrix.M11 < 0) stroke.StickerFlipX = !stroke.StickerFlipX;
+                if (matrix.M22 < 0) stroke.StickerFlipY = !stroke.StickerFlipY;
+            }
+            else
+            {
+                double stickerDet = matrix.M11 * matrix.M22 - matrix.M12 * matrix.M21;
+                sx = Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
+                sy = Math.Sqrt(matrix.M21 * matrix.M21 + matrix.M22 * matrix.M22);
+                rotDelta = Math.Atan2(matrix.M12, matrix.M11) * 180.0 / Math.PI;
+                if (stickerDet < 0) stroke.StickerFlipX = !stroke.StickerFlipX;
+            }
             double newW = Math.Max(16.0, r.Width * sx);
             double newH = Math.Max(16.0, r.Height * sy);
             stroke.ShapeStart = new Point(newCenter.X - newW * 0.5, newCenter.Y - newH * 0.5);
@@ -2067,6 +2083,7 @@ public static class SeewoStrokeAlgorithm
             PenStyle = src.PenStyle,
             ShapeMode = src.ShapeMode,
             CurveConfig = src.CurveConfig.Clone(),
+            FilteredVelocity = src.FilteredVelocity,
             ShapeStart = src.ShapeStart,
             ShapeEnd = src.ShapeEnd,
             IsCustomPathClosed = src.IsCustomPathClosed,
@@ -2081,16 +2098,25 @@ public static class SeewoStrokeAlgorithm
             AxesYMax = src.AxesYMax,
             FillColor = src.FillColor,
             FillAlpha = src.FillAlpha,
+            HighlighterAlpha = src.HighlighterAlpha,
+            IsTapeRevealed = src.IsTapeRevealed,
             StickerImage = src.StickerImage,
             StickerRotationDeg = src.StickerRotationDeg,
+            StickerFlipX = src.StickerFlipX,
+            StickerFlipY = src.StickerFlipY,
             IsRecognizedRegularPolygon = src.IsRecognizedRegularPolygon,
             IsRecognizedRectangle = src.IsRecognizedRectangle,
             IsRecognizedDiamond = src.IsRecognizedDiamond,
+            RecognizedActiveVertexIndex = src.RecognizedActiveVertexIndex,
+            RecognizedAnchorCorner = src.RecognizedAnchorCorner,
             RecognizedCenter = src.RecognizedCenter,
+            RecognizedDragOrigin = src.RecognizedDragOrigin,
             RecognizedBaseRect = src.RecognizedBaseRect,
             IsFinalized = src.IsFinalized,
             Bounds = src.Bounds,
-            CachedGeometry = src.CachedGeometry
+            CachedGeometry = src.CachedGeometry,
+            CachedLaserCoreGeometry = src.CachedLaserCoreGeometry,
+            CachedLaserCorePointCount = src.CachedLaserCorePointCount
         };
         copy.RawPoints.AddRange(src.RawPoints);
         copy.SmoothedPoints = new List<InkSamplePoint>(src.SmoothedPoints);
@@ -2629,12 +2655,12 @@ public static class SeewoStrokeAlgorithm
         {
             isClosed = true;
             int closedKnotCount = Math.Clamp((int)Math.Round(totalAbsTurnDeg / 70.0) + 4, 5, 8);
-            knots = new List<Point>(closedKnotCount);
-            for (int k = 0; k < closedKnotCount; k++)
+            knots = new List<Point>(closedKnotCount) { denoised[0] };
+            for (int k = 1; k < closedKnotCount; k++)
             {
                 double targetLen = total * (k / (double)closedKnotCount);
                 int idx = Array.BinarySearch(cum, targetLen);
-                if (idx < 0) idx = Math.Clamp(~idx, 1, denoised.Count - 1);
+                idx = Math.Clamp(idx < 0 ? ~idx : idx, 1, denoised.Count - 1);
                 double seg = Math.Max(1e-6, cum[idx] - cum[idx - 1]);
                 double t = Math.Clamp((targetLen - cum[idx - 1]) / seg, 0.0, 1.0);
                 knots.Add(new Point(
@@ -2651,7 +2677,7 @@ public static class SeewoStrokeAlgorithm
         {
             double targetLen = total * (k / (double)(knotCount - 1));
             int idx = Array.BinarySearch(cum, targetLen);
-            if (idx < 0) idx = Math.Clamp(~idx, 1, denoised.Count - 1);
+            idx = Math.Clamp(idx < 0 ? ~idx : idx, 1, denoised.Count - 1);
             double seg = Math.Max(1e-6, cum[idx] - cum[idx - 1]);
             double t = Math.Clamp((targetLen - cum[idx - 1]) / seg, 0.0, 1.0);
             knots.Add(new Point(

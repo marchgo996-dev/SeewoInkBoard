@@ -262,9 +262,168 @@ public partial class MainWindow
             : "套索模式：圈选笔迹后可拖动或存为贴纸（再点切换方形套索）");
     }
 
+    private bool _isSyncingLassoThickness;
+    private bool _lassoThicknessUndoSaved;
+
     private void BtnLassoDuplicate_Click(object sender, RoutedEventArgs e) => InkCanvas.DuplicateSelectedStrokes();
+
+    private void ToggleLassoSubPanel(StackPanel target)
+    {
+        bool show = target.Visibility != Visibility.Visible;
+        LassoColorPanel.Visibility = Visibility.Collapsed;
+        LassoThicknessPanel.Visibility = Visibility.Collapsed;
+        LassoBoardPanel.Visibility = Visibility.Collapsed;
+        LassoExportPanel.Visibility = Visibility.Collapsed;
+        if (show)
+            target.Visibility = Visibility.Visible;
+        PositionLassoActionBar();
+    }
+
+    private void BtnLassoRecolor_Click(object sender, RoutedEventArgs e)
+    {
+        if (!InkCanvas.HasRecolorableSelectedStrokes)
+            return;
+        ToggleLassoSubPanel(LassoColorPanel);
+    }
+
+    private void BtnLassoBoardMenu_Click(object sender, RoutedEventArgs e) => ToggleLassoSubPanel(LassoBoardPanel);
+
+    private void BtnLassoExportMenu_Click(object sender, RoutedEventArgs e) => ToggleLassoSubPanel(LassoExportPanel);
+
+    private void LassoColorSwatch_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string hex)
+            return;
+        try
+        {
+            var c = (Color)ColorConverter.ConvertFromString(hex);
+            int count = InkCanvas.RecolorSelectedStrokes(c);
+            LassoColorPanel.Visibility = Visibility.Collapsed;
+            PositionLassoActionBar();
+            if (count > 0)
+                ShowToast($"已将 {count} 项笔迹改为 {hex}");
+        }
+        catch { }
+    }
+
+    private void BtnLassoCustomColor_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new ColorPickerWindow(InkCanvas.PenColor) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            int count = InkCanvas.RecolorSelectedStrokes(dlg.SelectedColor);
+            LassoColorPanel.Visibility = Visibility.Collapsed;
+            PositionLassoActionBar();
+            if (count > 0)
+                ShowToast($"已将 {count} 项笔迹改为 #{dlg.SelectedColor.R:X2}{dlg.SelectedColor.G:X2}{dlg.SelectedColor.B:X2}");
+        }
+    }
+
+    private void BtnLassoThickness_Click(object sender, RoutedEventArgs e)
+    {
+        if (!InkCanvas.HasResizableThicknessSelectedStrokes)
+            return;
+        ToggleLassoSubPanel(LassoThicknessPanel);
+        if (LassoThicknessPanel.Visibility == Visibility.Visible)
+        {
+            _isSyncingLassoThickness = true;
+            try
+            {
+                double avg = InkCanvas.GetSelectedStrokesAverageThickness();
+                LassoThicknessSlider.Value = avg;
+                LassoThicknessValueText.Text = $"{avg:0.0}px";
+            }
+            finally
+            {
+                _isSyncingLassoThickness = false;
+            }
+        }
+    }
+
+    private void LassoThicknessPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string s ||
+            !double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double val))
+            return;
+
+        int count = InkCanvas.SetSelectedStrokesThickness(val, saveUndo: true);
+        _isSyncingLassoThickness = true;
+        try
+        {
+            LassoThicknessSlider.Value = val;
+            LassoThicknessValueText.Text = $"{val:0.0}px";
+        }
+        finally
+        {
+            _isSyncingLassoThickness = false;
+        }
+        if (count > 0)
+            ShowToast($"已将 {count} 项笔迹粗细调整为 {val:0.0}px");
+    }
+
+    private void LassoThicknessSlider_DragStart(object sender, MouseButtonEventArgs e) => _lassoThicknessUndoSaved = false;
+
+    private void LassoThicknessSlider_DragEnd(object sender, MouseButtonEventArgs e) => _lassoThicknessUndoSaved = false;
+
+    private void LassoThicknessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isUiReady || _isSyncingLassoThickness || !InkCanvas.HasResizableThicknessSelectedStrokes)
+            return;
+        double val = Math.Round(e.NewValue, 1);
+        LassoThicknessValueText.Text = $"{val:0.0}px";
+        InkCanvas.SetSelectedStrokesThickness(val, saveUndo: !_lassoThicknessUndoSaved);
+        _lassoThicknessUndoSaved = true;
+    }
+
     private void BtnLassoDelete_Click(object sender, RoutedEventArgs e) => InkCanvas.DeleteSelectedStrokes();
     private void BtnLassoClear_Click(object sender, RoutedEventArgs e) => InkCanvas.ClearSelection();
+
+    private void BtnPasteImage_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        PasteImageFromClipboard();
+    }
+
+    private void PasteImageFromClipboard()
+    {
+        try
+        {
+            BitmapSource? bmp = null;
+            if (Clipboard.ContainsImage())
+            {
+                bmp = Clipboard.GetImage();
+            }
+            else if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList();
+                foreach (string? file in files)
+                {
+                    if (string.IsNullOrWhiteSpace(file)) continue;
+                    string ext = System.IO.Path.GetExtension(file).ToLowerInvariant();
+                    if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp")
+                    {
+                        bmp = StickerLibraryService.LoadBitmap(file);
+                        if (bmp != null) break;
+                    }
+                }
+            }
+
+            if (bmp == null)
+            {
+                ShowToast("剪贴板中没有可粘贴的图片");
+                return;
+            }
+
+            if (!bmp.IsFrozen && bmp.CanFreeze)
+                bmp.Freeze();
+            PlaceStickerAsStroke(bmp, useOriginalSize: true);
+            ShowToast("已粘贴剪贴板图片（可用套索圈选移动/缩放）");
+        }
+        catch (Exception ex)
+        {
+            ShowToast($"粘贴图片失败：{ex.Message}");
+        }
+    }
 
     private BitmapSource? CaptureLiveScreenRegion(Rect dipRect)
     {
@@ -353,20 +512,30 @@ public partial class MainWindow
                 return CaptureLiveScreenRegion(clamped);
             }
 
+            // 高清截图：只渲染选区，并按屏幕 DPI 的 2 倍超采样（最长边上限 6000px），DPI 同步放大保证放到白板上尺寸不变
             var dpi = VisualTreeHelper.GetDpi(this);
-            int fullW = Math.Max(1, (int)Math.Round(w * dpi.DpiScaleX));
-            int fullH = Math.Max(1, (int)Math.Round(h * dpi.DpiScaleY));
-            var rtb = new RenderTargetBitmap(fullW, fullH, dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
-            rtb.Render(RootGrid);
+            double scale = Math.Max(2.0, dpi.DpiScaleX * 2.0);
+            double maxSide = Math.Max(clamped.Width, clamped.Height) * scale;
+            if (maxSide > 6000)
+                scale *= 6000 / maxSide;
+            int pxW = Math.Max(1, (int)Math.Ceiling(clamped.Width * scale));
+            int pxH = Math.Max(1, (int)Math.Ceiling(clamped.Height * scale));
 
-            int cropX = Math.Clamp((int)Math.Floor(clamped.X * dpi.DpiScaleX), 0, fullW - 1);
-            int cropY = Math.Clamp((int)Math.Floor(clamped.Y * dpi.DpiScaleY), 0, fullH - 1);
-            int cropW = Math.Clamp((int)Math.Ceiling(clamped.Width * dpi.DpiScaleX), 1, fullW - cropX);
-            int cropH = Math.Clamp((int)Math.Ceiling(clamped.Height * dpi.DpiScaleY), 1, fullH - cropY);
-
-            var cropped = new CroppedBitmap(rtb, new Int32Rect(cropX, cropY, cropW, cropH));
-            cropped.Freeze();
-            return cropped;
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+            {
+                var vb = new VisualBrush(RootGrid)
+                {
+                    ViewboxUnits = BrushMappingMode.Absolute,
+                    Viewbox = clamped,
+                    Stretch = Stretch.Fill
+                };
+                dc.DrawRectangle(vb, null, new Rect(0, 0, clamped.Width, clamped.Height));
+            }
+            var rtb = new RenderTargetBitmap(pxW, pxH, 96.0 * scale, 96.0 * scale, PixelFormats.Pbgra32);
+            rtb.Render(dv);
+            rtb.Freeze();
+            return rtb;
         }
         finally
         {
@@ -420,8 +589,57 @@ public partial class MainWindow
         if (!_isWhiteboardMode)
             SetWhiteboardMode(true);
 
-        PlaceBitmapOnCanvas(bmp, useOriginalSize: true, withFrame: true, offsetDelta: wasWhiteboard ? 24.0 : 0.0);
-        ShowToast("已衍至白板（套索/鼠标模式下可拖动，右键移除）");
+        PlaceStickerAsStroke(bmp, useOriginalSize: true, offsetDelta: wasWhiteboard ? 24.0 : 0.0);
+        ShowToast("已发送到白板（含背景图片，可用套索圈选移动/缩放/删除）");
+    }
+
+    private void BtnLassoSendToBoardInkOnly_Click(object sender, RoutedEventArgs e)
+    {
+        if (!InkCanvas.HasSelectedStrokes)
+        {
+            ShowToast("选区内没有可发送的笔迹");
+            return;
+        }
+
+        var srcPage = InkCanvas.CurrentPage;
+        double srcZoom = Math.Clamp(srcPage.ZoomFactor, 0.40, 3.50);
+        Vector srcPan = srcPage.PanOffset;
+        var clones = InkCanvas.CloneSelectedStrokes();
+        if (clones.Count == 0)
+        {
+            ShowToast("选区内没有可发送的笔迹");
+            return;
+        }
+
+        InkCanvas.ClearSelection();
+
+        if (_isMiniBoardOpen)
+            RetractMiniBoard();
+
+        if (!_isWhiteboardMode)
+            SetWhiteboardMode(true);
+
+        var dstPage = InkCanvas.CurrentPage;
+        bool samePage = ReferenceEquals(srcPage, dstPage);
+        double dstZoom = Math.Clamp(dstPage.ZoomFactor, 0.40, 3.50);
+        Vector dstPan = dstPage.PanOffset;
+
+        if (samePage)
+        {
+            var delta = new Vector(24.0 / dstZoom, 24.0 / dstZoom);
+            foreach (var s in clones)
+                SeewoStrokeAlgorithm.TranslateStroke(s, delta);
+        }
+        else if (Math.Abs(srcZoom - dstZoom) > 1e-4 || (srcPan - dstPan).Length > 1e-3)
+        {
+            double scale = srcZoom / dstZoom;
+            var m = new Matrix(scale, 0, 0, scale, (srcPan.X - dstPan.X) / dstZoom, (srcPan.Y - dstPan.Y) / dstZoom);
+            foreach (var s in clones)
+                SeewoStrokeAlgorithm.TransformStroke(s, m);
+        }
+
+        InkCanvas.AddCommittedStrokes(clones);
+        ShowToast($"已发送 {clones.Count} 条纯笔迹到白板（不含背景，可继续编辑）");
     }
 
     private async void BtnLassoScreenshot_Click(object sender, RoutedEventArgs e)
