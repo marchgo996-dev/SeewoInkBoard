@@ -1973,8 +1973,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
 
-            // 3. 若按在当前已圈选的套索区域内：拖动直接移动笔划/贴纸，轻点则弹出/收起操作气泡！
-            if (HasSelection && _selectedStrokes.Count > 0 && IsPointInsideCurrentLasso(pos))
+            // 3. 若按在当前已圈选的套索区域内（不管内部有无笔迹）：拖动移动，轻点则弹出/收起操作菜单！
+            if (HasSelection && IsPointInsideCurrentLasso(pos))
             {
                 _isDraggingSelection = true;
                 _selectionMovedOnce = false;
@@ -2167,27 +2167,35 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isDraggingSelection)
         {
-            if (_lassoTapCandidate && Distance(pos, _lassoPressStartPos) < 5.0)
+            if (_lassoTapCandidate && Distance(pos, _lassoPressStartPos) < 8.0)
                 return;
 
             _lassoTapCandidate = false;
             Vector delta = pos - _lastSelectionDragPos;
             if (delta.Length > 0.5)
             {
-                if (!_selectionMovedOnce)
+                if (_selectedStrokes.Count > 0)
                 {
-                    CurrentPage.SaveUndoSnapshot();
+                    if (!_selectionMovedOnce)
+                    {
+                        CurrentPage.SaveUndoSnapshot();
+                        _selectionMovedOnce = true;
+                    }
+                    foreach (var s in _selectedStrokes)
+                        SeewoStrokeAlgorithm.TranslateStroke(s, delta);
+                    RenderCommittedLayer();
+                }
+                else
+                {
                     _selectionMovedOnce = true;
                 }
-                foreach (var s in _selectedStrokes)
-                    SeewoStrokeAlgorithm.TranslateStroke(s, delta);
+
                 for (int i = 0; i < _committedLassoLoop.Count; i++)
                     _committedLassoLoop[i] += delta;
                 if (!_lastLassoRect.IsEmpty)
                     _lastLassoRect.Offset(delta);
                 _lastSelectionDragPos = pos;
                 RecomputeSelectionBounds();
-                RenderCommittedLayer();
                 RenderLassoOverlay();
                 if (_isLassoBubbleVisible)
                     SelectionChanged?.Invoke(this, HasSelection);
@@ -2352,7 +2360,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _isLassoBubbleVisible = !_isLassoBubbleVisible;
             }
             SelectionChanged?.Invoke(this, HasSelection);
-            if (_selectionMovedOnce)
+            if (_selectionMovedOnce && _selectedStrokes.Count > 0)
                 StateChanged?.Invoke(this, EventArgs.Empty);
             return;
         }
@@ -2398,14 +2406,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             _lassoLoop.Clear();
             RecomputeSelectionBounds();
-            // 套中笔迹/贴纸时先不弹气泡也不弹 8 点框，直接拖动移动，轻点套索区域再弹气泡！
-            _isLassoBubbleVisible = _selectedStrokes.Count == 0 && !_lastLassoRect.IsEmpty;
+            // 圈完保持原始套索区域不动（不变框也不自动弹气泡），点住套索区域内任意位置即可打开菜单！
+            _isLassoBubbleVisible = false;
             RenderLassoOverlay();
             SelectionChanged?.Invoke(this, HasSelection);
             if (_selectedStrokes.Count > 0)
-                StatusToastRequested?.Invoke(this, $"已套中 {_selectedStrokes.Count} 项：拖动移动 · 轻点选区弹出操作菜单");
+                StatusToastRequested?.Invoke(this, $"已套中 {_selectedStrokes.Count} 项：拖动移动 · 轻点套索区域打开菜单");
             else if (!_lastLassoRect.IsEmpty)
-                StatusToastRequested?.Invoke(this, "已圈选区域，可截屏或存为贴纸");
+                StatusToastRequested?.Invoke(this, "已圈选区域：轻点套索区域打开菜单");
             return;
         }
 
@@ -3241,9 +3249,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     dc.DrawLine(dashedBoxPen, ctrlPts[2], ctrlPts[1]);
                 }
             }
-            else if (!_selectionBounds.IsEmpty)
+            else
             {
-                dc.DrawRoundedRectangle(_lassoBoxFillBrush, dashedBoxPen, _selectionBounds, 6 * invZoom, 6 * invZoom);
+                DrawCommittedLassoContour(dc, selectPen, dashedBoxPen, invZoom);
             }
 
             double rNormal = 6.2 * invZoom;
@@ -3406,14 +3414,37 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
             else
             {
-                double rBox = (IsRectLasso ? 3.0 : 8.0) * invZoom;
-                dc.DrawRoundedRectangle(_lassoBoxFillBrush, dashedBoxPen, box, rBox, rBox);
+                DrawCommittedLassoContour(dc, selectPen, dashedBoxPen, invZoom);
             }
 
             if (_selectedStrokes.Any(s => s.ShapeMode is ToolMode.ShapeAxes or ToolMode.CustomFunction))
             {
                 DrawOtherAxesMergeTargets(dc, invZoom);
             }
+        }
+    }
+
+    private void DrawCommittedLassoContour(DrawingContext dc, Pen selectPen, Pen dashedBoxPen, double invZoom)
+    {
+        if (!IsRectLasso && _committedLassoLoop.Count >= 3)
+        {
+            var sg = new StreamGeometry();
+            using (var ctx = sg.Open())
+            {
+                ctx.BeginFigure(_committedLassoLoop[0], isFilled: true, isClosed: true);
+                for (int i = 1; i < _committedLassoLoop.Count; i++)
+                    ctx.LineTo(_committedLassoLoop[i], isStroked: true, isSmoothJoin: true);
+            }
+            sg.Freeze();
+            dc.DrawGeometry(_lassoSelectFillBrush, selectPen, sg);
+        }
+        else if (!_lastLassoRect.IsEmpty)
+        {
+            dc.DrawRectangle(_lassoSelectFillBrush, selectPen, _lastLassoRect);
+        }
+        else if (!_selectionBounds.IsEmpty)
+        {
+            dc.DrawRoundedRectangle(_lassoBoxFillBrush, dashedBoxPen, _selectionBounds, 6 * invZoom, 6 * invZoom);
         }
     }
 
@@ -3606,10 +3637,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         if (!IsRectLasso && _committedLassoLoop.Count >= 3)
             return SeewoStrokeAlgorithm.IsPointInPolygon(pos, _committedLassoLoop)
-                   || (_isLassoEditBoxActive && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos));
+                   || (!_selectionBounds.IsEmpty && _selectionBounds.Contains(pos));
         if (!_lastLassoRect.IsEmpty && _lastLassoRect.Contains(pos))
             return true;
-        if (_isLassoEditBoxActive && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
+        if (!_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
             return true;
         return false;
     }
