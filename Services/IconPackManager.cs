@@ -13,8 +13,11 @@ namespace SeewoInkBoard.Services;
 
 /// <summary>
 /// 真实多套图标包引擎与 UI 尺寸管理器：
-/// 切换图标包时会真正替换底层矢量图标形状（Fluent 线性 / Fluent 实心 / Lucide 圆润 / Phosphor 双层 / Material 硬朗几何），
-/// 而非仅修改颜色；颜色始终保持与当前主题及选中态一致。
+/// 1. FluentRegular：微软 Fluent 线性轮廓
+/// 2. FluentFilled：微软 Fluent 实心填充
+/// 3. LucideRounded：轻盈圆润手绘线稿（钢笔尖/圆点网格/滑杆设置/三脚画架等）
+/// 4. PhosphorDuotone：双层柔底圆角徽章 + 居中线框字形
+/// 5. MaterialSharp：硬朗方正几何实心块（锐角矩形/六角螺母/粗体标记笔）
 /// </summary>
 public static class IconPackManager
 {
@@ -24,7 +27,9 @@ public static class IconPackManager
     private static readonly DependencyProperty DangerIconProperty =
         DependencyProperty.RegisterAttached("DangerIcon", typeof(bool), typeof(IconPackManager), new PropertyMetadata(false));
 
-    private sealed record VectorIconDef(string StrokeOrFill, string? DuotoneFill = null, string? MaterialFill = null);
+    private const string SquircleBadgePath = "M 5.5,2 H 18.5 Q 22,2 22,5.5 V 18.5 Q 22,22 18.5,22 H 5.5 Q 2,22 2,18.5 V 5.5 Q 2,2 5.5,2 Z";
+
+    private sealed record VectorIconDef(string LucideStroke, string DuotoneGlyph, string MaterialSolid);
 
     public static void ApplyDockMetricsAndIcons(
         AppSettings settings,
@@ -312,7 +317,6 @@ public static class IconPackManager
             replacement.SetValue(DangerIconProperty, danger);
         }
 
-        // 替换所在父容器里的该图标槽位
         DependencyObject? parent = current.Parent ?? LogicalTreeHelper.GetParent(current);
         if (parent is Panel panel)
         {
@@ -356,80 +360,75 @@ public static class IconPackManager
 
         if (pack == IconPackStyle.MaterialSharp)
         {
-            string fillData = def.MaterialFill ?? def.StrokeOrFill;
             var path = new Path
             {
-                Data = Geometry.Parse(fillData),
+                Data = Geometry.Parse(def.MaterialSolid),
                 SnapsToDevicePixels = false
             };
-            if (def.MaterialFill != null)
-            {
-                BindBrush(path, Shape.FillProperty, danger, 1.0);
-            }
-            else
-            {
-                path.StrokeThickness = 2.2;
-                path.StrokeStartLineCap = PenLineCap.Square;
-                path.StrokeEndLineCap = PenLineCap.Square;
-                path.StrokeLineJoin = PenLineJoin.Miter;
-                BindBrush(path, Shape.StrokeProperty, danger, 1.0);
-            }
+            BindBrush(path, Shape.FillProperty, danger);
             canvas.Children.Add(path);
         }
         else if (pack == IconPackStyle.PhosphorDuotone)
         {
-            if (!string.IsNullOrEmpty(def.DuotoneFill))
+            // 双层圆角徽章风：浅透圆角方底 + 居中粗轮廓字形
+            var badgeBg = new Path
             {
-                var bgPath = new Path
-                {
-                    Data = Geometry.Parse(def.DuotoneFill),
-                    Opacity = 0.22
-                };
-                BindBrush(bgPath, Shape.FillProperty, danger, 1.0);
-                canvas.Children.Add(bgPath);
-            }
+                Data = Geometry.Parse(SquircleBadgePath),
+                Opacity = 0.22
+            };
+            BindBrush(badgeBg, Shape.FillProperty, danger);
+            canvas.Children.Add(badgeBg);
 
-            var strokePath = new Path
+            var badgeRim = new Path
             {
-                Data = Geometry.Parse(def.StrokeOrFill),
-                StrokeThickness = 1.9,
+                Data = Geometry.Parse(SquircleBadgePath),
+                StrokeThickness = 1.2,
+                Opacity = 0.45
+            };
+            BindBrush(badgeRim, Shape.StrokeProperty, danger);
+            canvas.Children.Add(badgeRim);
+
+            var glyph = new Path
+            {
+                Data = Geometry.Parse(def.DuotoneGlyph),
+                StrokeThickness = 2.05,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
-                StrokeLineJoin = PenLineJoin.Round
+                StrokeLineJoin = PenLineJoin.Round,
+                RenderTransform = new ScaleTransform(0.68, 0.68, 12, 12)
             };
-            BindBrush(strokePath, Shape.StrokeProperty, danger, 1.0);
-            canvas.Children.Add(strokePath);
+            BindBrush(glyph, Shape.StrokeProperty, danger);
+            canvas.Children.Add(glyph);
         }
-        else // LucideRounded
+        else // LucideRounded：轻盈圆润手绘线稿
         {
             var path = new Path
             {
-                Data = Geometry.Parse(def.StrokeOrFill),
-                StrokeThickness = 1.85,
+                Data = Geometry.Parse(def.LucideStroke),
+                StrokeThickness = 1.65,
                 StrokeStartLineCap = PenLineCap.Round,
                 StrokeEndLineCap = PenLineCap.Round,
                 StrokeLineJoin = PenLineJoin.Round
             };
-            BindBrush(path, Shape.StrokeProperty, danger, 1.0);
+            BindBrush(path, Shape.StrokeProperty, danger);
             canvas.Children.Add(path);
         }
 
-        var vb = new Viewbox
+        element = new Viewbox
         {
             Width = size,
             Height = size,
             Stretch = Stretch.Uniform,
             Child = canvas
         };
-        element = vb;
         return true;
     }
 
-    private static void BindBrush(FrameworkElement target, DependencyProperty prop, bool danger, double opacity)
+    private static void BindBrush(FrameworkElement target, DependencyProperty prop, bool danger)
     {
         if (danger)
         {
-            var b = new SolidColorBrush(Color.FromArgb((byte)(opacity * 255), 0xEF, 0x44, 0x44));
+            var b = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
             b.Freeze();
             target.SetValue(prop, b);
             return;
@@ -446,159 +445,151 @@ public static class IconPackManager
     {
         // 光标 / 指针
         Symbol.Cursor => new VectorIconDef(
-            "M 5,3 L 19,12 L 12.5,13.5 L 15.5,20 L 13,21 L 10,14.5 L 5,18.5 Z",
-            "M 5,3 L 19,12 L 12.5,13.5 L 10,14.5 L 5,18.5 Z",
-            "M 4,2 L 20,11 L 13,13.5 L 16.5,20.5 L 13.5,22 L 10,15 L 4,19.5 Z"),
+            "M 6,4 L 18.5,11.5 L 12.5,13.5 L 10,19.5 Z",
+            "M 5,3 L 19,11.5 L 12.5,13.5 L 10,19.5 Z M 13,14 L 18,19",
+            "M 4,2 L 21,11 L 13.5,13.5 L 17,21 L 14,22 L 10.5,14.5 L 4,19 Z"),
 
-        // 批注笔 / 钢笔 / 圆珠笔
+        // 批注 / 钢笔 / 圆珠笔（Lucide：垂直钢笔尖+墨孔；Phosphor：徽章斜笔；Material：粗体平头马克笔）
         Symbol.InkingTool or Symbol.CalligraphyPen or Symbol.Pen => new VectorIconDef(
-            "M 16.5,3.5 L 20.5,7.5 L 8.5,19.5 L 3.5,20.5 L 4.5,15.5 Z M 13.5,6.5 L 17.5,10.5",
-            "M 16.5,3.5 L 20.5,7.5 L 8.5,19.5 L 4.5,15.5 Z",
-            "M 3,17.25 L 3,21 L 6.75,21 L 17.81,9.94 L 14.06,6.19 Z M 21.41,6.34 L 17.66,2.59 L 15.13,5.13 L 18.88,8.88 Z"),
+            "M 12,3 L 18,13 L 14.5,20.5 H 9.5 L 6,13 Z M 12,3 V 11 M 10.6,12.2 A 1.4,1.4 0 1 0 13.4,12.2 A 1.4,1.4 0 1 0 10.6,12.2",
+            "M 16.5,3.5 L 20.5,7.5 L 8.5,19.5 L 3.5,20.5 L 4.5,15.5 Z",
+            "M 2,16.5 L 2,22 H 7.5 L 18.2,11.3 L 12.7,5.8 Z M 22,7.5 L 16.5,2 L 14,4.5 L 19.5,10 Z"),
 
         // 荧光笔
         Symbol.Highlight => new VectorIconDef(
-            "M 9,15 L 5,19 L 9,20 L 11,17 M 9,15 L 17.5,6.5 L 20.5,9.5 L 12,18 Z M 4,21 H 20",
-            "M 9,15 L 17.5,6.5 L 20.5,9.5 L 12,18 Z",
-            "M 6,14 L 15,5 L 19,9 L 10,18 L 6,18 Z M 4,20 H 20 V 22 H 4 Z"),
+            "M 8.5,15 L 5,19 H 10 L 11.5,17 M 8.5,15 L 17,6.5 L 20,9.5 L 11.5,18 Z M 4,21 H 20",
+            "M 9,14 L 17,6 L 20,9 L 12,17 H 7 Z M 5,20 H 19",
+            "M 4,14 L 14,4 L 20,10 L 10,20 H 4 Z M 3,21 H 21 V 22.5 H 3 Z"),
 
         // 遮盖胶带
         Symbol.RectangleLandscape => new VectorIconDef(
-            "M 3,7 H 21 V 17 H 3 Z M 7,7 L 10,17 M 14,7 L 17,17",
-            "M 3,7 H 21 V 17 H 3 Z",
-            "M 2,6 H 22 V 18 H 2 Z M 7,8 V 16 H 17 V 8 Z"),
+            "M 3,8 H 21 V 16 H 3 Z M 8,8 L 10.5,16 M 13.5,8 L 16,16",
+            "M 3,7 H 21 V 17 H 3 Z M 7,12 H 17",
+            "M 2,6 H 22 V 18 H 2 Z M 5,9 V 15 H 19 V 9 Z"),
 
         // 激光笔
         Symbol.Target => new VectorIconDef(
-            "M 12,3 A 9,9 0 1 0 21,12 A 9,9 0 1 0 12,3 M 12,7.5 A 4.5,4.5 0 1 0 16.5,12 A 4.5,4.5 0 1 0 12,7.5 M 12,12 H 12.01",
-            "M 12,7.5 A 4.5,4.5 0 1 0 16.5,12 A 4.5,4.5 0 1 0 12,7.5 Z",
-            "M 12,2 A 10,10 0 1 0 22,12 A 10,10 0 1 0 12,2 Z M 12,6 A 6,6 0 1 1 6,12 A 6,6 0 0 1 12,6 Z M 12,9.5 A 2.5,2.5 0 1 0 14.5,12 A 2.5,2.5 0 1 0 12,9.5 Z"),
+            "M 12,3 V 6 M 12,18 V 21 M 3,12 H 6 M 18,12 H 21 M 12,7.5 A 4.5,4.5 0 1 0 16.5,12 A 4.5,4.5 0 1 0 12,7.5",
+            "M 12,4 A 8,8 0 1 0 20,12 A 8,8 0 1 0 12,4 M 12,9 A 3,3 0 1 0 15,12 A 3,3 0 1 0 12,9",
+            "M 11,2 H 13 V 6 H 11 Z M 11,18 H 13 V 22 H 11 Z M 2,11 H 6 V 13 H 2 Z M 18,11 H 22 V 13 H 18 Z M 12,7 A 5,5 0 1 0 17,12 A 5,5 0 1 0 12,7 Z"),
 
         // 图形
         Symbol.Shapes => new VectorIconDef(
-            "M 8,3 L 13,11 H 3 Z M 17.5,4 A 3.5,3.5 0 1 0 21,7.5 A 3.5,3.5 0 1 0 17.5,4 M 13,14 H 21 V 21 H 13 Z M 4,14 H 10 V 21 H 4 Z",
-            "M 8,3 L 13,11 H 3 Z M 13,14 H 21 V 21 H 13 Z",
-            "M 8,2 L 13.5,11 H 2.5 Z M 17.5,3 A 4,4 0 1 0 21.5,7 A 4,4 0 1 0 17.5,3 Z M 13,13.5 H 21.5 V 21.5 H 13 Z M 3.5,14 H 10.5 V 21 H 3.5 Z"),
+            "M 8,4 L 14,14 H 2 Z M 15.5,9 A 4.5,4.5 0 1 0 20,13.5 A 4.5,4.5 0 1 0 15.5,9",
+            "M 8,3 L 13,11 H 3 Z M 14,13 H 21 V 20 H 14 Z M 16.5,4 A 3.5,3.5 0 1 0 20,7.5 A 3.5,3.5 0 1 0 16.5,4",
+            "M 12,2 L 18.5,11 H 5.5 Z M 2,13.5 H 10.5 V 22 H 2 Z M 13.5,13.5 H 22 V 22 H 13.5 Z"),
 
         // 套索
         Symbol.Lasso => new VectorIconDef(
-            "M 4,10 A 8,5.5 0 1 1 20,10 A 8,5.5 0 1 1 4,10 M 7.5,15 C 6.5,18.5 9.5,20.5 11.5,19",
-            "M 4,10 A 8,5.5 0 1 1 20,10 A 8,5.5 0 1 1 4,10 Z",
-            "M 12,4 C 6.8,4 3,7 3,10.5 C 3,13.2 5.3,15.5 8.6,16.4 C 7.7,18.8 9.7,21 12,21 H 13 V 19 H 12 C 10.9,19 10.3,17.9 10.8,16.9 C 11.2,17 11.6,17 12,17 C 17.2,17 21,14 21,10.5 C 21,7 17.2,4 12,4 Z M 12,6.4 C 15.8,6.4 18.6,8.3 18.6,10.5 C 18.6,12.7 15.8,14.6 12,14.6 C 8.2,14.6 5.4,12.7 5.4,10.5 C 5.4,8.3 8.2,6.4 12,6.4 Z"),
+            "M 4,10 C 4,5.5 20,5.5 20,10 C 20,14.5 4,14.5 4,10 M 7.5,14.5 C 5.5,18.5 9.5,21 12,18.5",
+            "M 5,10 A 7,5 0 1 1 19,10 A 7,5 0 1 1 5,10 M 8,15 C 7,19 10,20.5 12,19",
+            "M 3,10 C 3,6.2 7,3.5 12,3.5 C 17,3.5 21,6.2 21,10 C 21,13.8 17,16.5 12,16.5 H 10.8 C 10.2,17.8 11,19 12.2,19 H 13.5 V 21.5 H 12 C 9.3,21.5 7.4,19.2 8.2,16.3 C 4.9,15.3 3,12.9 3,10 Z M 6,10 C 6,12 8.5,13.6 12,13.6 C 15.5,13.6 18,12 18,10 C 18,8 15.5,6.4 12,6.4 C 8.5,6.4 6,8 6,10 Z"),
 
         // 橡皮
         Symbol.Eraser => new VectorIconDef(
-            "M 15,4 L 20,9 L 10.5,18.5 H 5.5 L 3.5,16.5 L 15,4 Z M 7.5,11.5 L 13,17 M 10.5,18.5 H 20.5",
-            "M 15,4 L 20,9 L 13,16 L 8,11 Z",
-            "M 15.14,3 L 21,8.86 L 11,19 H 20 V 21 H 4 L 2,19 L 15.14,3 Z M 6.2,16.2 L 10.2,16.2 L 13,13.4 L 9.8,10.2 Z"),
+            "M 7,14 L 14,7 C 15.5,5.5 18,5.5 19.5,7 C 21,8.5 21,11 19.5,12.5 L 12.5,19.5 H 7.5 L 5.5,17.5 C 4,16 5.5,15.5 7,14 Z M 10,11 L 15.5,16.5",
+            "M 15,4 L 20,9 L 10.5,18.5 H 5.5 L 3.5,16.5 Z M 8,11 L 13,16",
+            "M 14.5,2.5 L 21.5,9.5 L 11.5,19.5 H 20.5 V 22 H 4.5 L 1.5,19 Z M 5.5,17.5 H 10 L 13,14.5 L 9.5,11 Z"),
 
         // 清屏 / 删页
         Symbol.Delete => new VectorIconDef(
-            "M 4,6 H 20 M 9,6 V 4 H 15 V 6 M 6,6 L 7,20 H 17 L 18,6 M 10,10 V 16 M 14,10 V 16",
-            "M 6,6 L 7,20 H 17 L 18,6 Z",
-            "M 6,19 C 6,20.1 6.9,21 8,21 H 16 C 17.1,21 18,20.1 18,19 V 7 H 6 V 19 Z M 19,4 H 15.5 L 14.5,3 H 9.5 L 8.5,4 H 5 V 6 H 19 V 4 Z"),
+            "M 5,7 H 19 M 9.5,7 V 4.5 H 14.5 V 7 M 7,7 L 8,19.5 H 16 L 17,7 M 12,10.5 V 16.5",
+            "M 5,7 H 19 M 9,7 V 4 H 15 V 7 M 7,7 L 8,19 H 16 L 17,7",
+            "M 5,6 H 19 V 21 H 5 V 6 Z M 4,3 H 9 L 10,1.5 H 14 L 15,3 H 20 V 5 H 4 Z"),
 
-        // 撤销
+        // 撤销 / 重做
         Symbol.ArrowUndo => new VectorIconDef(
+            "M 9,13 L 4,8.5 L 9,4 M 4,8.5 H 14.5 C 18,8.5 20,11 20,14.5 C 20,18 17.5,20 14,20 H 10",
             "M 9,14 L 4,9 L 9,4 M 4,9 H 14.5 A 5.5,5.5 0 0 1 14.5,20 H 11",
-            "M 4,9 L 9,4 V 14 Z",
-            "M 12.5,8 C 9.85,8 7.45,9 5.6,10.6 L 2,7 V 16 H 11 L 7.38,12.38 C 8.77,11.22 10.54,10.5 12.5,10.5 C 16.04,10.5 19.05,12.81 20.1,16 L 22.47,15.22 C 21.08,11.03 17.15,8 12.5,8 Z"),
-
-        // 重做
+            "M 2,10 L 9,3 V 8 H 21 V 19 H 17 V 12 H 9 V 17 Z"),
         Symbol.ArrowRedo => new VectorIconDef(
+            "M 15,13 L 20,8.5 L 15,4 M 20,8.5 H 9.5 C 6,8.5 4,11 4,14.5 C 4,18 6.5,20 10,20 H 14",
             "M 15,14 L 20,9 L 15,4 M 20,9 H 9.5 A 5.5,5.5 0 0 0 9.5,20 H 13",
-            "M 20,9 L 15,4 V 14 Z",
-            "M 18.4,10.6 C 16.55,9 14.15,8 11.5,8 C 6.85,8 2.92,11.03 1.54,15.22 L 3.9,16 C 4.95,12.81 7.95,10.5 11.5,10.5 C 13.45,10.5 15.23,11.22 16.62,12.38 L 13,16 H 22 V 7 Z"),
+            "M 22,10 L 15,3 V 8 H 3 V 19 H 7 V 12 H 15 V 17 Z"),
 
         // 白板
         Symbol.Whiteboard => new VectorIconDef(
-            "M 3,5 H 21 V 16 H 3 Z M 12,3 V 5 M 8,20 L 12,16 L 16,20",
-            "M 3,5 H 21 V 16 H 3 Z",
-            "M 2,4 H 22 V 17 H 14 L 17.5,21 H 14.8 L 12,17.5 L 9.2,21 H 6.5 L 10,17 H 2 V 4 Z M 4.5,6.5 V 14.5 H 19.5 V 6.5 Z"),
+            "M 4,5 H 20 V 15 H 4 Z M 7,15 L 5,20 M 17,15 L 19,20 M 12,15 V 19",
+            "M 3,5 H 21 V 16 H 3 Z M 8,20 L 12,16 L 16,20",
+            "M 2,3 H 22 V 17 H 14 L 18,22 H 14.5 L 12,18 L 9.5,22 H 6 L 10,17 H 2 Z M 5,6 V 14 H 19 V 6 Z"),
 
-        // 背景 / 布局
+        // 背景
         Symbol.SlideLayout => new VectorIconDef(
-            "M 3,4 H 21 V 20 H 3 Z M 3,9 H 21 M 9,9 V 20",
-            "M 3,4 H 21 V 9 H 3 Z M 3,9 H 9 V 20 H 3 Z",
-            "M 3,3 V 21 H 21 V 3 H 3 Z M 19,9 H 5 V 5 H 19 V 9 Z M 5,11 H 10 V 19 H 5 V 11 Z M 12,11 H 19 V 19 H 12 V 11 Z"),
+            "M 4,4 H 20 V 20 H 4 Z M 4,9 H 20 M 10,9 V 20",
+            "M 4,5 H 20 V 19 H 4 Z M 4,10 H 20",
+            "M 2,2 H 22 V 8 H 2 Z M 2,10 H 9 V 22 H 2 Z M 11,10 H 22 V 22 H 11 Z"),
 
-        // 工具箱
+        // 工具箱（Lucide：四圆点；Phosphor：徽章网格；Material：实心方块阵）
         Symbol.Apps => new VectorIconDef(
+            "M 7,7 A 2.4,2.4 0 1 0 7.1,7.1 M 17,7 A 2.4,2.4 0 1 0 17.1,7.1 M 7,17 A 2.4,2.4 0 1 0 7.1,17.1 M 17,17 A 2.4,2.4 0 1 0 17.1,17.1",
             "M 4,4 H 10 V 10 H 4 Z M 14,4 H 20 V 10 H 14 Z M 4,14 H 10 V 20 H 4 Z M 14,14 H 20 V 20 H 14 Z",
-            "M 4,4 H 10 V 10 H 4 Z M 14,14 H 20 V 20 H 14 Z",
-            "M 3,3 H 10.5 V 10.5 H 3 Z M 13.5,3 H 21 V 10.5 H 13.5 Z M 3,13.5 H 10.5 V 21 H 3 Z M 13.5,13.5 H 21 V 21 H 13.5 Z"),
+            "M 2,2 H 10.5 V 10.5 H 2 Z M 13.5,2 H 22 V 10.5 H 13.5 Z M 2,13.5 H 10.5 V 22 H 2 Z M 13.5,13.5 H 22 V 22 H 13.5 Z"),
 
-        // 左右上翻页
+        // 翻页箭头
         Symbol.ChevronLeft => new VectorIconDef(
             "M 15,6 L 9,12 L 15,18",
-            "M 15,6 L 9,12 L 15,18 Z",
-            "M 15.7,6.3 L 14.3,4.9 L 7.2,12 L 14.3,19.1 L 15.7,17.7 L 10,12 Z"),
+            "M 15,6 L 9,12 L 15,18",
+            "M 16,4 L 7,12 L 16,20 L 18,18 L 11,12 L 18,6 Z"),
         Symbol.ChevronRight => new VectorIconDef(
             "M 9,6 L 15,12 L 9,18",
-            "M 9,6 L 15,12 L 9,18 Z",
-            "M 8.3,6.3 L 9.7,4.9 L 16.8,12 L 9.7,19.1 L 8.3,17.7 L 14,12 Z"),
+            "M 9,6 L 15,12 L 9,18",
+            "M 8,4 L 17,12 L 8,20 L 6,18 L 13,12 L 6,6 Z"),
         Symbol.ArrowUp => new VectorIconDef(
             "M 12,19 V 5 M 6,11 L 12,5 L 18,11",
-            "M 6,11 L 12,5 L 18,11 Z",
-            "M 4,12 L 5.41,13.41 L 11,7.83 V 20 H 13 V 7.83 L 18.58,13.42 L 20,12 L 12,4 Z"),
+            "M 12,19 V 5 M 6,11 L 12,5 L 18,11",
+            "M 3,12 L 12,3 L 21,12 H 15 V 21 H 9 V 12 Z"),
 
-        // 加页
+        // 加页 / 分页 / 导出
         Symbol.DocumentAdd => new VectorIconDef(
             "M 6,3 H 14 L 18,7 V 21 H 6 Z M 12,11 V 17 M 9,14 H 15",
-            "M 6,3 H 14 L 18,7 V 21 H 6 Z",
-            "M 14,2 H 4 V 22 H 20 V 8 L 14,2 Z M 16,16 H 13 V 19 H 11 V 16 H 8 V 14 H 11 V 11 H 13 V 14 H 16 V 16 Z M 13,9 V 3.5 L 18.5,9 H 13 Z"),
-
-        // A4 分页
+            "M 6,3 H 14 L 18,7 V 21 H 6 Z M 12,11 V 17 M 9,14 H 15",
+            "M 4,2 H 14 L 20,8 V 22 H 4 Z M 11,11 V 14 H 8 V 16 H 11 V 19 H 13 V 16 H 16 V 14 H 13 V 11 Z"),
         Symbol.DocumentMultiple => new VectorIconDef(
             "M 8,3 H 19 V 17 H 8 Z M 5,7 V 21 H 16",
-            "M 8,3 H 19 V 17 H 8 Z",
-            "M 3,6 V 22 H 17 V 20 H 5 V 6 H 3 Z M 21,2 H 7 V 18 H 21 V 2 Z M 19,16 H 9 V 4 H 19 V 16 Z"),
-
-        // 导出
+            "M 8,4 H 19 V 17 H 8 Z M 5,8 V 20 H 16",
+            "M 7,2 H 21 V 18 H 7 Z M 3,6 V 22 H 17 V 20 H 5 V 6 Z"),
         Symbol.ArrowExportUp => new VectorIconDef(
             "M 12,15 V 4 M 7,9 L 12,4 L 17,9 M 4,16 V 20 H 20 V 16",
-            "M 4,16 V 20 H 20 V 16 Z",
-            "M 9,16 H 15 V 10 H 19 L 12,3 L 5,10 H 9 V 16 Z M 5,18 H 19 V 20 H 5 V 18 Z"),
+            "M 12,15 V 4 M 7,9 L 12,4 L 17,9 M 5,18 H 19",
+            "M 8,16 H 16 V 10 H 20 L 12,2 L 4,10 H 8 Z M 4,18 H 20 V 21 H 4 Z"),
 
-        // 设置
+        // 设置（Lucide：三横调音滑杆；Phosphor：徽章齿轮；Material：硬朗六角螺母）
         Symbol.Settings => new VectorIconDef(
-            "M 12,9 A 3,3 0 1 0 15,12 A 3,3 0 1 0 12,9 M 12,3 V 5.5 M 12,18.5 V 21 M 3,12 H 5.5 M 18.5,12 H 21 M 5.6,5.6 L 7.4,7.4 M 16.6,16.6 L 18.4,18.4 M 18.4,5.6 L 16.6,7.4 M 7.4,16.6 L 5.6,18.4 M 12,6 A 6,6 0 1 0 18,12 A 6,6 0 1 0 12,6",
-            "M 12,6 A 6,6 0 1 0 18,12 A 6,6 0 1 0 12,6 Z",
-            "M 19.14,12.94 C 19.18,12.64 19.2,12.33 19.2,12 C 19.2,11.68 19.18,11.36 19.13,11.06 L 21.16,9.48 C 21.34,9.34 21.39,9.07 21.28,8.87 L 19.36,5.55 C 19.24,5.33 18.99,5.26 18.77,5.33 L 16.38,6.29 C 15.88,5.91 15.35,5.59 14.76,5.35 L 14.4,2.81 C 14.36,2.57 14.16,2.4 13.92,2.4 H 10.08 C 9.84,2.4 9.65,2.57 9.61,2.81 L 9.25,5.35 C 8.66,5.59 8.12,5.92 7.63,6.29 L 5.24,5.33 C 5.02,5.25 4.77,5.33 4.65,5.55 L 2.74,8.87 C 2.62,9.08 2.66,9.34 2.86,9.48 L 4.89,11.06 C 4.84,11.36 4.8,11.69 4.8,12 C 4.8,12.31 4.82,12.64 4.87,12.94 L 2.84,14.52 C 2.66,14.66 2.61,14.93 2.72,15.13 L 4.64,18.45 C 4.76,18.67 5.01,18.74 5.23,18.67 L 7.62,17.71 C 8.12,18.09 8.65,18.41 9.24,18.65 L 9.6,21.19 C 9.65,21.43 9.84,21.6 10.08,21.6 H 13.92 C 14.16,21.6 14.36,21.43 14.39,21.19 L 14.75,18.65 C 15.34,18.41 15.88,18.09 16.37,17.71 L 18.76,18.67 C 18.98,18.75 19.23,18.67 19.35,18.45 L 21.27,15.13 C 21.39,14.91 21.34,14.66 21.15,14.52 Z M 12,15.5 C 10.07,15.5 8.5,13.93 8.5,12 C 8.5,10.07 10.07,8.5 12,8.5 C 13.93,8.5 15.5,10.07 15.5,12 C 15.5,13.93 13.93,15.5 12,15.5 Z"),
+            "M 4,7 H 20 M 4,12 H 20 M 4,17 H 20 M 8.5,5 V 9 M 15.5,10 V 14 M 9.5,15 V 19",
+            "M 12,8.5 A 3.5,3.5 0 1 0 15.5,12 A 3.5,3.5 0 1 0 12,8.5 M 12,3 V 5.5 M 12,18.5 V 21 M 3,12 H 5.5 M 18.5,12 H 21 M 5.6,5.6 L 7.4,7.4 M 16.6,16.6 L 18.4,18.4 M 18.4,5.6 L 16.6,7.4 M 7.4,16.6 L 5.6,18.4",
+            "M 12,2 L 21,7 V 17 L 12,22 L 3,17 V 7 Z M 12,8 A 4,4 0 1 0 16,12 A 4,4 0 1 0 12,8 Z"),
 
-        // 收起
+        // 收起 & 关闭
         Symbol.Subtract => new VectorIconDef(
             "M 5,12 H 19",
-            "M 5,10 H 19 V 14 H 5 Z",
-            "M 4,10.5 H 20 V 13.5 H 4 Z"),
-
-        // 关闭 / 结束
+            "M 6,12 H 18",
+            "M 3,10 H 21 V 14 H 3 Z"),
         Symbol.Dismiss => new VectorIconDef(
             "M 6,6 L 18,18 M 18,6 L 6,18",
             "M 6,6 L 18,18 M 18,6 L 6,18",
-            "M 19,6.41 L 17.59,5 L 12,10.59 L 6.41,5 L 5,6.41 L 10.59,12 L 5,17.59 L 6.41,19 L 12,13.41 L 17.59,19 L 19,17.59 L 13.41,12 Z"),
+            "M 19.5,6.5 L 17.5,4.5 L 12,10 L 6.5,4.5 L 4.5,6.5 L 10,12 L 4.5,17.5 L 6.5,19.5 L 12,14 L 17.5,19.5 L 19.5,17.5 L 14,12 Z"),
         Symbol.DismissCircle => new VectorIconDef(
             "M 12,3 A 9,9 0 1 0 21,12 A 9,9 0 1 0 12,3 M 9,9 L 15,15 M 15,9 L 9,15",
-            "M 12,3 A 9,9 0 1 0 21,12 A 9,9 0 1 0 12,3 Z",
-            "M 12,2 C 6.47,2 2,6.47 2,12 C 2,17.53 6.47,22 12,22 C 17.53,22 22,17.53 22,12 C 22,6.47 17.53,2 12,2 Z M 17,15.59 L 15.59,17 L 12,13.41 L 8.41,17 L 7,15.59 L 10.59,12 L 7,8.41 L 8.41,7 L 12,10.59 L 15.59,7 L 17,8.41 L 13.41,12 Z"),
+            "M 8.5,8.5 L 15.5,15.5 M 15.5,8.5 L 8.5,15.5",
+            "M 2,2 H 22 V 22 H 2 Z M 17,15.5 L 15.5,17 L 12,13.5 L 8.5,17 L 7,15.5 L 10.5,12 L 7,8.5 L 8.5,7 L 12,10.5 L 15.5,7 L 17,8.5 L 13.5,12 Z"),
 
-        // 颜色图标 & 设置页导航常用图标
+        // 导航常用图标
         Symbol.Color => new VectorIconDef(
             "M 12,3 A 9,9 0 1 0 19.5,17 C 19.5,14.5 17,13.5 15.5,13.5 H 14 C 12.6,13.5 12,12.5 12.5,11.2 C 13.2,9.3 15.2,9.5 17.5,9.5 C 19.8,9.5 21,7.5 19.5,5.5 C 17.8,3.8 15,3 12,3 Z",
             "M 12,3 A 9,9 0 1 0 19.5,17 H 14 C 12.6,13.5 12,12.5 12.5,11.2 Z",
-            "M 12,2 C 6.49,2 2,6.49 2,12 C 2,17.51 6.49,22 12,22 C 13.38,22 14.5,20.88 14.5,19.5 C 14.5,18.89 14.27,18.33 13.89,17.89 C 13.53,17.48 13.31,16.96 13.31,16.38 C 13.31,15 14.43,13.88 15.81,13.88 H 18.5 C 20.43,13.88 22,12.31 22,10.38 C 22,5.67 17.52,2 12,2 Z"),
+            "M 12,2 A 10,10 0 1 0 20,18 C 20,15 17,14 15,14 H 13.5 C 12.2,14 12,12.5 13,11.5 C 14.5,10 17,10.5 19.5,10.5 C 21.5,10.5 22.5,8 20.5,5.5 C 18.5,3.2 15.5,2 12,2 Z"),
         Symbol.Home => new VectorIconDef(
             "M 3,10.5 L 12,3 L 21,10.5 V 20 H 15 V 14 H 9 V 20 H 3 Z",
             "M 3,10.5 L 12,3 L 21,10.5 V 20 H 3 Z",
-            "M 10,20 V 14 H 14 V 20 H 19 V 12 H 22 L 12,3 L 2,12 H 5 V 20 Z"),
+            "M 10,21 V 14 H 14 V 21 H 20 V 11 H 23 L 12,2 L 1,11 H 4 V 21 Z"),
         Symbol.People => new VectorIconDef(
             "M 9,7 A 3.5,3.5 0 1 0 16,7 A 3.5,3.5 0 1 0 9,7 M 4,20 C 4,16.5 7,14.5 12,14.5 C 17,14.5 20,16.5 20,20",
-            "M 9,7 A 3.5,3.5 0 1 0 16,7 A 3.5,3.5 0 1 0 9,7 Z",
-            "M 12,12 C 14.21,12 16,10.21 16,8 C 16,5.79 14.21,4 12,4 C 9.79,4 8,5.79 8,8 C 8,10.21 9.79,12 12,12 Z M 12,14 C 9.33,14 4,15.34 4,18 V 20 H 20 V 18 C 20,15.34 14.67,14 12,14 Z"),
+            "M 9,7 A 3.5,3.5 0 1 0 16,7 A 3.5,3.5 0 1 0 9,7 M 5,20 C 5,16.5 8,14.5 12,14.5 C 16,14.5 19,16.5 19,20",
+            "M 12,12 A 4.5,4.5 0 1 0 12,3 A 4.5,4.5 0 1 0 12,12 Z M 3,18.5 C 3,15.5 8,14 12,14 C 16,14 21,15.5 21,18.5 V 21 H 3 Z"),
         Symbol.Info => new VectorIconDef(
             "M 12,3 A 9,9 0 1 0 21,12 A 9,9 0 1 0 12,3 M 12,11 V 16 M 12,8 V 8.2",
-            "M 12,3 A 9,9 0 1 0 21,12 A 9,9 0 1 0 12,3 Z",
-            "M 12,2 C 6.48,2 2,6.48 2,12 C 2,17.52 6.48,22 12,22 C 17.52,22 22,17.52 22,12 C 22,6.48 17.52,2 12,2 Z M 13,17 H 11 V 11 H 13 V 17 Z M 13,9 H 11 V 7 H 13 V 9 Z"),
+            "M 12,11 V 16 M 12,7.5 V 8",
+            "M 2,2 H 22 V 22 H 2 Z M 13,17 H 11 V 11 H 13 V 17 Z M 13,9 H 11 V 7 H 13 V 9 Z"),
         _ => null
     };
 }

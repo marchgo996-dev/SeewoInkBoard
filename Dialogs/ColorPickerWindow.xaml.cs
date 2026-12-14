@@ -22,8 +22,13 @@ public partial class ColorPickerWindow : Window
         InitializeComponent();
         SelectedColor = initialColor;
         Services.TouchNumericDrag.AttachToWindow(this);
+        Services.TouchScrollHelper.Attach(ColorPaletteScroll);
         Services.WindowMotionHelper.AttachEntranceAnimation(this);
-        Loaded += (_, _) => ApplyColorToUi(initialColor, updateHex: true);
+        Loaded += (_, _) =>
+        {
+            ApplyColorToUi(initialColor, updateHex: true);
+            RebuildCustomColorsPanel();
+        };
     }
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)
@@ -162,6 +167,64 @@ public partial class ColorPickerWindow : Window
         {
             var c = (Color)ColorConverter.ConvertFromString(hex);
             ApplyColorToUi(c, updateHex: true);
+        }
+    }
+
+    private void BtnAddCustomColor_Click(object sender, RoutedEventArgs e)
+    {
+        Color c = SelectedColor;
+        string hex = $"#FF{c.R:X2}{c.G:X2}{c.B:X2}";
+        var settings = Services.SettingsPersistence.Load();
+        settings.CustomPaletteColors ??= new List<string>();
+        settings.CustomPaletteColors.RemoveAll(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase));
+        settings.CustomPaletteColors.Insert(0, hex);
+        if (settings.CustomPaletteColors.Count > 24)
+            settings.CustomPaletteColors.RemoveRange(24, settings.CustomPaletteColors.Count - 24);
+        Services.SettingsPersistence.Save(settings);
+        RebuildCustomColorsPanel();
+    }
+
+    private void RebuildCustomColorsPanel()
+    {
+        CustomColorsPanel.Children.Clear();
+        var settings = Services.SettingsPersistence.Load();
+        var list = settings.CustomPaletteColors ?? new List<string>();
+        if (list.Count == 0)
+        {
+            CustomColorsPanel.Children.Add(new TextBlock
+            {
+                Text = "暂无收藏，选中颜色后点击右上角「+ 加入色卡」",
+                Foreground = TryFindResource("TextMutedBrush") as Brush ?? Brushes.Gray,
+                FontSize = 11,
+                Margin = new Thickness(4, 4, 4, 4)
+            });
+            return;
+        }
+
+        var swatchStyle = TryFindResource("ColorSwatchStyle") as Style;
+        foreach (string hex in list)
+        {
+            try
+            {
+                var c = (Color)ColorConverter.ConvertFromString(hex);
+                var btn = new Button
+                {
+                    Style = swatchStyle,
+                    Background = new SolidColorBrush(c),
+                    Tag = hex,
+                    ToolTip = $"{hex}（左键选用 · 右键移除）"
+                };
+                btn.Click += QuickColor_Click;
+                btn.MouseRightButtonUp += (_, _) =>
+                {
+                    var curSettings = Services.SettingsPersistence.Load();
+                    curSettings.CustomPaletteColors?.RemoveAll(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase));
+                    Services.SettingsPersistence.Save(curSettings);
+                    RebuildCustomColorsPanel();
+                };
+                CustomColorsPanel.Children.Add(btn);
+            }
+            catch { }
         }
     }
 

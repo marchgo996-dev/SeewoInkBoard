@@ -2,8 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="选色板"
-        Width="356"
-        Height="456"
+        Width="368"
+        Height="504"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -125,25 +125,47 @@
                          TextChanged="HexInput_TextChanged"/>
             </DockPanel>
 
-            <!-- 常用精选色卡 -->
-            <StackPanel Grid.Row="3">
-                <TextBlock Text="快捷色卡" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="2,0,0,6"/>
-                <UniformGrid Columns="6">
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFDE047" Tag="#FFFDE047" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFB923C" Tag="#FFFB923C" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFEF4444" Tag="#FFEF4444" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFF472B6" Tag="#FFF472B6" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFC084FC" Tag="#FFC084FC" Click="QuickColor_Click"/>
+            <!-- 可滚动色卡区：支持添加自定义收藏颜色 + 精选色卡 -->
+            <ScrollViewer x:Name="ColorPaletteScroll" Grid.Row="3" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                <StackPanel Margin="0,0,4,0">
+                    <DockPanel Margin="2,0,2,6">
+                        <Button x:Name="BtnAddCustomColor" Content="+ 加入色卡" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="9,3" FontSize="11" Foreground="{DynamicResource AccentBrush}" FontWeight="SemiBold" Click="BtnAddCustomColor_Click" ToolTip="将当前选中的颜色加入下方收藏色卡"/>
+                        <TextBlock Text="我的收藏颜色（右键可移除）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <WrapPanel x:Name="CustomColorsPanel" Margin="0,0,0,8"/>
 
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF818CF8" Tag="#FF818CF8" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF38BDF8" Tag="#FF38BDF8" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF22D3EE" Tag="#FF22D3EE" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF34D399" Tag="#FF34D399" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFA3E635" Tag="#FFA3E635" Click="QuickColor_Click"/>
-                    <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF111827" Tag="#FF111827" Click="QuickColor_Click"/>
-                </UniformGrid>
-            </StackPanel>
+                    <TextBlock Text="精选色卡（上下滑动查看更多）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="2,0,0,6"/>
+                    <UniformGrid Columns="6">
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFE2E8F0" Tag="#FFE2E8F0" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF94A3B8" Tag="#FF94A3B8" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF475569" Tag="#FF475569" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF1E293B" Tag="#FF1E293B" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF111827" Tag="#FF111827" Click="QuickColor_Click"/>
+
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFEF4444" Tag="#FFEF4444" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFB7185" Tag="#FFFB7185" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFF472B6" Tag="#FFF472B6" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFD946EF" Tag="#FFD946EF" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFC084FC" Tag="#FFC084FC" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF8B5CF6" Tag="#FF8B5CF6" Click="QuickColor_Click"/>
+
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF6366F1" Tag="#FF6366F1" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF3B82F6" Tag="#FF3B82F6" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF38BDF8" Tag="#FF38BDF8" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF22D3EE" Tag="#FF22D3EE" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF14B8A6" Tag="#FF14B8A6" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF10B981" Tag="#FF10B981" Click="QuickColor_Click"/>
+
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF34D399" Tag="#FF34D399" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFA3E635" Tag="#FFA3E635" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFDE047" Tag="#FFFDE047" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFACC15" Tag="#FFFACC15" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFB923C" Tag="#FFFB923C" Click="QuickColor_Click"/>
+                        <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFF97316" Tag="#FFF97316" Click="QuickColor_Click"/>
+                    </UniformGrid>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- 底部操作按钮 -->
             <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">

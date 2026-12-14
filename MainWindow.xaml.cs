@@ -675,6 +675,7 @@ public partial class MainWindow : Window
         SyncDockQuickColorsFromSettings();
         if (_settings.DockSnapMode != DockSnapMode.Manual)
             SnapDockToEdge(_settings.DockSnapMode, animate: false);
+        RealignDockAfterLayout();
 
         _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
         _memoryOptimizer.AutoThresholdMb = _settings.AutoMemoryThresholdMb;
@@ -831,15 +832,9 @@ public partial class MainWindow : Window
 
         DockContainer.UpdateLayout();
         double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
-        double dockW = (DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860) * scale;
+        double rawW = DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860;
         double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-
-        double targetLeft = mode switch
-        {
-            DockSnapMode.BottomLeft => 22.0,
-            DockSnapMode.BottomRight => Math.Max(16.0, screenW - dockW - 22.0),
-            _ => Math.Max(16.0, (screenW - dockW) / 2.0)
-        };
+        double targetLeft = ComputeDockLeft(mode, scale, rawW, screenW);
 
         double bottomMargin = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
         Canvas.SetTop(DockContainer, double.NaN);
@@ -918,13 +913,37 @@ public partial class MainWindow : Window
             {
                 DockContainer.UpdateLayout();
                 double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
-                double dockW = (DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860) * scale;
+                double rawW = DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860;
                 double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
                 double left = Canvas.GetLeft(DockContainer);
                 if (!double.IsNaN(left))
-                    Canvas.SetLeft(DockContainer, Math.Clamp(left, 8, Math.Max(8, screenW - dockW - 8)));
+                    Canvas.SetLeft(DockContainer, ClampDockLeft(left, scale, rawW, screenW));
             }
         });
+    }
+
+    private static double ComputeDockLeft(DockSnapMode mode, double scale, double rawW, double screenW)
+    {
+        double visualW = rawW * scale;
+        double leftShift = rawW * 0.5 * (1.0 - scale);
+        double desired = mode switch
+        {
+            DockSnapMode.BottomLeft => 22.0 - leftShift,
+            DockSnapMode.BottomRight => (screenW - visualW - 22.0) - leftShift,
+            _ => (screenW - rawW) * 0.5
+        };
+        return ClampDockLeft(desired, scale, rawW, screenW);
+    }
+
+    private static double ClampDockLeft(double rawLeft, double scale, double rawW, double screenW)
+    {
+        double visualW = rawW * scale;
+        double leftShift = rawW * 0.5 * (1.0 - scale);
+        if (visualW >= screenW - 16.0)
+            return (screenW - rawW) * 0.5;
+        double minLeft = 8.0 - leftShift;
+        double maxLeft = screenW - visualW - 8.0 - leftShift;
+        return Math.Clamp(rawLeft, minLeft, maxLeft);
     }
 
     private static void ReversePanelChildren(Panel panel)
@@ -2461,8 +2480,16 @@ public partial class MainWindow : Window
         if (!_dockDragMoved)
             return;
 
-        double newLeft = Math.Clamp(_dockStartLeft + dx, 8, Math.Max(8, ActualWidth - DockContainer.ActualWidth - 8));
-        double newTop = Math.Clamp(_dockStartTop + dy, 8, Math.Max(8, ActualHeight - DockContainer.ActualHeight - 8));
+        double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
+        double rawW = DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860;
+        double rawH = DockContainer.ActualHeight > 0 ? DockContainer.ActualHeight : 68;
+        double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+
+        double newLeft = ClampDockLeft(_dockStartLeft + dx, scale, rawW, screenW);
+        double minTop = 8.0 - rawH * (1.0 - scale);
+        double maxTop = Math.Max(minTop, screenH - rawH - 8.0);
+        double newTop = Math.Clamp(_dockStartTop + dy, minTop, maxTop);
 
         Canvas.SetLeft(DockContainer, newLeft);
         Canvas.SetTop(DockContainer, newTop);

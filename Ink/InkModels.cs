@@ -424,6 +424,8 @@ public sealed class AppSettings
     public bool ShowDockQuickColors { get; set; } = true;
     /// <summary>底栏快捷常用颜色列表（支持长按自定义）</summary>
     public List<string> DockQuickColors { get; set; } = new() { "#FFEF4444", "#FF3B82F6", "#FFFACC15", "#FF111827" };
+    /// <summary>自由选色板中用户添加的收藏颜色列表</summary>
+    public List<string> CustomPaletteColors { get; set; } = new();
     public double DockOpacity { get; set; } = 1.0;
     public bool ShowStatusBadge { get; set; } = false;
     /// <summary>是否在左上角显示实时系统性能监测浮窗（CPU / 系统内存 / 本软件内存 / FPS）</summary>
