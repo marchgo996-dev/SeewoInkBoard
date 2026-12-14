@@ -3448,199 +3448,173 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
-    // 套索命中规则：笔迹/图形/图片只要有任意一部分被圈中（碰到）即算选中
+    // 套索命中规则：仅当笔迹/图形/贴纸「有颜色的部分」被套索圈中或碰到时才算选中；空白透明区域不命中
     private static bool IsStrokeTouchedByRect(InkStrokeData stroke, Rect lassoRect)
     {
-        if (stroke.Bounds.IsEmpty)
+        if (stroke.Bounds.IsEmpty || lassoRect.IsEmpty)
             return false;
-        Rect tolerant = lassoRect;
-        tolerant.Inflate(2.0, 2.0);
-        if (!tolerant.IntersectsWith(stroke.Bounds))
-            return false;
-        if (IsAreaStroke(stroke))
-            return true; // 图片/封闭图形：外接框与矩形相交即视为圈中
-        if (AnyHitPoint(stroke, pt => tolerant.Contains(pt)))
-            return true;
-        // 套索框完全落在长笔画中间（未包含采样点）时，用采样线段与矩形边相交兜底
-        var poly = new List<Point> { tolerant.TopLeft, tolerant.TopRight, tolerant.BottomRight, tolerant.BottomLeft };
-        return AnySegmentCrossesPolygon(stroke, poly);
+        var lassoGeo = new RectangleGeometry(lassoRect);
+        lassoGeo.Freeze();
+        return IsStrokeTouchedByLassoGeometry(stroke, lassoGeo, lassoRect);
     }
 
     private static bool IsStrokeTouchedByPolygon(InkStrokeData stroke, List<Point> polygon, Rect polygonBounds)
     {
-        if (stroke.Bounds.IsEmpty || polygon.Count < 3)
+        if (stroke.Bounds.IsEmpty || polygon.Count < 3 || polygonBounds.IsEmpty)
             return false;
-        Rect tolerant = polygonBounds;
+        var lassoGeo = new StreamGeometry { FillRule = FillRule.EvenOdd };
+        using (var ctx = lassoGeo.Open())
+        {
+            ctx.BeginFigure(polygon[0], isFilled: true, isClosed: true);
+            for (int i = 1; i < polygon.Count; i++)
+                ctx.LineTo(polygon[i], isStroked: false, isSmoothJoin: false);
+        }
+        lassoGeo.Freeze();
+        return IsStrokeTouchedByLassoGeometry(stroke, lassoGeo, polygonBounds);
+    }
+
+    private static bool IsStrokeTouchedByLassoGeometry(InkStrokeData stroke, Geometry lassoGeo, Rect lassoBounds)
+    {
+        Rect tolerant = lassoBounds;
         tolerant.Inflate(2.0, 2.0);
         if (!tolerant.IntersectsWith(stroke.Bounds))
             return false;
-        if (AnyHitPoint(stroke, pt => SeewoStrokeAlgorithm.IsPointInPolygon(pt, polygon)))
+
+        if (stroke.ShapeMode == ToolMode.StickerImage)
+            return IsStickerColoredAreaTouched(stroke, lassoGeo, lassoBounds);
+
+        if (stroke.CachedGeometry == null)
+            return false;
+
+        if (!stroke.IsShape)
+            return lassoGeo.FillContainsWithDetail(stroke.CachedGeometry) != IntersectionDetail.Empty;
+
+        // 封闭图形若已手动荧光笔填色，则内部填色区域亦属于有颜色部分
+        if (stroke.FillColor.HasValue &&
+            lassoGeo.FillContainsWithDetail(stroke.CachedGeometry) != IntersectionDetail.Empty)
             return true;
-        if (IsAreaStroke(stroke))
-        {
-            // 小套索圈在大图片/大图形内部：套索任一顶点落在对象区域内即算圈中
-            foreach (var p in polygon)
-            {
-                if (IsPointInsideAreaStroke(stroke, p))
-                    return true;
-            }
-        }
-        return AnySegmentCrossesPolygon(stroke, polygon);
-    }
 
-    private static bool IsAreaStroke(InkStrokeData stroke) =>
-        stroke.ShapeMode == ToolMode.StickerImage || stroke.IsClosedFillableShape;
-
-    private static bool IsPointInsideAreaStroke(InkStrokeData stroke, Point p)
-    {
-        if (stroke.ShapeMode == ToolMode.StickerImage)
+        // 未填色图形（矩形/圆/三角形/坐标系/函数曲线/立体几何等）只判断实际有颜色的轮廓线与刻度线，不命中内部空白
+        var hitPen = new Pen(Brushes.Black, Math.Max(stroke.BaseThickness, 3.5))
         {
-            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
-            if (Math.Abs(stroke.StickerRotationDeg) > 0.1)
-            {
-                Point c = new(r.Left + r.Width * 0.5, r.Top + r.Height * 0.5);
-                double rad = -stroke.StickerRotationDeg * Math.PI / 180.0;
-                double dx = p.X - c.X, dy = p.Y - c.Y;
-                p = new Point(c.X + dx * Math.Cos(rad) - dy * Math.Sin(rad), c.Y + dx * Math.Sin(rad) + dy * Math.Cos(rad));
-            }
-            return r.Contains(p);
-        }
-        if (stroke.CachedGeometry != null)
-        {
-            try { return stroke.CachedGeometry.FillContains(p); } catch { }
-        }
-        return stroke.Bounds.Contains(p);
-    }
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round,
+            LineJoin = PenLineJoin.Round
+        };
+        hitPen.Freeze();
+        var widened = stroke.CachedGeometry.GetWidenedPathGeometry(hitPen);
+        if (lassoGeo.FillContainsWithDetail(widened) != IntersectionDetail.Empty)
+            return true;
 
-    private static List<Point> GetHitSamplePoints(InkStrokeData stroke)
-    {
-        var pts = new List<Point>();
-        if (stroke.ShapeMode == ToolMode.StickerImage)
+        if (stroke.ShowCircleCenterO && stroke.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes)
         {
-            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
-            Point center = new(r.Left + r.Width * 0.5, r.Top + r.Height * 0.5);
-            double rad = stroke.StickerRotationDeg * Math.PI / 180.0;
-            double cos = Math.Cos(rad), sin = Math.Sin(rad);
-            const int n = 6;
-            for (int i = 0; i <= n; i++)
-            {
-                for (int j = 0; j <= n; j++)
-                {
-                    double x = r.Left + r.Width * i / n, y = r.Top + r.Height * j / n;
-                    double dx = x - center.X, dy = y - center.Y;
-                    pts.Add(new Point(center.X + dx * cos - dy * sin, center.Y + dx * sin + dy * cos));
-                }
-            }
-            return pts;
-        }
-
-        if (stroke.ShapeMode == ToolMode.ShapeEllipse)
-        {
-            var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
-            double cx = r.Left + r.Width * 0.5, cy = r.Top + r.Height * 0.5;
-            pts.Add(new Point(cx, cy));
-            for (int i = 0; i < 48; i++)
-            {
-                double a = i * (Math.PI * 2.0 / 48);
-                pts.Add(new Point(cx + r.Width * 0.5 * Math.Cos(a), cy + r.Height * 0.5 * Math.Sin(a)));
-            }
-            return pts;
-        }
-
-        if (stroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
-        {
-            for (int i = 0; i <= 32; i++)
-            {
-                double t = i / 32.0;
-                pts.Add(new Point(
-                    stroke.ShapeStart.X + (stroke.ShapeEnd.X - stroke.ShapeStart.X) * t,
-                    stroke.ShapeStart.Y + (stroke.ShapeEnd.Y - stroke.ShapeStart.Y) * t));
-            }
-            return pts;
-        }
-
-        if (stroke.IsShape && stroke.CustomPathPoints is { Count: >= 2 } customPts)
-        {
-            pts.AddRange(customPts);
-            return pts;
-        }
-
-        if (stroke.IsShape)
-        {
-            var ctrlPts = SeewoStrokeAlgorithm.GetShapeControlPoints(stroke);
-            if (ctrlPts.Length > 0)
-            {
-                // 控制点之间插值，保证边上任意一点碰到都能命中
-                for (int i = 0; i < ctrlPts.Length; i++)
-                {
-                    Point a = ctrlPts[i], b = ctrlPts[(i + 1) % ctrlPts.Length];
-                    for (int k = 0; k < 12; k++)
-                        pts.Add(a + (b - a) * (k / 12.0));
-                }
-                pts.Add(new Point(stroke.Bounds.Left + stroke.Bounds.Width * 0.5, stroke.Bounds.Top + stroke.Bounds.Height * 0.5));
-                return pts;
-            }
-        }
-
-        var samplePts = stroke.SmoothedPoints.Count > 0 ? stroke.SmoothedPoints : stroke.RawPoints;
-        if (samplePts.Count > 0)
-        {
-            foreach (var sp in samplePts)
-                pts.Add(sp.Position);
-            return pts;
-        }
-
-        Rect bb = stroke.Bounds;
-        pts.Add(bb.TopLeft);
-        pts.Add(bb.TopRight);
-        pts.Add(bb.BottomRight);
-        pts.Add(bb.BottomLeft);
-        pts.Add(new Point(bb.Left + bb.Width * 0.5, bb.Top + bb.Height * 0.5));
-        return pts;
-    }
-
-    private static bool AnyHitPoint(InkStrokeData stroke, Func<Point, bool> containsPoint)
-    {
-        foreach (var pt in GetHitSamplePoints(stroke))
-        {
-            if (containsPoint(pt))
+            Point oPos = stroke.ShapeMode == ToolMode.ShapeAxes
+                ? GetAxesOriginPoint(stroke)
+                : new Point((stroke.ShapeStart.X + stroke.ShapeEnd.X) * 0.5, (stroke.ShapeStart.Y + stroke.ShapeEnd.Y) * 0.5);
+            var dotGeo = new EllipseGeometry(oPos, 6.0, 6.0);
+            dotGeo.Freeze();
+            if (lassoGeo.FillContainsWithDetail(dotGeo) != IntersectionDetail.Empty)
                 return true;
         }
+
         return false;
     }
 
-    private static bool AnySegmentCrossesPolygon(InkStrokeData stroke, List<Point> polygon)
+    private static bool IsStickerColoredAreaTouched(InkStrokeData stroke, Geometry lassoGeo, Rect lassoBounds)
     {
-        var pts = GetHitSamplePoints(stroke);
-        if (pts.Count < 2 || polygon.Count < 3)
+        if (stroke.StickerImage == null)
             return false;
-        for (int i = 1; i < pts.Count; i++)
-        {
-            for (int j = 0; j < polygon.Count; j++)
-            {
-                if (SegmentsIntersect(pts[i - 1], pts[i], polygon[j], polygon[(j + 1) % polygon.Count]))
-                    return true;
-            }
-        }
-        return false;
-    }
 
-    private static bool SegmentsIntersect(Point p1, Point p2, Point q1, Point q2)
-    {
-        static double Cross(Point o, Point a, Point b) => (a.X - o.X) * (b.Y - o.Y) - (a.Y - o.Y) * (b.X - o.X);
-        double d1 = Cross(q1, q2, p1), d2 = Cross(q1, q2, p2);
-        double d3 = Cross(p1, p2, q1), d4 = Cross(p1, p2, q2);
-        return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+        var r = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+        if (r.Width < 2 || r.Height < 2)
+            return false;
+
+        bool hasFlip = stroke.StickerFlipX || stroke.StickerFlipY;
+        bool hasRot = Math.Abs(stroke.StickerRotationDeg) > 0.1;
+        double cx = r.Left + r.Width * 0.5;
+        double cy = r.Top + r.Height * 0.5;
+        Matrix mat = Matrix.Identity;
+        if (hasFlip)
+            mat.ScaleAt(stroke.StickerFlipX ? -1.0 : 1.0, stroke.StickerFlipY ? -1.0 : 1.0, cx, cy);
+        if (hasRot)
+            mat.RotateAt(stroke.StickerRotationDeg, cx, cy);
+
+        var rectGeo = new RectangleGeometry(r);
+        if (!mat.IsIdentity)
+            rectGeo.Transform = new MatrixTransform(mat);
+        rectGeo.Freeze();
+
+        if (lassoGeo.FillContainsWithDetail(rectGeo) == IntersectionDetail.Empty)
+            return false;
+
+        // 若位图不含透明通道（如 JPG/不透明截图），几何矩形有交集即视为有颜色
+        var bmp = stroke.StickerImage;
+        if (bmp.Format == PixelFormats.Bgr24 || bmp.Format == PixelFormats.Bgr32 || bmp.Format == PixelFormats.Gray8)
+            return true;
+
+        if (!mat.HasInverse)
+            return true;
+
+        try
+        {
+            Matrix inv = mat;
+            inv.Invert();
+            Rect inter = Rect.Intersect(lassoBounds, rectGeo.Bounds);
+            if (inter.IsEmpty)
+                return false;
+
+            System.Windows.Media.Imaging.BitmapSource bgra = bmp.Format == PixelFormats.Bgra32 || bmp.Format == PixelFormats.Pbgra32
+                ? bmp
+                : new System.Windows.Media.Imaging.FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
+
+            int pw = bgra.PixelWidth;
+            int ph = bgra.PixelHeight;
+            if (pw <= 0 || ph <= 0)
+                return true;
+
+            int stride = pw * 4;
+            byte[] pixels = new byte[stride * ph];
+            bgra.CopyPixels(pixels, stride, 0);
+
+            int cols = Math.Clamp((int)Math.Ceiling(inter.Width / 4.0), 8, 56);
+            int rows = Math.Clamp((int)Math.Ceiling(inter.Height / 4.0), 8, 56);
+            for (int ry = 0; ry <= rows; ry++)
+            {
+                double wy = inter.Top + inter.Height * ry / rows;
+                for (int rx = 0; rx <= cols; rx++)
+                {
+                    double wx = inter.Left + inter.Width * rx / cols;
+                    Point wp = new(wx, wy);
+                    if (!lassoGeo.FillContains(wp))
+                        continue;
+
+                    Point lp = inv.Transform(wp);
+                    if (!r.Contains(lp))
+                        continue;
+
+                    int px = Math.Clamp((int)Math.Floor((lp.X - r.Left) / r.Width * pw), 0, pw - 1);
+                    int py = Math.Clamp((int)Math.Floor((lp.Y - r.Top) / r.Height * ph), 0, ph - 1);
+                    byte alpha = pixels[py * stride + px * 4 + 3];
+                    if (alpha > 16)
+                        return true;
+                }
+            }
+
+            return false;
+        }
+        catch
+        {
+            return true;
+        }
     }
 
     private bool IsPointInsideCurrentLasso(Point pos)
     {
-        if (!IsRectLasso && _committedLassoLoop.Count >= 3)
-            return SeewoStrokeAlgorithm.IsPointInPolygon(pos, _committedLassoLoop)
-                   || (!_selectionBounds.IsEmpty && _selectionBounds.Contains(pos));
-        if (!_lastLassoRect.IsEmpty && _lastLassoRect.Contains(pos))
+        if (_isLassoEditBoxActive && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
             return true;
-        if (!_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
+        if (!IsRectLasso && _committedLassoLoop.Count >= 3)
+            return SeewoStrokeAlgorithm.IsPointInPolygon(pos, _committedLassoLoop);
+        if (!_lastLassoRect.IsEmpty && _lastLassoRect.Contains(pos))
             return true;
         return false;
     }
