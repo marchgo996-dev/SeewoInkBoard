@@ -51,7 +51,7 @@ public partial class MainWindow
             bool ok = await _pdfService.LoadAsync(filePath);
             if (!ok)
             {
-                MessageBox.Show(this, "该 PDF 文件没有可显示的页面。", "PDF 加载提示", MessageBoxButton.OK, MessageBoxImage.Information);
+                ThemedMessageBox.Show(this, "该 PDF 文件没有可显示的页面。", "PDF 加载提示", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -109,7 +109,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"无法打开 PDF 文件：{ex.Message}", "PDF 加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, $"无法打开 PDF 文件：{ex.Message}", "PDF 加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
             ClosePdfDocument();
         }
     }
@@ -1076,7 +1076,7 @@ public partial class MainWindow
         var current = _boardPages[_currentBoardPageIndex];
         if (current.Strokes.Count > 0)
         {
-            var res = MessageBox.Show(
+            var res = ThemedMessageBox.Show(
                 this,
                 $"确定删除第 {_currentBoardPageIndex + 1} 页白板吗？（包含 {current.Strokes.Count} 条笔迹，删除后不可恢复）",
                 "删除白板页",
@@ -1211,7 +1211,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"导出 PDF 失败：{ex.Message}", "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, $"导出 PDF 失败：{ex.Message}", "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

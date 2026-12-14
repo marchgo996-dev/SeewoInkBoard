@@ -19,6 +19,7 @@ public partial class RandomPickerWindow : Window
     {
         InitializeComponent();
         Services.TouchNumericDrag.AttachToWindow(this);
+        Services.WindowMotionHelper.AttachEntranceAnimation(this);
         RebuildPool();
         _rollTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(55) };
         _rollTimer.Tick += RollTimer_Tick;

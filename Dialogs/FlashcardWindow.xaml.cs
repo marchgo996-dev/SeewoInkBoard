@@ -18,6 +18,7 @@ public partial class FlashcardWindow : Window
     {
         InitializeComponent();
         Services.TouchNumericDrag.AttachToWindow(this);
+        WindowMotionHelper.AttachEntranceAnimation(this, useScale: false, slideY: 16.0, durationMs: 220);
         _decks = FlashcardService.LoadDecks();
         _currentDeck = _decks[0];
         RefreshDeckCombo();

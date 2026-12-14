@@ -21,6 +21,7 @@ public partial class CountdownWindow : Window
         _timer.Tick += Timer_Tick;
         UpdateDisplay();
         Services.TouchNumericDrag.AttachToWindow(this);
+        Services.WindowMotionHelper.AttachEntranceAnimation(this);
     }
 
     protected override void OnClosed(EventArgs e)

@@ -275,7 +275,10 @@ public partial class MainWindow
         LassoBoardPanel.Visibility = Visibility.Collapsed;
         LassoExportPanel.Visibility = Visibility.Collapsed;
         if (show)
+        {
             target.Visibility = Visibility.Visible;
+            WindowMotionHelper.AnimateSubPanelFade(target, 145);
+        }
         PositionLassoActionBar();
     }
 
@@ -718,7 +721,7 @@ public partial class MainWindow
     {
         if (!_settings.ConfirmBeforeDeleteSticker)
             return true;
-        return MessageBox.Show(this, message, "删除贴纸", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        return ThemedMessageBox.Show(this, message, "删除贴纸", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
     }
 
     private static void StartJiggleAnimation(RotateTransform rt)

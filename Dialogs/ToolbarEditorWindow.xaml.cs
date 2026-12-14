@@ -28,6 +28,7 @@ public partial class ToolbarEditorWindow : Window
     {
         InitializeComponent();
         Services.TouchNumericDrag.AttachToWindow(this);
+        Services.WindowMotionHelper.AttachEntranceAnimation(this);
         var hiddenSet = new HashSet<string>(currentHidden, StringComparer.OrdinalIgnoreCase);
         HiddenToolKeys = hiddenSet.ToList();
 

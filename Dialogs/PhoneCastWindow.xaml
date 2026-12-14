@@ -18,7 +18,7 @@
             BorderThickness="1"
             CornerRadius="20">
         <Border.Effect>
-            <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+            <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
         </Border.Effect>
 
         <Grid Margin="18,14">

@@ -179,7 +179,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"无法加载视频背景：{ex.Message}", "视频加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, $"无法加载视频背景：{ex.Message}", "视频加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -214,7 +214,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"无法加载图片背景：{ex.Message}", "图片加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, $"无法加载图片背景：{ex.Message}", "图片加载失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -265,7 +265,7 @@ public partial class MainWindow
         {
             _hasPhoneCastActive = false;
             BtnPhoneCastDock.IsChecked = false;
-            MessageBox.Show(this, $"无法启动手机扫码服务：{ex.Message}", "手机无线传屏", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, $"无法启动手机扫码服务：{ex.Message}", "手机无线传屏", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -472,7 +472,7 @@ public partial class MainWindow
             bool ok = await _cameraService.StartAsync(deviceIndex);
             if (!ok)
             {
-                MessageBox.Show(this, "未检测到可用的摄像头或实物展台设备，请检查连接与系统摄像头权限。", "实物展台", MessageBoxButton.OK, MessageBoxImage.Information);
+                ThemedMessageBox.Show(this, "未检测到可用的摄像头或实物展台设备，请检查连接与系统摄像头权限。", "实物展台", MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
@@ -501,7 +501,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"无法启动摄像头：{ex.Message}", "实物展台错误", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, $"无法启动摄像头：{ex.Message}", "实物展台错误", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -621,7 +621,7 @@ public partial class MainWindow
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, $"导出 PDF 失败：{ex.Message}", "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, $"导出 PDF 失败：{ex.Message}", "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -1420,7 +1420,7 @@ public partial class MainWindow
 
     private void BgVideo_MediaFailed(object? sender, ExceptionRoutedEventArgs e)
     {
-        MessageBox.Show(this, $"视频解码失败：{e.ErrorException?.Message ?? "未知格式错误"}\n建议使用标准 H.264 MP4/WMV 视频。",
+        ThemedMessageBox.Show(this, $"视频解码失败：{e.ErrorException?.Message ?? "未知格式错误"}\n建议使用标准 H.264 MP4/WMV 视频。",
             "视频背景提示", MessageBoxButton.OK, MessageBoxImage.Warning);
         StopAndClearVideo();
     }

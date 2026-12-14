@@ -33,6 +33,7 @@ public partial class FunctionPlotWindow : Window
         _isReady = true;
         UpdatePreview();
         Services.TouchNumericDrag.AttachToWindow(this);
+        Services.WindowMotionHelper.AttachEntranceAnimation(this);
     }
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)

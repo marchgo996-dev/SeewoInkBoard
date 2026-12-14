@@ -786,7 +786,7 @@ public partial class SettingsWindow : Window
             _isReady = false;
             ChkRunAtStartup.IsChecked = _settings.RunAtWindowsStartup;
             _isReady = true;
-            MessageBox.Show(this, "无法写入 Windows 自启动项，请检查安全软件拦截状态。", "开机自启", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, "无法写入 Windows 自启动项，请检查安全软件拦截状态。", "开机自启", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -801,7 +801,7 @@ public partial class SettingsWindow : Window
         if (dlg.ShowDialog(this) == true)
         {
             Services.SettingsPersistence.ExportToFile(_settings, dlg.FileName);
-            MessageBox.Show(this, $"已成功导出配置至：\n{dlg.FileName}", "导出配置", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageBox.Show(this, $"已成功导出配置至：\n{dlg.FileName}", "导出配置", MessageBoxButton.OK, MessageBoxImage.Information);
         }
     }
 
@@ -821,11 +821,11 @@ public partial class SettingsWindow : Window
                 _isReady = true;
                 RefreshPreview();
                 NotifyChanged();
-                MessageBox.Show(this, "配置导入成功，已立即生效！", "导入配置", MessageBoxButton.OK, MessageBoxImage.Information);
+                ThemedMessageBox.Show(this, "配置导入成功，已立即生效！", "导入配置", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             else
             {
-                MessageBox.Show(this, "配置文件格式无效或无法读取。", "导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+                ThemedMessageBox.Show(this, "配置文件格式无效或无法读取。", "导入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
     }
@@ -846,7 +846,7 @@ public partial class SettingsWindow : Window
     private void BtnClosePincoNow_Click(object sender, RoutedEventArgs e)
     {
         int count = Services.SeewoPincoHelper.HideOrClosePincoAnnotations();
-        MessageBox.Show(this,
+        ThemedMessageBox.Show(this,
             count > 0 ? $"已关闭/隐藏 {count} 个希沃品课批注窗口。" : "未检测到正在显示的希沃品课批注窗口。",
             "希沃品课批注联动", MessageBoxButton.OK, MessageBoxImage.Information);
     }

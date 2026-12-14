@@ -22,6 +22,7 @@ public partial class ColorPickerWindow : Window
         InitializeComponent();
         SelectedColor = initialColor;
         Services.TouchNumericDrag.AttachToWindow(this);
+        Services.WindowMotionHelper.AttachEntranceAnimation(this);
         Loaded += (_, _) => ApplyColorToUi(initialColor, updateHex: true);
     }
 

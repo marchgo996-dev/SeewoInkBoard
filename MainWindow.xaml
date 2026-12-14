@@ -1276,7 +1276,7 @@
                                     Cursor="Hand"
                                     Padding="4,2"
                                     Margin="0,0,2,0"
-                                    ToolTip="点击切换极简三键（Logo / 鼠标 / 画笔）· 按住自由拖动"
+                                    ToolTip="点击切换极简四键（Logo / 鼠标 / 画笔 / 橡皮）· 按住自由拖动"
                                     MouseLeftButtonDown="DockDragHandle_MouseDown"
                                     MouseMove="DockDragHandle_MouseMove"
                                     MouseLeftButtonUp="DockDragHandle_MouseUp">
@@ -2331,6 +2331,9 @@
                     BorderThickness="1.2"
                     CornerRadius="18"
                     Padding="0">
+                <Border.RenderTransform>
+                    <TranslateTransform Y="0"/>
+                </Border.RenderTransform>
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>

@@ -245,7 +245,10 @@ public partial class MainWindow : Window
         InkCanvas.SelectionChanged += (_, hasSel) =>
         {
             bool showBubble = hasSel && InkCanvas.IsLassoBubbleVisible;
+            bool wasVisible = LassoActionBar.Visibility == Visibility.Visible;
             LassoActionBar.Visibility = showBubble ? Visibility.Visible : Visibility.Collapsed;
+            if (showBubble && !wasVisible)
+                WindowMotionHelper.AnimatePopoverIn(LassoActionBar, 8.0, 165);
             bool hasStrokes = InkCanvas.HasSelectedStrokes;
             BtnLassoEditBox.Visibility = hasStrokes && !InkCanvas.IsLassoEditBoxActive ? Visibility.Visible : Visibility.Collapsed;
             bool hasFillable = InkCanvas.HasFillableSelectedShapes;
@@ -621,14 +624,8 @@ public partial class MainWindow : Window
         DockEntranceTranslate.BeginAnimation(TranslateTransform.YProperty, slide);
     }
 
-    private static void FadeInElement(UIElement el, int ms = 190)
-    {
-        el.Opacity = 0;
-        el.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(ms))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
-    }
+    private static void FadeInElement(UIElement el, int ms = 190) =>
+        WindowMotionHelper.AnimatePopoverIn(el, 10.0, ms);
 
     private void ApplyBoardAndDisplaySettings()
     {
@@ -1389,7 +1386,7 @@ public partial class MainWindow : Window
         {
             if (_settings.EnableClearConfirm && !isDoubleTap && count >= Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 100))
             {
-                var res = MessageBox.Show(this,
+                var res = ThemedMessageBox.Show(this,
                     $"当前页面共有 {count} 条笔迹，确定要一键清屏吗？（清屏后仍可按撤销恢复）",
                     "清屏防误触确认",
                     MessageBoxButton.YesNo,
@@ -2409,7 +2406,7 @@ public partial class MainWindow : Window
         var pulse = new DoubleAnimation(targetScale * 0.94, targetScale, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
         DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
         DockScale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
-        ShowToast(_isDockCompactMode ? "极简模式（仅保留 Logo · 鼠标 · 画笔）" : "已恢复完整工具栏");
+        ShowToast(_isDockCompactMode ? "极简模式（仅保留 Logo · 鼠标 · 画笔 · 橡皮）" : "已恢复完整工具栏");
     }
 
     private void ApplyDockCompactMode()
@@ -2426,7 +2423,8 @@ public partial class MainWindow : Window
             {
                 bool keep = ReferenceEquals(child, DockDragHandle)
                             || ReferenceEquals(child, BtnCursor)
-                            || ReferenceEquals(child, BtnPen);
+                            || ReferenceEquals(child, BtnPen)
+                            || ReferenceEquals(child, BtnEraser);
                 child.Visibility = keep ? Visibility.Visible : Visibility.Collapsed;
             }
         }

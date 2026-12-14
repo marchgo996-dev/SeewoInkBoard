@@ -345,9 +345,9 @@
                         <!-- Page 1: 画笔与去抖 -->
                         <StackPanel x:Name="PanelPen" Visibility="Collapsed">
                             <!-- 实时笔锋与去抖预览 -->
-                            <Border Background="#FF142822" BorderBrush="#33FFFFFF" BorderThickness="1" CornerRadius="16" Height="82" Margin="0,0,0,12" ClipToBounds="True">
+                            <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="16" Height="82" Margin="0,0,0,12" ClipToBounds="True">
                                 <Grid>
-                                    <TextBlock Text="实时笔锋与去抖预览（含模拟手抖采样）" Foreground="#99FFFFFF" FontSize="10.5" Margin="14,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
+                                    <TextBlock Text="实时笔锋与去抖预览（含模拟手抖采样）" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="14,8,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"/>
                                     <Canvas Width="620" Height="78">
                                         <Path x:Name="PreviewPath" Fill="#FFEF4444"/>
                                     </Canvas>

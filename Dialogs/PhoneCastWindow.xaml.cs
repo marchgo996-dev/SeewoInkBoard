@@ -21,6 +21,7 @@ public partial class PhoneCastWindow : Window
         _server = server;
         InitializeComponent();
         Services.TouchNumericDrag.AttachToWindow(this);
+        WindowMotionHelper.AttachEntranceAnimation(this);
         RefreshNetworkList();
     }
 

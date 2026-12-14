@@ -18,7 +18,7 @@
             BorderThickness="1"
             CornerRadius="20">
         <Border.Effect>
-            <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+            <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
         </Border.Effect>
 
         <Grid Margin="18,14">
@@ -73,10 +73,10 @@
             </WrapPanel>
 
             <!-- 实时函数图像预览 -->
-            <Border Grid.Row="3" Background="#FF142822" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="14" ClipToBounds="True" Margin="0,0,0,12">
+            <Border Grid.Row="3" Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="14" ClipToBounds="True" Margin="0,0,0,12">
                 <Canvas x:Name="PreviewCanvas" Width="458" Height="186">
-                    <Path x:Name="PreviewAxesPath" Stroke="#66FFFFFF" StrokeThickness="1.5"/>
-                    <Path x:Name="PreviewCurvePath" Stroke="#FF38BDF8" StrokeThickness="2.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                    <Path x:Name="PreviewAxesPath" Stroke="{DynamicResource TextMutedBrush}" Opacity="0.55" StrokeThickness="1.5"/>
+                    <Path x:Name="PreviewCurvePath" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                 </Canvas>
             </Border>
 
