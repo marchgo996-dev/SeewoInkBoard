@@ -1097,8 +1097,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 ptTracker.Update(tp.Bounds.Width, tp.Bounds.Height, GetPalmThresholdPx(), GetPalmSizeFactor(),
                     ellipse: true, out double ew, out double eh))
             {
-                double targetR = ComputePalmRadiusFromSize(ew, eh);
-                _activeEraserRadius = _activeEraserRadius * 0.62 + targetR * 0.38;
+                UpdateMonotonicEraserRadius(ComputePalmRadiusFromSize(ew, eh));
             }
             RenderEraserCursor(logicalPos, true, isPalm: true);
             TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
@@ -1129,8 +1128,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isErasing && _touchEraserId == id)
         {
-            double targetR = CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0);
-            _activeEraserRadius = _activeEraserRadius * 0.62 + targetR * 0.38;
+            UpdateMonotonicEraserRadius(
+                CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0));
             RenderEraserCursor(logicalPos, true, isPalm: false);
             TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
             _lastEraserPos = logicalPos;
@@ -1375,6 +1374,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return Math.Clamp(r, Math.Max(Settings.EraserRadius, 28.0), maxR);
     }
 
+    private void UpdateMonotonicEraserRadius(double targetRadius)
+    {
+        double deadband = Math.Max(1.5, _activeEraserRadius * 0.03);
+        if (targetRadius > _activeEraserRadius + deadband)
+            _activeEraserRadius = _activeEraserRadius * 0.62 + targetRadius * 0.38;
+    }
+
     private bool CanPromoteToTwoFingerPan(long nowMs)
     {
         if (IsPanAllowed)
@@ -1583,7 +1589,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isPalmErasing && _palmTouchId == null)
         {
             if (TryGetStylusPalmRadius(pts, out double palmRadius))
-                _activeEraserRadius = _activeEraserRadius * 0.62 + palmRadius * 0.38;
+                UpdateMonotonicEraserRadius(palmRadius);
             RenderEraserCursor(pos, true, isPalm: true);
             TryEraseSegment(_lastEraserPos, pos, _activeEraserRadius);
             _lastEraserPos = pos;
@@ -1596,7 +1602,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isErasing && ToolMode == ToolMode.Eraser && TryGetStylusContactRadius(pts, Settings.EraserRadius, out double stylusEraserR))
         {
-            _activeEraserRadius = _activeEraserRadius * 0.62 + stylusEraserR * 0.38;
+            UpdateMonotonicEraserRadius(stylusEraserR);
         }
 
         if (Settings.EnablePalmEraser && _isDrawing && TryGetStylusPalmRadius(pts, out double detectedPalm))

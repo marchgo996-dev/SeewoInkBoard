@@ -56,9 +56,10 @@ internal sealed class PalmEraserContactTracker
         GetSize(medianWidth, medianHeight, sizeFactor, ellipse, out width, out height);
         if (IsPalm)
         {
-            if (Math.Abs(width - _width) <= Math.Max(1.0, _width * 0.03))
+            // 手掌擦进入后只增不减，并忽略微小正向抖动，防止橡皮大小反复忽大忽小
+            if (width <= _width + Math.Max(1.0, _width * 0.03))
                 width = _width;
-            if (Math.Abs(height - _height) <= Math.Max(1.0, _height * 0.03))
+            if (height <= _height + Math.Max(1.0, _height * 0.03))
                 height = _height;
         }
 
