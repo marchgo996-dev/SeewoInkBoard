@@ -370,11 +370,12 @@
             <Setter Property="Width" Value="30"/>
             <Setter Property="Height" Value="30"/>
             <Setter Property="Margin" Value="3"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DockBorderBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Outer" CornerRadius="15" BorderThickness="2" BorderBrush="{DynamicResource DockBorderBrush}" Padding="2" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="Outer" CornerRadius="15" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}" Padding="2" RenderTransformOrigin="0.5,0.5">
                             <Ellipse Fill="{TemplateBinding Background}"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -392,6 +393,43 @@
                                 <Setter TargetName="Outer" Property="RenderTransform">
                                     <Setter.Value>
                                         <ScaleTransform ScaleX="0.95" ScaleY="0.95"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Large Rounded Color Pill Swatch (Two-row Pen Popover Palette) -->
+        <Style x:Key="LargeColorSwatchStyle" TargetType="Button">
+            <Setter Property="Width" Value="62"/>
+            <Setter Property="Height" Value="40"/>
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource DockBorderBrush}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Outer" CornerRadius="13" BorderThickness="2" BorderBrush="{TemplateBinding BorderBrush}" Padding="2.5" RenderTransformOrigin="0.5,0.5">
+                            <Border CornerRadius="9.5" Background="{TemplateBinding Background}"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Outer" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Outer" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="1.06" ScaleY="1.06"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Outer" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Outer" Property="Padding" Value="4"/>
+                                <Setter TargetName="Outer" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="0.96" ScaleY="0.96"/>
                                     </Setter.Value>
                                 </Setter>
                             </Trigger>

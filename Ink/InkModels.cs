@@ -62,16 +62,16 @@ public enum LaserMode
 
 public enum IconPackStyle
 {
-    /// <summary>Fluent 线性轮廓（经典细腻线条）</summary>
+    /// <summary>Fluent 线性轮廓（微软经典线条图标）</summary>
     FluentRegular,
-    /// <summary>Fluent 实心填充（饱满高对比度）</summary>
+    /// <summary>Fluent 实心填充（微软实心高对比图标）</summary>
     FluentFilled,
-    /// <summary>多彩课堂（按功能语义分色，大屏远距一眼辨识）</summary>
-    ColorfulClass,
-    /// <summary>霓虹微光（荧光外发光质感）</summary>
-    NeonGlow,
-    /// <summary>极简几何（纯粹高对比单色徽标）</summary>
-    MinimalMono
+    /// <summary>Lucide 圆润极简（纯矢量圆头线稿图标）</summary>
+    LucideRounded,
+    /// <summary>Phosphor 双层质感（浅底填充 + 粗线轮廓双层图标）</summary>
+    PhosphorDuotone,
+    /// <summary>Material 硬朗几何（方正几何实心轮廓图标）</summary>
+    MaterialSharp
 }
 
 public enum DockSnapMode
@@ -418,8 +418,12 @@ public sealed class AppSettings
     public double UiFontSize { get; set; } = 12.0;
     /// <summary>工具栏图标尺寸 (13 ~ 28 px)</summary>
     public double UiIconSize { get; set; } = 18.0;
-    /// <summary>图标包样式（5 套可选）</summary>
+    /// <summary>图标包样式（5 套可选真实图标切换）</summary>
     public IconPackStyle IconPack { get; set; } = IconPackStyle.FluentRegular;
+    /// <summary>是否在主底栏显示快捷常用颜色按钮</summary>
+    public bool ShowDockQuickColors { get; set; } = true;
+    /// <summary>底栏快捷常用颜色列表（支持长按自定义）</summary>
+    public List<string> DockQuickColors { get; set; } = new() { "#FFEF4444", "#FF3B82F6", "#FFFACC15", "#FF111827" };
     public double DockOpacity { get; set; } = 1.0;
     public bool ShowStatusBadge { get; set; } = false;
     /// <summary>是否在左上角显示实时系统性能监测浮窗（CPU / 系统内存 / 本软件内存 / FPS）</summary>

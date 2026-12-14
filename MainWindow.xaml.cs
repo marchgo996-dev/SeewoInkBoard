@@ -553,6 +553,7 @@ public partial class MainWindow : Window
             var savedPen = (Color)ColorConverter.ConvertFromString(_settings.LastPenColorHex);
             InkCanvas.PenColor = savedPen;
             PenColorDot.Fill = new SolidColorBrush(savedPen);
+            SyncDockQuickColorHighlights();
         }
         catch { }
 
@@ -573,6 +574,8 @@ public partial class MainWindow : Window
         SyncPenPopoverFromSettings();
 
         InkCanvas.GeometryTools = GeometryOverlay;
+        TouchScrollHelper.AttachToTree(DockContainer);
+        SyncDockQuickColorsFromSettings();
         ApplyBoardAndDisplaySettings();
         ApplyToolbarVisibility();
         UpdateTouchWingsVisibility();
@@ -669,6 +672,7 @@ public partial class MainWindow : Window
         ApplyPptFlipButtonLayout();
         UpdateTouchWingsVisibility();
         UpdateMediaSplitLayout();
+        SyncDockQuickColorsFromSettings();
         if (_settings.DockSnapMode != DockSnapMode.Manual)
             SnapDockToEdge(_settings.DockSnapMode, animate: false);
 
@@ -985,6 +989,7 @@ public partial class MainWindow : Window
 
     private void BtnOpenSettings_Click(object sender, RoutedEventArgs e)
     {
+        if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         CloseAllPopovers();
 
         if (_settingsWindow != null && _settingsWindow.IsLoaded)
@@ -1049,6 +1054,9 @@ public partial class MainWindow : Window
 
     private void ApplyToolMode(ToolMode mode)
     {
+        if (mode != ToolMode.Lasso && InkCanvas.HasSelection)
+            InkCanvas.ClearSelection();
+
         InkCanvas.ToolMode = mode;
 
         BtnCursor.IsChecked = mode == ToolMode.Cursor;
@@ -1293,7 +1301,10 @@ public partial class MainWindow : Window
             bool show = PenPopover.Visibility != Visibility.Visible;
             CloseAllPopovers();
             if (show)
+            {
+                PenPopoverScroll.ScrollToTop();
                 ShowPopoverAnimated(PenPopover);
+            }
         }
         else
         {
@@ -1303,6 +1314,7 @@ public partial class MainWindow : Window
 
     private void ToolShape_Click(object sender, RoutedEventArgs e)
     {
+        if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         bool wasInShapeGroup = InkCanvas.ToolMode is not (ToolMode.Cursor or ToolMode.Pen or ToolMode.Lasso or ToolMode.Eraser);
         if (!wasInShapeGroup)
         {
@@ -1323,6 +1335,7 @@ public partial class MainWindow : Window
 
     private void BtnTools_Click(object sender, RoutedEventArgs e)
     {
+        if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         bool show = ToolsPopover.Visibility != Visibility.Visible;
         CloseAllPopovers();
         if (show)
@@ -1365,6 +1378,7 @@ public partial class MainWindow : Window
 
     private void BtnClear_Click(object sender, RoutedEventArgs e)
     {
+        if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         CloseAllPopovers();
         DateTime now = DateTime.UtcNow;
         bool isDoubleTap = (now - _lastClearClickUtc).TotalMilliseconds <= 480;
@@ -1458,12 +1472,14 @@ public partial class MainWindow : Window
 
     private void BtnWhiteboardMode_Click(object sender, RoutedEventArgs e)
     {
+        if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         CloseAllPopovers();
         SetWhiteboardMode(!_isWhiteboardMode);
     }
 
     private void BtnBackgroundPanel_Click(object sender, RoutedEventArgs e)
     {
+        if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         bool show = BgPopover.Visibility != Visibility.Visible;
         CloseAllPopovers();
         if (show)
@@ -1786,9 +1802,13 @@ public partial class MainWindow : Window
             string newHex = $"#FF{chosen.R:X2}{chosen.G:X2}{chosen.B:X2}";
             swatch.Tag = newHex;
             swatch.Background = new SolidColorBrush(chosen);
-            InkCanvas.PenColor = chosen;
-            PenColorDot.Fill = new SolidColorBrush(chosen);
-            RefreshPenPopoverPreview();
+            if (int.TryParse(swatch.Uid, out int qIdx) && qIdx >= 0 && qIdx < 4)
+            {
+                EnsureDockQuickColorsList();
+                _settings.DockQuickColors[qIdx] = newHex;
+            }
+            ApplyChosenPenColor(chosen, newHex);
+            SettingsPersistence.Save(_settings);
             ShowToast($"已自定义颜色 {newHex}");
         }
     }
@@ -1804,12 +1824,26 @@ public partial class MainWindow : Window
         if (sender is Button btn && btn.Tag is string hex)
         {
             var color = (Color)ColorConverter.ConvertFromString(hex);
-            InkCanvas.PenColor = color;
-            _settings.Laser.Color = color;
-            _settings.LastPenColorHex = hex;
+            ApplyChosenPenColor(color, hex);
             SettingsPersistence.Save(_settings);
-            PenColorDot.Fill = new SolidColorBrush(color);
-            RefreshPenPopoverPreview();
+        }
+    }
+
+    private void DockQuickColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (_colorLongPressFired)
+        {
+            _colorLongPressFired = false;
+            return;
+        }
+
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            var color = (Color)ColorConverter.ConvertFromString(hex);
+            ApplyChosenPenColor(color, hex);
+            SettingsPersistence.Save(_settings);
+            CloseAllPopovers();
+            ApplyToolMode(ToolMode.Pen);
         }
     }
 
@@ -1820,13 +1854,72 @@ public partial class MainWindow : Window
         {
             Color chosen = picker.SelectedColor;
             string hex = $"#FF{chosen.R:X2}{chosen.G:X2}{chosen.B:X2}";
-            InkCanvas.PenColor = chosen;
-            _settings.Laser.Color = chosen;
-            _settings.LastPenColorHex = hex;
+            ApplyChosenPenColor(chosen, hex);
             SettingsPersistence.Save(_settings);
-            PenColorDot.Fill = new SolidColorBrush(chosen);
-            RefreshPenPopoverPreview();
             ShowToast($"已选用颜色 #{chosen.R:X2}{chosen.G:X2}{chosen.B:X2}");
+        }
+    }
+
+    private void ApplyChosenPenColor(Color chosen, string hex)
+    {
+        if (InkCanvas.HasSelection)
+            InkCanvas.ClearSelection();
+        InkCanvas.PenColor = chosen;
+        _settings.Laser.Color = chosen;
+        _settings.LastPenColorHex = hex;
+        PenColorDot.Fill = new SolidColorBrush(chosen);
+        RefreshPenPopoverPreview();
+        SyncDockQuickColorHighlights();
+    }
+
+    private void EnsureDockQuickColorsList()
+    {
+        if (_settings.DockQuickColors == null || _settings.DockQuickColors.Count < 4)
+        {
+            _settings.DockQuickColors = new List<string> { "#FFEF4444", "#FF3B82F6", "#FFFACC15", "#FF111827" };
+        }
+    }
+
+    private void SyncDockQuickColorsFromSettings()
+    {
+        EnsureDockQuickColorsList();
+        var btns = new[] { BtnDockQuickColor0, BtnDockQuickColor1, BtnDockQuickColor2, BtnDockQuickColor3 };
+        for (int i = 0; i < btns.Length; i++)
+        {
+            string hex = _settings.DockQuickColors[i];
+            try
+            {
+                var c = (Color)ColorConverter.ConvertFromString(hex);
+                btns[i].Tag = hex;
+                btns[i].Background = new SolidColorBrush(c);
+            }
+            catch { }
+        }
+        DockQuickColorsPanel.Visibility = _settings.ShowDockQuickColors && !_isDockCompactMode
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        SyncDockQuickColorHighlights();
+    }
+
+    private void SyncDockQuickColorHighlights()
+    {
+        var activeBrush = TryFindResource("AccentBrush") as Brush ?? Brushes.DeepSkyBlue;
+        var normalBrush = TryFindResource("DockBorderBrush") as Brush ?? Brushes.Gray;
+        Color cur = InkCanvas.PenColor;
+        var btns = new[] { BtnDockQuickColor0, BtnDockQuickColor1, BtnDockQuickColor2, BtnDockQuickColor3 };
+        foreach (var b in btns)
+        {
+            bool match = false;
+            if (b.Tag is string hex)
+            {
+                try
+                {
+                    var bc = (Color)ColorConverter.ConvertFromString(hex);
+                    match = bc.R == cur.R && bc.G == cur.G && bc.B == cur.B;
+                }
+                catch { }
+            }
+            b.BorderBrush = match ? activeBrush : normalBrush;
         }
     }
 

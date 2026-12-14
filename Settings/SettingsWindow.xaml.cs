@@ -26,6 +26,7 @@ public partial class SettingsWindow : Window
         _isReady = true;
         RefreshPreview();
         Services.TouchNumericDrag.AttachToWindow(this);
+        Services.TouchScrollHelper.AttachToTree(this);
         Loaded += (_, _) =>
         {
             RootCardBorder.Opacity = 0;
@@ -109,6 +110,7 @@ public partial class SettingsWindow : Window
         DockCornerRadiusSlider.Value = Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
         DockBottomMarginSlider.Value = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
         ChkShowDockLabels.IsChecked = _settings.ShowDockButtonLabels;
+        ChkShowDockQuickColors.IsChecked = _settings.ShowDockQuickColors;
         ChkDimDockCursor.IsChecked = _settings.DimDockInCursorMode;
         ChkFloatingBallAutoHide.IsChecked = _settings.FloatingBallAutoEdgeHide;
         ChkDualSideWings.IsChecked = _settings.EnableDualSideTouchWings;
@@ -349,7 +351,7 @@ public partial class SettingsWindow : Window
             NavigateTo("Shape");
         else if (q.Contains("激光") || q.Contains("拖尾") || q.Contains("光晕") || q.Contains("白芯"))
             NavigateTo("Laser");
-        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("晶透") || q.Contains("薄雾") || q.Contains("缩放") || q.Contains("ui") || q.Contains("字体") || q.Contains("大小") || q.Contains("透明") || q.Contains("底栏") || q.Contains("圆角") || q.Contains("图标") || q.Contains("翼栏") || q.Contains("吸附"))
+        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("晶透") || q.Contains("薄雾") || q.Contains("缩放") || q.Contains("ui") || q.Contains("字体") || q.Contains("大小") || q.Contains("透明") || q.Contains("底栏") || q.Contains("圆角") || q.Contains("图标") || q.Contains("颜色") || q.Contains("快捷") || q.Contains("翼栏") || q.Contains("吸附"))
             NavigateTo("Interaction");
         else if (q.Contains("快捷") || q.Contains("关于") || q.Contains("重置"))
             NavigateTo("About");
@@ -670,9 +672,9 @@ public partial class SettingsWindow : Window
     {
         IconPackFluentRegularBtn.IsChecked = _settings.IconPack == IconPackStyle.FluentRegular;
         IconPackFluentFilledBtn.IsChecked = _settings.IconPack == IconPackStyle.FluentFilled;
-        IconPackColorfulClassBtn.IsChecked = _settings.IconPack == IconPackStyle.ColorfulClass;
-        IconPackNeonGlowBtn.IsChecked = _settings.IconPack == IconPackStyle.NeonGlow;
-        IconPackMinimalMonoBtn.IsChecked = _settings.IconPack == IconPackStyle.MinimalMono;
+        IconPackLucideRoundedBtn.IsChecked = _settings.IconPack == IconPackStyle.LucideRounded;
+        IconPackPhosphorDuotoneBtn.IsChecked = _settings.IconPack == IconPackStyle.PhosphorDuotone;
+        IconPackMaterialSharpBtn.IsChecked = _settings.IconPack == IconPackStyle.MaterialSharp;
         Services.IconPackManager.ApplyIconPackOnly(SidebarNavPanel, _settings.IconPack);
     }
 
@@ -756,6 +758,7 @@ public partial class SettingsWindow : Window
         _settings.ShowStatusBadge = ChkShowStatusBadge.IsChecked == true;
         _settings.ShowPerfMonitor = ChkShowPerfMonitor.IsChecked == true;
         _settings.ShowDockButtonLabels = ChkShowDockLabels.IsChecked == true;
+        _settings.ShowDockQuickColors = ChkShowDockQuickColors.IsChecked == true;
         _settings.DimDockInCursorMode = ChkDimDockCursor.IsChecked == true;
         _settings.FloatingBallAutoEdgeHide = ChkFloatingBallAutoHide.IsChecked == true;
         _settings.EnableDualSideTouchWings = ChkDualSideWings.IsChecked == true;

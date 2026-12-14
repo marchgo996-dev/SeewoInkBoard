@@ -149,8 +149,9 @@
                         </StackPanel>
                     </ToggleButton>
 
-                    <!-- 主导航列表 -->
-                    <StackPanel x:Name="SidebarNavPanel">
+                    <!-- 主导航列表（支持直接拖拽/触控上下滑动） -->
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel x:Name="SidebarNavPanel">
                         <ToggleButton x:Name="NavHome" IsChecked="True" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Home">
                             <StackPanel Orientation="Horizontal">
                                 <ic:SymbolIcon Symbol="Home" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
@@ -208,7 +209,8 @@
                                 <TextBlock Text="触控与手掌擦" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ToggleButton>
-                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
                 </DockPanel>
             </Border>
 
@@ -230,8 +232,8 @@
                     </DockPanel>
                 </Border>
 
-                <!-- 滚动设置页容器 -->
-                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Padding="26,4,26,22">
+                <!-- 滚动设置页容器（支持鼠标/触屏直接上下滑动） -->
+                <ScrollViewer x:Name="SettingsContentScroll" Grid.Row="1" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly" Padding="26,4,26,22">
                     <Grid x:Name="PageHost" RenderTransformOrigin="0.5,0">
                         <Grid.RenderTransform>
                             <TranslateTransform x:Name="PageSlideTransform" Y="0"/>
@@ -947,22 +949,44 @@
                                             <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF1C1634" Stroke="#FFA855F7" StrokeThickness="1.5" Margin="0,0,6,0"/><TextBlock Text="星云暮紫"/></StackPanel>
                                         </ToggleButton>
                                     </UniformGrid>
-                                    <TextBlock Text="图标包样式（5 套可选 · 含多彩分色与霓虹微光）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
+                                    <TextBlock Text="图标包样式（5 套可选 · 替换整套矢量图标字形）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
                                     <UniformGrid Columns="5" Margin="0,0,0,12">
                                         <ToggleButton x:Name="IconPackFluentRegularBtn" Style="{StaticResource ToolToggleStyle}" Tag="FluentRegular" Click="IconPack_Click" ToolTip="微软 Fluent 线性轮廓图标">
                                             <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="InkingTool" IconVariant="Regular" FontSize="13" Margin="0,0,5,0"/><TextBlock Text="Fluent 线性"/></StackPanel>
                                         </ToggleButton>
                                         <ToggleButton x:Name="IconPackFluentFilledBtn" Style="{StaticResource ToolToggleStyle}" Tag="FluentFilled" Click="IconPack_Click" ToolTip="微软 Fluent 实心填充图标">
-                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="InkingTool" IconVariant="Filled" FontSize="13" Margin="0,0,5,0"/><TextBlock Text="Fluent 填充"/></StackPanel>
+                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="InkingTool" IconVariant="Filled" FontSize="13" Margin="0,0,5,0"/><TextBlock Text="Fluent 实心"/></StackPanel>
                                         </ToggleButton>
-                                        <ToggleButton x:Name="IconPackColorfulClassBtn" Style="{StaticResource ToolToggleStyle}" Tag="ColorfulClass" Click="IconPack_Click" ToolTip="按功能语义分色的教室大屏高辨识图标">
-                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="InkingTool" IconVariant="Filled" FontSize="13" Foreground="#FFEF4444" Margin="0,0,5,0"/><TextBlock Text="多彩课堂"/></StackPanel>
+                                        <ToggleButton x:Name="IconPackLucideRoundedBtn" Style="{StaticResource ToolToggleStyle}" Tag="LucideRounded" Click="IconPack_Click" ToolTip="Lucide 圆润极简线性矢量图标">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Viewbox Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                    <Canvas Width="24" Height="24">
+                                                        <Path Data="M 16.5,3.5 L 20.5,7.5 L 8.5,19.5 L 3.5,20.5 L 4.5,15.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                                    </Canvas>
+                                                </Viewbox>
+                                                <TextBlock Text="Lucide 圆润"/>
+                                            </StackPanel>
                                         </ToggleButton>
-                                        <ToggleButton x:Name="IconPackNeonGlowBtn" Style="{StaticResource ToolToggleStyle}" Tag="NeonGlow" Click="IconPack_Click" ToolTip="荧光外发光霓虹图标">
-                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="Sparkle" IconVariant="Filled" FontSize="13" Foreground="#FF38BDF8" Margin="0,0,5,0"/><TextBlock Text="霓虹微光"/></StackPanel>
+                                        <ToggleButton x:Name="IconPackPhosphorDuotoneBtn" Style="{StaticResource ToolToggleStyle}" Tag="PhosphorDuotone" Click="IconPack_Click" ToolTip="Phosphor 双层填色质感矢量图标">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Viewbox Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                    <Canvas Width="24" Height="24">
+                                                        <Path Data="M 16.5,3.5 L 20.5,7.5 L 8.5,19.5 L 4.5,15.5 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Opacity="0.28"/>
+                                                        <Path Data="M 16.5,3.5 L 20.5,7.5 L 8.5,19.5 L 3.5,20.5 L 4.5,15.5 Z" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="2.1" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                                    </Canvas>
+                                                </Viewbox>
+                                                <TextBlock Text="Phosphor 双层"/>
+                                            </StackPanel>
                                         </ToggleButton>
-                                        <ToggleButton x:Name="IconPackMinimalMonoBtn" Style="{StaticResource ToolToggleStyle}" Tag="MinimalMono" Click="IconPack_Click" ToolTip="超细轻量几何图标">
-                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="Shapes" IconVariant="Light" FontSize="13" Margin="0,0,5,0"/><TextBlock Text="极简几何"/></StackPanel>
+                                        <ToggleButton x:Name="IconPackMaterialSharpBtn" Style="{StaticResource ToolToggleStyle}" Tag="MaterialSharp" Click="IconPack_Click" ToolTip="Material 硬朗几何实心矢量图标">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Viewbox Width="13" Height="13" Margin="0,0,5,0" VerticalAlignment="Center">
+                                                    <Canvas Width="24" Height="24">
+                                                        <Path Data="M 3,17.25 L 3,21 L 6.75,21 L 17.81,9.94 L 14.06,6.19 Z M 21.41,6.34 L 17.66,2.59 L 15.13,5.13 L 18.88,8.88 Z" Fill="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}"/>
+                                                    </Canvas>
+                                                </Viewbox>
+                                                <TextBlock Text="Material 几何"/>
+                                            </StackPanel>
                                         </ToggleButton>
                                     </UniformGrid>
                                     <Grid Margin="0,0,0,10">
@@ -1021,6 +1045,13 @@
                                         <StackPanel>
                                             <TextBlock Text="底栏显示文字标签（关闭切换为极简纯图标胶囊）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="仿 ICC-CE 极简胶囊风格，关闭文字后底栏更紧凑不遮挡板书" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkShowDockQuickColors" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="底栏显示快捷常用颜色按钮" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="在「批注」按钮旁常驻 4 枚快捷颜色圆点（短按直接换色写字，长按可自定义）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">

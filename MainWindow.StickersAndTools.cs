@@ -227,6 +227,9 @@ public partial class MainWindow
         BtnStickersDock.Visibility = Visibility.Collapsed;
         BtnBackgroundPanel.Visibility = hidden.Contains("Background") ? Visibility.Collapsed : Visibility.Visible;
         BtnTools.Visibility = hidden.Contains("Tools") ? Visibility.Collapsed : Visibility.Visible;
+        DockQuickColorsPanel.Visibility = _settings.ShowDockQuickColors && !_isDockCompactMode
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         if (_isDockCompactMode)
             ApplyDockCompactMode();

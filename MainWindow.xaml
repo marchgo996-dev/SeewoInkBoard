@@ -543,142 +543,146 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
-                    <StackPanel Width="376">
-                        <!-- 顶部当前笔型标题 + 实时笔迹曲线预览 -->
-                        <TextBlock x:Name="PenPopoverTitleText" Text="钢笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" Margin="2,0,0,6"/>
-                        <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Height="74" Margin="0,0,0,12" ClipToBounds="True">
-                            <Canvas x:Name="PenPopoverPreviewCanvas" Width="340" Height="72" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock x:Name="PenPopoverPreviewSampleText" Text="Aa  示例文字预览  123" Foreground="{DynamicResource TextMutedBrush}" Opacity="0.45" FontSize="15" FontWeight="Medium" Canvas.Left="88" Canvas.Top="25" Visibility="Collapsed"/>
-                                <Path x:Name="PenPopoverPreviewGlowOuter" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Bevel" Visibility="Collapsed"/>
-                                <Path x:Name="PenPopoverPreviewGlowInner" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Bevel" Visibility="Collapsed"/>
-                                <Path x:Name="PenPopoverPreviewPath" Fill="{DynamicResource TextPrimaryBrush}"/>
-                                <Path x:Name="PenPopoverPreviewCore" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
-                                <Ellipse x:Name="PenPopoverPreviewDot" Visibility="Collapsed"/>
-                            </Canvas>
-                        </Border>
+                    <ScrollViewer x:Name="PenPopoverScroll" MaxHeight="392" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Width="370" Margin="0,0,6,0">
+                            <!-- 顶部当前笔型标题 + 实时笔迹曲线预览 -->
+                            <TextBlock x:Name="PenPopoverTitleText" Text="钢笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" Margin="2,0,0,6"/>
+                            <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Height="66" Margin="0,0,0,10" ClipToBounds="True">
+                                <Canvas x:Name="PenPopoverPreviewCanvas" Width="340" Height="64" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock x:Name="PenPopoverPreviewSampleText" Text="Aa  示例文字预览  123" Foreground="{DynamicResource TextMutedBrush}" Opacity="0.45" FontSize="15" FontWeight="Medium" Canvas.Left="88" Canvas.Top="21" Visibility="Collapsed"/>
+                                    <Path x:Name="PenPopoverPreviewGlowOuter" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Bevel" Visibility="Collapsed"/>
+                                    <Path x:Name="PenPopoverPreviewGlowInner" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Bevel" Visibility="Collapsed"/>
+                                    <Path x:Name="PenPopoverPreviewPath" Fill="{DynamicResource TextPrimaryBrush}"/>
+                                    <Path x:Name="PenPopoverPreviewCore" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Visibility="Collapsed"/>
+                                    <Ellipse x:Name="PenPopoverPreviewDot" Visibility="Collapsed"/>
+                                </Canvas>
+                            </Border>
 
-                        <!-- 5 种笔型方块卡片（带图标：钢笔/圆珠笔/荧光笔/胶带/激光笔） -->
-                        <UniformGrid Columns="5" Margin="0,0,0,12">
-                            <ToggleButton x:Name="BtnStyleCalligraphy" IsChecked="True" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoCalligraphy">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="钢笔" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </ToggleButton>
-                            <ToggleButton x:Name="BtnStyleBallpoint" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Ballpoint">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Pen" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="圆珠笔" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </ToggleButton>
-                            <ToggleButton x:Name="BtnStyleHighlighter" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Highlighter">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Highlight" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="荧光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </ToggleButton>
-                            <ToggleButton x:Name="BtnStyleTape" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Tape" ToolTip="遮盖胶带：画条遮挡，轻点揭开/遮盖">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="RectangleLandscape" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="胶带" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </ToggleButton>
-                            <ToggleButton x:Name="BtnStyleLaser" Height="64" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Laser">
-                                <StackPanel HorizontalAlignment="Center">
-                                    <ic:SymbolIcon Symbol="Target" FontSize="19" HorizontalAlignment="Center"/>
-                                    <TextBlock Text="激光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,5,0,0"/>
-                                </StackPanel>
-                            </ToggleButton>
-                        </UniformGrid>
-
-                        <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
-
-                        <!-- 3 项核心滑块：笔尖 / 压力灵敏度 / 画笔稳定性 -->
-                        <DockPanel Margin="2,0,2,2">
-                            <TextBlock Text="笔尖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                            <TextBlock x:Name="PopTipValueText" Text="86%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                        </DockPanel>
-                        <Slider x:Name="PopTipSlider" Minimum="0" Maximum="0.97" Value="0.86" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
-
-                        <DockPanel Margin="2,0,2,2">
-                            <TextBlock Text="压力灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                            <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                        </DockPanel>
-                        <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
-
-                        <DockPanel Margin="2,0,2,2">
-                            <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                            <TextBlock x:Name="PopStabilityValueText" Text="33%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                        </DockPanel>
-                        <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" Value="33" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
-
-                        <!-- 快捷色盘（短按选用 / 长按自定义） -->
-                        <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,8">
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFEF4444" Tag="#FFEF4444" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFF97316" Tag="#FFF97316" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFFACC15" Tag="#FFFACC15" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF22C55E" Tag="#FF22C55E" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF38BDF8" Tag="#FF38BDF8" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF3B82F6" Tag="#FF3B82F6" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FFC084FC" Tag="#FFC084FC" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Style="{StaticResource ColorSwatchStyle}" Background="#FF111827" Tag="#FF111827" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
-                            <Button Width="28" Height="28" Margin="3" Padding="0" Style="{StaticResource PillButtonStyle}" Click="BtnOpenColorPalette_Click" ToolTip="打开 2D 自由选色板">
-                                <ic:SymbolIcon Symbol="Color" FontSize="16"/>
-                            </Button>
-                        </WrapPanel>
-
-                        <!-- 粗细：三档圆点 + 滑块 -->
-                        <DockPanel Margin="2,0,2,10">
-                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
-                                <ToggleButton x:Name="GnThickThin" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="3.5" ToolTip="细 (3.5px)">
-                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource TextPrimaryBrush}"/>
+                            <!-- 5 种笔型方块卡片（带图标：钢笔/圆珠笔/荧光笔/胶带/激光笔） -->
+                            <UniformGrid Columns="5" Margin="0,0,0,10">
+                                <ToggleButton x:Name="BtnStyleCalligraphy" IsChecked="True" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoCalligraphy">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="19" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="钢笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                    </StackPanel>
                                 </ToggleButton>
-                                <ToggleButton x:Name="GnThickMed" IsChecked="True" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="6.5" ToolTip="中 (6.5px)">
-                                    <Ellipse Width="10" Height="10" Fill="{DynamicResource TextPrimaryBrush}"/>
+                                <ToggleButton x:Name="BtnStyleBallpoint" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Ballpoint">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Pen" FontSize="19" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="圆珠笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                    </StackPanel>
                                 </ToggleButton>
-                                <ToggleButton x:Name="GnThickBold" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="13.0" ToolTip="粗 (13px)">
-                                    <Ellipse Width="14" Height="14" Fill="{DynamicResource TextPrimaryBrush}"/>
+                                <ToggleButton x:Name="BtnStyleHighlighter" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Highlighter">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Highlight" FontSize="19" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="荧光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                    </StackPanel>
                                 </ToggleButton>
-                            </StackPanel>
-                            <TextBlock x:Name="ThicknessValueText" Text="6.5px" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" VerticalAlignment="Center" DockPanel.Dock="Right" Width="38" TextAlignment="Right"/>
-                            <Slider x:Name="ThicknessSlider" Minimum="0.3" Maximum="26" SmallChange="0.1" Value="6.5" ValueChanged="ThicknessSlider_ValueChanged"/>
-                        </DockPanel>
+                                <ToggleButton x:Name="BtnStyleTape" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Tape" ToolTip="遮盖胶带：画条遮挡，轻点揭开/遮盖">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="RectangleLandscape" FontSize="19" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="胶带" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="BtnStyleLaser" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Laser">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Target" FontSize="19" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="激光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                            </UniformGrid>
 
-                        <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
-
-                        <!-- 设置区：长按绘制直线/图形 + 端点吸附 + 涂抹清除 -->
-                        <TextBlock Text="平常书写辅助" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="2,0,0,8"/>
-                        <DockPanel Margin="2,0,2,6">
-                            <CheckBox x:Name="PopChkHoldShape" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
-                            <TextBlock Text="停顿识别开关（Draw &amp; Hold）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <UniformGrid Columns="3" Margin="2,0,2,8">
-                            <ToggleButton x:Name="PopChkRecognizeLine" Content="自动直线" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="0,0,4,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动拉直为直线"/>
-                            <ToggleButton x:Name="PopChkRecognizeShapes" Content="自动图形" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="2,0,2,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动规整几何图形"/>
-                            <ToggleButton x:Name="PopChkPenEndpointSnap" Content="端点吸附" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="4,0,0,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写起笔/收笔靠近已有端点自动吸附"/>
-                        </UniformGrid>
-                        <DockPanel Margin="2,0,2,10">
-                            <TextBlock Text="停顿识别时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="PopHoldDelayValueText" Text="420ms" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="44" TextAlignment="Right"/>
-                            <Slider x:Name="PopHoldDelaySlider" Minimum="150" Maximum="1500" IsSnapToTickEnabled="True" TickFrequency="10" Value="420" VerticalAlignment="Center" ValueChanged="PopHoldDelaySlider_ValueChanged"/>
-                        </DockPanel>
-                        <DockPanel Margin="2,0,2,6">
-                            <CheckBox x:Name="PopChkScribbleErase" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
-                            <TextBlock Text="涂抹清除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <DockPanel Margin="2,0,2,10">
-                            <TextBlock Text="涂抹来回次数" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                            <TextBlock x:Name="PopScribbleValueText" Text="6 次" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="32" TextAlignment="Right"/>
-                            <Slider x:Name="PopScribbleSlider" Minimum="2" Maximum="10" IsSnapToTickEnabled="True" TickFrequency="1" Value="6" VerticalAlignment="Center" ValueChanged="PopScribbleSlider_ValueChanged"/>
-                        </DockPanel>
-                        <Button Style="{StaticResource PillButtonStyle}" HorizontalContentAlignment="Stretch" Padding="8,7" Click="BtnOpenSettings_Click">
-                            <DockPanel>
-                                <ic:SymbolIcon Symbol="ChevronRight" FontSize="14" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
-                                <TextBlock Text="更多笔手势与曲线设置" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                            <!-- 粗细：三档圆点 + 滑块 -->
+                            <DockPanel Margin="2,0,2,8">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <ToggleButton x:Name="GnThickThin" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="3.5" ToolTip="细 (3.5px)">
+                                        <Ellipse Width="6" Height="6" Fill="{DynamicResource TextPrimaryBrush}"/>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="GnThickMed" IsChecked="True" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="6.5" ToolTip="中 (6.5px)">
+                                        <Ellipse Width="10" Height="10" Fill="{DynamicResource TextPrimaryBrush}"/>
+                                    </ToggleButton>
+                                    <ToggleButton x:Name="GnThickBold" Style="{StaticResource GnThicknessPresetStyle}" Click="GnThicknessPreset_Click" Tag="13.0" ToolTip="粗 (13px)">
+                                        <Ellipse Width="14" Height="14" Fill="{DynamicResource TextPrimaryBrush}"/>
+                                    </ToggleButton>
+                                </StackPanel>
+                                <TextBlock x:Name="ThicknessValueText" Text="6.5px" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11" VerticalAlignment="Center" DockPanel.Dock="Right" Width="38" TextAlignment="Right"/>
+                                <Slider x:Name="ThicknessSlider" Minimum="0.3" Maximum="26" SmallChange="0.1" Value="6.5" ValueChanged="ThicknessSlider_ValueChanged"/>
                             </DockPanel>
-                        </Button>
-                    </StackPanel>
+
+                            <!-- 两行大号常用色盘（置于可视区底部，短按选用 / 长按自定义） -->
+                            <UniformGrid Columns="5" Rows="2" HorizontalAlignment="Center" Margin="0,2,0,4">
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FFEF4444" Tag="#FFEF4444" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FFF97316" Tag="#FFF97316" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FFFACC15" Tag="#FFFACC15" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FF22C55E" Tag="#FF22C55E" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FF38BDF8" Tag="#FF38BDF8" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FF3B82F6" Tag="#FF3B82F6" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FFC084FC" Tag="#FFC084FC" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Style="{StaticResource LargeColorSwatchStyle}" Background="#FF111827" Tag="#FF111827" Click="ColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="短按选用 / 长按自定义"/>
+                                <Button Width="62" Height="40" Margin="4" Padding="0" Style="{StaticResource PillButtonStyle}" Click="BtnOpenColorPalette_Click" ToolTip="打开 2D 自由选色板">
+                                    <ic:SymbolIcon Symbol="Color" FontSize="20"/>
+                                </Button>
+                            </UniformGrid>
+
+                            <TextBlock Text="向下滑动展开笔锋、稳定性与书写辅助 ▾" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Opacity="0.72" HorizontalAlignment="Center" Margin="0,2,0,10"/>
+
+                            <!-- 以下为折叠隐藏区：上下滑动才可见 -->
+                            <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
+
+                            <DockPanel Margin="2,0,2,2">
+                                <TextBlock Text="笔尖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <TextBlock x:Name="PopTipValueText" Text="86%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                            </DockPanel>
+                            <Slider x:Name="PopTipSlider" Minimum="0" Maximum="0.97" Value="0.86" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
+
+                            <DockPanel Margin="2,0,2,2">
+                                <TextBlock Text="压力灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                            </DockPanel>
+                            <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
+
+                            <DockPanel Margin="2,0,2,2">
+                                <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <TextBlock x:Name="PopStabilityValueText" Text="33%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                            </DockPanel>
+                            <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" Value="33" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
+
+                            <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
+
+                            <!-- 设置区：长按绘制直线/图形 + 端点吸附 + 涂抹清除 -->
+                            <TextBlock Text="平常书写辅助" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="2,0,0,8"/>
+                            <DockPanel Margin="2,0,2,6">
+                                <CheckBox x:Name="PopChkHoldShape" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
+                                <TextBlock Text="停顿识别开关（Draw &amp; Hold）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <UniformGrid Columns="3" Margin="2,0,2,8">
+                                <ToggleButton x:Name="PopChkRecognizeLine" Content="自动直线" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="0,0,4,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动拉直为直线"/>
+                                <ToggleButton x:Name="PopChkRecognizeShapes" Content="自动图形" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="2,0,2,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动规整几何图形"/>
+                                <ToggleButton x:Name="PopChkPenEndpointSnap" Content="端点吸附" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="4,0,0,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写起笔/收笔靠近已有端点自动吸附"/>
+                            </UniformGrid>
+                            <DockPanel Margin="2,0,2,10">
+                                <TextBlock Text="停顿识别时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="PopHoldDelayValueText" Text="420ms" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="44" TextAlignment="Right"/>
+                                <Slider x:Name="PopHoldDelaySlider" Minimum="150" Maximum="1500" IsSnapToTickEnabled="True" TickFrequency="10" Value="420" VerticalAlignment="Center" ValueChanged="PopHoldDelaySlider_ValueChanged"/>
+                            </DockPanel>
+                            <DockPanel Margin="2,0,2,6">
+                                <CheckBox x:Name="PopChkScribbleErase" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
+                                <TextBlock Text="涂抹清除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel Margin="2,0,2,10">
+                                <TextBlock Text="涂抹来回次数" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="PopScribbleValueText" Text="6 次" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="32" TextAlignment="Right"/>
+                                <Slider x:Name="PopScribbleSlider" Minimum="2" Maximum="10" IsSnapToTickEnabled="True" TickFrequency="1" Value="6" VerticalAlignment="Center" ValueChanged="PopScribbleSlider_ValueChanged"/>
+                            </DockPanel>
+                            <Button Style="{StaticResource PillButtonStyle}" HorizontalContentAlignment="Stretch" Padding="8,7" Click="BtnOpenSettings_Click">
+                                <DockPanel>
+                                    <ic:SymbolIcon Symbol="ChevronRight" FontSize="14" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="更多笔手势与曲线设置" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </Button>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Border>
 
                 <!-- 弹出面板 2：16 种教学几何图形 -->
@@ -698,8 +702,9 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
-                    <StackPanel Width="356">
-                        <UniformGrid Columns="2" Margin="0,0,0,10">
+                    <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Width="356" Margin="0,0,6,0">
+                            <UniformGrid Columns="2" Margin="0,0,0,10">
                             <Button Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="10,8" Tag="AutoShape" Click="ShapeSelect_Click">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                     <ic:SymbolIcon Symbol="Shapes" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
@@ -855,7 +860,8 @@
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
-                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Border>
 
                 <!-- 弹出面板 3：背景与视频背景设置 -->
@@ -875,7 +881,8 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
-                    <StackPanel Width="370">
+                    <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Width="370" Margin="0,0,6,0">
                         <TextBlock Text="白板底色（支持自定义任意颜色）与辅助网格" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
                         <UniformGrid Columns="4" Margin="0,0,0,6">
                             <Button Content="黑板绿" Style="{StaticResource PillButtonStyle}" Background="#FF1D3C34" Foreground="White" Click="BgPreset_Click" Tag="#FF1D3C34"/>
@@ -934,7 +941,8 @@
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
-                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Border>
 
                 <!-- 弹出面板 4：课堂工具箱（倒计时 / 随机点名 / 聚光灯 / 函数绘图） -->
@@ -954,8 +962,9 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
-                    <StackPanel Width="356">
-                        <TextBlock Text="课堂演示" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,4"/>
+                    <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
+                        <StackPanel Width="356" Margin="0,0,6,0">
+                            <TextBlock Text="课堂演示" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,4"/>
                         <UniformGrid Columns="4">
                             <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenMiniBoard_Click" ToolTip="从屏幕上方拉下全屏板中板（共用底部工具栏）">
                                 <StackPanel HorizontalAlignment="Center">
@@ -1094,7 +1103,8 @@
                                 <TextBlock Text="粘贴剪贴板图片 (Ctrl+V)" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                    </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
                 </Border>
 
                 <!-- 弹出面板 4.5：贴纸库（分贴纸夹浏览、新建夹、点击放置到画布） -->
@@ -1304,6 +1314,14 @@
                                     <TextBlock Text="批注" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </ToggleButton>
+
+                            <!-- 底栏快捷选色按钮（短按直接换色并切换画笔，长按自定义） -->
+                            <StackPanel x:Name="DockQuickColorsPanel" Orientation="Horizontal" VerticalAlignment="Center" Margin="2,0,3,0">
+                                <Button x:Name="BtnDockQuickColor0" Uid="0" Width="24" Height="24" Margin="2,0" Style="{StaticResource ColorSwatchStyle}" Background="#FFEF4444" Tag="#FFEF4444" Click="DockQuickColor_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="快捷红色（长按自定义）"/>
+                                <Button x:Name="BtnDockQuickColor1" Uid="1" Width="24" Height="24" Margin="2,0" Style="{StaticResource ColorSwatchStyle}" Background="#FF3B82F6" Tag="#FF3B82F6" Click="DockQuickColor_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="快捷蓝色（长按自定义）"/>
+                                <Button x:Name="BtnDockQuickColor2" Uid="2" Width="24" Height="24" Margin="2,0" Style="{StaticResource ColorSwatchStyle}" Background="#FFFACC15" Tag="#FFFACC15" Click="DockQuickColor_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="快捷黄色（长按自定义）"/>
+                                <Button x:Name="BtnDockQuickColor3" Uid="3" Width="24" Height="24" Margin="2,0" Style="{StaticResource ColorSwatchStyle}" Background="#FF111827" Tag="#FF111827" Click="DockQuickColor_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave" ToolTip="快捷黑色（长按自定义）"/>
+                            </StackPanel>
 
                             <!-- 几何图形 -->
                             <ToggleButton x:Name="BtnShape" Style="{StaticResource IcaDockToggleStyle}" Click="ToolShape_Click" ToolTip="单击自动识别图形 / 再点选择形状与画函数">
