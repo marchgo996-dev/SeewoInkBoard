@@ -205,7 +205,8 @@ public sealed class MathExpressionEvaluator
         "floor" => Math.Floor(arg),
         "ceil" => Math.Ceiling(arg),
         "round" => Math.Round(arg),
-        "sign" => Math.Sign(arg),
+        // Preserve undefined regions during sampling instead of turning them into a parse error.
+        "sign" => double.IsNaN(arg) ? double.NaN : Math.Sign(arg),
         _ => throw new FormatException($"未知函数: {fn}")
     };
 

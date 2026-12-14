@@ -41,7 +41,7 @@ public partial class SettingsWindow : Window
     {
         // Pen & Debounce
         var b = _settings.Brush;
-        DebouncePassesSlider.Value = b.DebouncePasses;
+        StabilityPercentSlider.Value = Math.Clamp(b.StabilityPercent, 0.0, 100.0);
         MinDistSlider.Value = b.MinSampleDistance;
         OutlineSmoothSlider.Value = b.OutlineSmoothPasses;
         ChkVelocityPressure.IsChecked = b.EnableVelocityPressure;
@@ -101,7 +101,10 @@ public partial class SettingsWindow : Window
         // Interaction & Appearance
         SyncStartupModeButtons();
         SyncThemeButtons();
-        DockScaleSlider.Value = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        SyncIconPackButtons();
+        DockScaleSlider.Value = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
+        UiFontSizeSlider.Value = Math.Clamp(_settings.UiFontSize, 9.0, 18.0);
+        UiIconSizeSlider.Value = Math.Clamp(_settings.UiIconSize, 13.0, 28.0);
         DockOpacitySlider.Value = Math.Clamp(_settings.DockOpacity, 0.65, 1.0);
         DockCornerRadiusSlider.Value = Math.Clamp(_settings.DockCornerRadius, 10.0, 28.0);
         DockBottomMarginSlider.Value = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
@@ -152,7 +155,7 @@ public partial class SettingsWindow : Window
     private void UpdateAllLabels()
     {
         var b = _settings.Brush;
-        DebouncePassesText.Text = $"{b.DebouncePasses} 轮";
+        StabilityPercentText.Text = $"{Math.Round(b.StabilityPercent)}%";
         MinDistText.Text = $"{b.MinSampleDistance:0.0} px";
         OutlineSmoothText.Text = $"{b.OutlineSmoothPasses} 轮";
         DefaultPenThicknessText.Text = $"{_settings.LastPenThickness:0.0} px";
@@ -177,6 +180,8 @@ public partial class SettingsWindow : Window
         ScrollStepText.Text = $"{_settings.WhiteboardScrollStep:0.00}x";
 
         DockScaleText.Text = $"{Math.Round(_settings.DockScaleFactor * 100)}%";
+        UiFontSizeText.Text = $"{_settings.UiFontSize:0.0} px";
+        UiIconSizeText.Text = $"{Math.Round(_settings.UiIconSize)} px";
         DockOpacityText.Text = $"{Math.Round(_settings.DockOpacity * 100)}%";
         DockCornerRadiusText.Text = $"{Math.Round(_settings.DockCornerRadius)} px";
         DockBottomMarginText.Text = $"{Math.Round(_settings.DockBottomMargin)} px";
@@ -336,13 +341,15 @@ public partial class SettingsWindow : Window
             NavigateTo("Automation");
         else if (q.Contains("白板") || q.Contains("网格") || q.Contains("底色") || q.Contains("点阵") || q.Contains("自适应") || q.Contains("传屏") || q.Contains("展台") || q.Contains("滚动") || q.Contains("双指") || q.Contains("pdf"))
             NavigateTo("Whiteboard");
-        else if (q.Contains("去抖") || q.Contains("笔") || q.Contains("荧光") || q.Contains("橡皮") || q.Contains("压感") || q.Contains("粗细"))
+        else if (q.Contains("去抖") || q.Contains("稳定") || q.Contains("笔") || q.Contains("荧光") || q.Contains("橡皮") || q.Contains("压感") || q.Contains("粗细"))
             NavigateTo("Pen");
-        else if (q.Contains("图") || q.Contains("抛物线") || q.Contains("折线") || q.Contains("识别") || q.Contains("多边形") || q.Contains("菱形") || q.Contains("矩形") || q.Contains("直线") || q.Contains("端点"))
+        else if (q.Contains("图") && !q.Contains("图标"))
+            NavigateTo("Shape");
+        else if (q.Contains("抛物线") || q.Contains("折线") || q.Contains("识别") || q.Contains("多边形") || q.Contains("菱形") || q.Contains("矩形") || q.Contains("直线") || q.Contains("端点"))
             NavigateTo("Shape");
         else if (q.Contains("激光") || q.Contains("拖尾") || q.Contains("光晕") || q.Contains("白芯"))
             NavigateTo("Laser");
-        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("晶透") || q.Contains("薄雾") || q.Contains("缩放") || q.Contains("透明") || q.Contains("底栏") || q.Contains("圆角") || q.Contains("图标") || q.Contains("翼栏") || q.Contains("吸附"))
+        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("晶透") || q.Contains("薄雾") || q.Contains("缩放") || q.Contains("ui") || q.Contains("字体") || q.Contains("大小") || q.Contains("透明") || q.Contains("底栏") || q.Contains("圆角") || q.Contains("图标") || q.Contains("翼栏") || q.Contains("吸附"))
             NavigateTo("Interaction");
         else if (q.Contains("快捷") || q.Contains("关于") || q.Contains("重置"))
             NavigateTo("About");
@@ -395,7 +402,8 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
 
         var b = _settings.Brush;
-        b.DebouncePasses = (int)Math.Round(DebouncePassesSlider.Value);
+        b.StabilityPercent = Math.Round(StabilityPercentSlider.Value);
+        b.DebouncePasses = (int)Math.Round(b.StabilityPercent / 100.0 * 6.0);
         b.MinSampleDistance = MinDistSlider.Value;
         b.OutlineSmoothPasses = (int)Math.Round(OutlineSmoothSlider.Value);
         _settings.LastPenThickness = DefaultPenThicknessSlider.Value;
@@ -655,6 +663,27 @@ public partial class SettingsWindow : Window
         ThemeLiquidAuroraBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidAurora;
         ThemeLiquidSunsetBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidSunset;
         ThemeLiquidNebulaBtn.IsChecked = _settings.ToolbarTheme == ToolbarTheme.LiquidNebula;
+        Services.IconPackManager.ApplyIconPackOnly(SidebarNavPanel, _settings.IconPack);
+    }
+
+    private void SyncIconPackButtons()
+    {
+        IconPackFluentRegularBtn.IsChecked = _settings.IconPack == IconPackStyle.FluentRegular;
+        IconPackFluentFilledBtn.IsChecked = _settings.IconPack == IconPackStyle.FluentFilled;
+        IconPackColorfulClassBtn.IsChecked = _settings.IconPack == IconPackStyle.ColorfulClass;
+        IconPackNeonGlowBtn.IsChecked = _settings.IconPack == IconPackStyle.NeonGlow;
+        IconPackMinimalMonoBtn.IsChecked = _settings.IconPack == IconPackStyle.MinimalMono;
+        Services.IconPackManager.ApplyIconPackOnly(SidebarNavPanel, _settings.IconPack);
+    }
+
+    private void IconPack_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<IconPackStyle>(tag, out var pack))
+        {
+            _settings.IconPack = pack;
+            SyncIconPackButtons();
+            NotifyChanged();
+        }
     }
 
     private void ToolbarTheme_Click(object sender, RoutedEventArgs e)
@@ -671,6 +700,8 @@ public partial class SettingsWindow : Window
     {
         if (!_isReady) return;
         _settings.DockScaleFactor = DockScaleSlider.Value;
+        _settings.UiFontSize = UiFontSizeSlider.Value;
+        _settings.UiIconSize = UiIconSizeSlider.Value;
         _settings.DockOpacity = DockOpacitySlider.Value;
         _settings.DockCornerRadius = DockCornerRadiusSlider.Value;
         _settings.DockBottomMargin = DockBottomMarginSlider.Value;

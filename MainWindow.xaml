@@ -610,7 +610,7 @@
                             <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             <TextBlock x:Name="PopStabilityValueText" Text="33%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                         </DockPanel>
-                        <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="6" IsSnapToTickEnabled="True" TickFrequency="1" Value="2" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
+                        <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" Value="33" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
 
                         <!-- 快捷色盘（短按选用 / 长按自定义） -->
                         <WrapPanel HorizontalAlignment="Center" Margin="0,0,0,8">
@@ -1707,6 +1707,9 @@
                     BorderThickness="1"
                     CornerRadius="16"
                     Padding="4,5">
+                <Border.LayoutTransform>
+                    <ScaleTransform x:Name="LeftWingScale" ScaleX="1" ScaleY="1"/>
+                </Border.LayoutTransform>
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
@@ -1753,6 +1756,9 @@
                     BorderThickness="1"
                     CornerRadius="16"
                     Padding="4,5">
+                <Border.LayoutTransform>
+                    <ScaleTransform x:Name="RightWingScale" ScaleX="1" ScaleY="1"/>
+                </Border.LayoutTransform>
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
@@ -2331,6 +2337,9 @@
                     BorderThickness="1.2"
                     CornerRadius="18"
                     Padding="0">
+                <Border.LayoutTransform>
+                    <ScaleTransform x:Name="LassoBarScale" ScaleX="1" ScaleY="1"/>
+                </Border.LayoutTransform>
                 <Border.RenderTransform>
                     <TranslateTransform Y="0"/>
                 </Border.RenderTransform>

@@ -69,17 +69,20 @@ public static class SeewoStrokeAlgorithm
         double dy = position.Y - prev.Position.Y;
         double dist = Math.Sqrt(dx * dx + dy * dy);
 
-        // 可调最小采样间距去抖（seewo-ink-test.html 默认 3.5px）
-        double minDist = Math.Clamp(cfg.MinSampleDistance, 1.0, 8.0);
+        // 可调稳定性 (0 ~ 100%) 连续影响采样最小间距与速度/半径 EMA 平滑强度
+        double stab = Math.Clamp(cfg.StabilityPercent, 0.0, 100.0) / 100.0;
+        double minDist = Math.Clamp(cfg.MinSampleDistance * (0.65 + stab * 0.70), 0.8, 9.5);
         if (dist < minDist)
             return false;
 
         double dt = Math.Max(timestampMs - prev.TimestampMs, 1.0);
         double v = dist / dt;
-        stroke.FilteredVelocity = stroke.FilteredVelocity * 0.82 + v * 0.18;
+        double velAlpha = 0.34 - stab * 0.24; // 0%: 0.34(高灵敏) -> 100%: 0.10(高稳定)
+        stroke.FilteredVelocity = stroke.FilteredVelocity * (1.0 - velAlpha) + v * velAlpha;
 
         double targetR = ComputeRadius(stroke.FilteredVelocity, hardwarePressure, stroke.BaseThickness, stroke.PenStyle, cfg);
-        double smoothR = prev.Radius * 0.72 + targetR * 0.28;
+        double radAlpha = 0.48 - stab * 0.30; // 0%: 0.48 -> 100%: 0.18
+        double smoothR = prev.Radius * (1.0 - radAlpha) + targetR * radAlpha;
 
         raw.Add(new InkSamplePoint(position, timestampMs, hardwarePressure, smoothR));
         return true;
@@ -89,14 +92,17 @@ public static class SeewoStrokeAlgorithm
 
     #region 2. 拉普拉斯去抖 + 向心 Catmull-Rom 拟合
 
-    private static List<InkSamplePoint> SmoothPolyline(List<InkSamplePoint> pts, int passes)
+    private static List<InkSamplePoint> SmoothPolyline(List<InkSamplePoint> pts, double continuousPasses)
     {
-        if (pts.Count < 3 || passes <= 0)
+        if (pts.Count < 3 || continuousPasses <= 0.001)
             return new List<InkSamplePoint>(pts);
 
         var cur = new List<InkSamplePoint>(pts);
         int n = cur.Count;
-        for (int pass = 0; pass < passes; pass++)
+        int fullPasses = (int)Math.Floor(continuousPasses);
+        double frac = Math.Clamp(continuousPasses - fullPasses, 0.0, 1.0);
+
+        for (int pass = 0; pass < fullPasses; pass++)
         {
             var next = new List<InkSamplePoint>(cur);
             for (int i = 1; i < n - 1; i++)
@@ -104,6 +110,22 @@ public static class SeewoStrokeAlgorithm
                 double x = cur[i - 1].Position.X * 0.25 + cur[i].Position.X * 0.5 + cur[i + 1].Position.X * 0.25;
                 double y = cur[i - 1].Position.Y * 0.25 + cur[i].Position.Y * 0.5 + cur[i + 1].Position.Y * 0.25;
                 double r = cur[i - 1].Radius * 0.25 + cur[i].Radius * 0.5 + cur[i + 1].Radius * 0.25;
+                next[i] = cur[i] with { Position = new Point(x, y), Radius = r };
+            }
+            cur = next;
+        }
+
+        if (frac > 0.001)
+        {
+            var next = new List<InkSamplePoint>(cur);
+            for (int i = 1; i < n - 1; i++)
+            {
+                double lx = cur[i - 1].Position.X * 0.25 + cur[i].Position.X * 0.5 + cur[i + 1].Position.X * 0.25;
+                double ly = cur[i - 1].Position.Y * 0.25 + cur[i].Position.Y * 0.5 + cur[i + 1].Position.Y * 0.25;
+                double lr = cur[i - 1].Radius * 0.25 + cur[i].Radius * 0.5 + cur[i + 1].Radius * 0.25;
+                double x = cur[i].Position.X + (lx - cur[i].Position.X) * frac;
+                double y = cur[i].Position.Y + (ly - cur[i].Position.Y) * frac;
+                double r = cur[i].Radius + (lr - cur[i].Radius) * frac;
                 next[i] = cur[i] with { Position = new Point(x, y), Radius = r };
             }
             cur = next;
@@ -134,13 +156,13 @@ public static class SeewoStrokeAlgorithm
         return cur;
     }
 
-    private static List<InkSamplePoint> CatmullRomFit(List<InkSamplePoint> rawPts, int debouncePasses)
+    private static List<InkSamplePoint> CatmullRomFit(List<InkSamplePoint> rawPts, double continuousDebouncePasses)
     {
         int n = rawPts.Count;
         if (n == 0) return new List<InkSamplePoint>();
         if (n == 1) return new List<InkSamplePoint> { rawPts[0] };
 
-        var srcPts = SmoothPolyline(rawPts, debouncePasses);
+        var srcPts = SmoothPolyline(rawPts, continuousDebouncePasses);
         var result = new List<InkSamplePoint>(n * 4);
         const double alpha = 0.5;
 
@@ -264,7 +286,8 @@ public static class SeewoStrokeAlgorithm
             return;
         }
 
-        var fitted = CatmullRomFit(stroke.RawPoints, stroke.CurveConfig.DebouncePasses);
+        double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
+        var fitted = CatmullRomFit(stroke.RawPoints, continuousDebounce);
         // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，不再等到松手才计算！）
         if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
         {
@@ -272,6 +295,8 @@ public static class SeewoStrokeAlgorithm
         }
 
         stroke.SmoothedPoints = fitted;
+        stroke.CachedLaserCoreGeometry = null;
+        stroke.CachedLaserCorePointCount = 0;
         BuildGeometryFromFittedPoints(stroke, fitted);
     }
 
@@ -351,23 +376,42 @@ public static class SeewoStrokeAlgorithm
 
     public static void BuildGeometryFromFittedPoints(InkStrokeData stroke, List<InkSamplePoint> points)
     {
-        int n = points.Count;
-        if (n == 0)
+        if (points.Count == 0)
         {
             stroke.CachedGeometry = null;
             stroke.Bounds = Rect.Empty;
             return;
         }
 
+        double stab = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0;
+        int outlinePasses = stab < 0.05
+            ? 0
+            : Math.Clamp((int)Math.Round(stroke.CurveConfig.OutlineSmoothPasses * (0.45 + stab * 0.85)), 0, 5);
+        var geo = BuildScaledCalligraphyGeometry(points, 1.0, 0.4, outlinePasses);
+        stroke.CachedGeometry = geo;
+        stroke.Bounds = geo?.Bounds ?? Rect.Empty;
+    }
+
+    /// <summary>
+    /// 按给定半径比例生成与主体笔锋完全同源的变宽闭合矢量轮廓（用于激光笔白芯与高亮内芯）
+    /// </summary>
+    public static Geometry? BuildScaledCalligraphyGeometry(
+        List<InkSamplePoint> points,
+        double radiusScale,
+        double minRadiusFloor = 0.08,
+        int outlinePasses = 2)
+    {
+        int n = points.Count;
+        if (n == 0)
+            return null;
+
         if (n == 1)
         {
             var p = points[0];
-            double r = Math.Max(p.Radius, 0.8);
+            double r = Math.Max(p.Radius * radiusScale, minRadiusFloor);
             var ell = new EllipseGeometry(p.Position, r, r);
             ell.Freeze();
-            stroke.CachedGeometry = ell;
-            stroke.Bounds = new Rect(p.Position.X - r, p.Position.Y - r, r * 2, r * 2);
-            return;
+            return ell;
         }
 
         // 3 轮半径邻域平滑（保留末端笔尖锐度，避免平滑把收尖磨钝）
@@ -404,7 +448,7 @@ public static class SeewoStrokeAlgorithm
             double nx = -ty;
             double ny = tx;
             var p = points[i].Position;
-            double r = Math.Max(smoothR[i], 0.4);
+            double r = Math.Max(smoothR[i] * radiusScale, minRadiusFloor);
 
             leftPts.Add(new Point(p.X + nx * r, p.Y + ny * r));
             rightPts.Add(new Point(p.X - nx * r, p.Y - ny * r));
@@ -413,17 +457,15 @@ public static class SeewoStrokeAlgorithm
         if (leftPts.Count == 0)
         {
             var p = points[0];
-            double r = Math.Max(p.Radius, 0.8);
+            double r = Math.Max(p.Radius * radiusScale, minRadiusFloor);
             var ell = new EllipseGeometry(p.Position, r, r);
             ell.Freeze();
-            stroke.CachedGeometry = ell;
-            stroke.Bounds = ell.Bounds;
-            return;
+            return ell;
         }
 
-        int outlinePasses = Math.Clamp(stroke.CurveConfig.OutlineSmoothPasses, 0, 4);
-        var smoothLeft = SmoothPointsOnly(leftPts, outlinePasses);
-        var smoothRight = SmoothPointsOnly(rightPts, outlinePasses);
+        int clampedPasses = Math.Clamp(outlinePasses, 0, 5);
+        var smoothLeft = SmoothPointsOnly(leftPts, clampedPasses);
+        var smoothRight = SmoothPointsOnly(rightPts, clampedPasses);
 
         var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 16);
         poly.AddRange(smoothLeft);
@@ -431,7 +473,7 @@ public static class SeewoStrokeAlgorithm
         // 尾部外凸半圆封帽（永不内凹）
         Point endP = points[n - 1].Position;
         Point endPrev = points[Math.Max(0, n - 3)].Position;
-        double endR = Math.Max(smoothR[n - 1], 0.4);
+        double endR = Math.Max(smoothR[n - 1] * radiusScale, minRadiusFloor);
         double endAngle = Math.Atan2(endP.Y - endPrev.Y, endP.X - endPrev.X);
         const int capSteps = 8;
         for (int i = 1; i < capSteps; i++)
@@ -448,7 +490,7 @@ public static class SeewoStrokeAlgorithm
         // 头部外凸半圆封帽
         Point startP = points[0].Position;
         Point startNext = points[Math.Min(n - 1, 2)].Position;
-        double startR = Math.Max(smoothR[0], 0.4);
+        double startR = Math.Max(smoothR[0] * radiusScale, minRadiusFloor);
         double startAngle = Math.Atan2(startNext.Y - startP.Y, startNext.X - startP.X);
         for (int i = 1; i < capSteps; i++)
         {
@@ -481,8 +523,7 @@ public static class SeewoStrokeAlgorithm
         }
 
         geo.Freeze();
-        stroke.CachedGeometry = geo;
-        stroke.Bounds = geo.Bounds;
+        return geo;
     }
 
     #endregion

@@ -60,6 +60,20 @@ public enum LaserMode
     Dot
 }
 
+public enum IconPackStyle
+{
+    /// <summary>Fluent 线性轮廓（经典细腻线条）</summary>
+    FluentRegular,
+    /// <summary>Fluent 实心填充（饱满高对比度）</summary>
+    FluentFilled,
+    /// <summary>多彩课堂（按功能语义分色，大屏远距一眼辨识）</summary>
+    ColorfulClass,
+    /// <summary>霓虹微光（荧光外发光质感）</summary>
+    NeonGlow,
+    /// <summary>极简几何（纯粹高对比单色徽标）</summary>
+    MinimalMono
+}
+
 public enum DockSnapMode
 {
     BottomCenter,
@@ -157,7 +171,10 @@ public sealed class BrushCurveConfig
     /// <summary>启用速度模拟压感</summary>
     public bool EnableVelocityPressure { get; set; } = true;
 
-    /// <summary>拉普拉斯去抖轮数 (0 ~ 6，默认 2)</summary>
+    /// <summary>画笔稳定性 0 ~ 100%（连续调节采样去抖 + 速度/轨迹平滑权重）</summary>
+    public double StabilityPercent { get; set; } = 33.0;
+
+    /// <summary>拉普拉斯去抖轮数 (0 ~ 6，默认 2；随 StabilityPercent 同步)</summary>
     public int DebouncePasses { get; set; } = 2;
 
     /// <summary>最小采样间距去抖阈值 px (1.0 ~ 8.0，默认 3.2)</summary>
@@ -187,6 +204,7 @@ public sealed class BrushCurveConfig
     public BrushCurveConfig Clone() => new()
     {
         EnableVelocityPressure = EnableVelocityPressure,
+        StabilityPercent = StabilityPercent,
         DebouncePasses = DebouncePasses,
         MinSampleDistance = MinSampleDistance,
         OutlineSmoothPasses = OutlineSmoothPasses,
@@ -202,6 +220,7 @@ public sealed class BrushCurveConfig
     public static BrushCurveConfig BalancedBoard() => new()
     {
         EnableVelocityPressure = true,
+        StabilityPercent = 34.0,
         DebouncePasses = 2,
         MinSampleDistance = 3.0,
         OutlineSmoothPasses = 2,
@@ -216,6 +235,7 @@ public sealed class BrushCurveConfig
     public static BrushCurveConfig SeewoClassic() => new()
     {
         EnableVelocityPressure = true,
+        StabilityPercent = 33.0,
         DebouncePasses = 2,
         MinSampleDistance = 3.2,
         OutlineSmoothPasses = 2,
@@ -230,6 +250,7 @@ public sealed class BrushCurveConfig
     public static BrushCurveConfig SharpCalligraphy() => new()
     {
         EnableVelocityPressure = true,
+        StabilityPercent = 30.0,
         DebouncePasses = 2,
         MinSampleDistance = 2.6,
         OutlineSmoothPasses = 2,
@@ -244,6 +265,7 @@ public sealed class BrushCurveConfig
     public static BrushCurveConfig AntiShakeSmooth() => new()
     {
         EnableVelocityPressure = true,
+        StabilityPercent = 82.0,
         DebouncePasses = 5,
         MinSampleDistance = 4.5,
         OutlineSmoothPasses = 3,
@@ -258,6 +280,7 @@ public sealed class BrushCurveConfig
     public static BrushCurveConfig FastFlick() => new()
     {
         EnableVelocityPressure = true,
+        StabilityPercent = 16.0,
         DebouncePasses = 1,
         MinSampleDistance = 2.2,
         OutlineSmoothPasses = 2,
@@ -389,7 +412,14 @@ public sealed class AppSettings
     public TouchWingPlacementMode TouchWingMode { get; set; } = TouchWingPlacementMode.None;
     public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
     public double HighlighterOpacity { get; set; } = 0.42;
+    /// <summary>悬浮底栏/侧翼整体缩放比例 (0.75 ~ 1.45)</summary>
     public double DockScaleFactor { get; set; } = 1.0;
+    /// <summary>工具栏与按钮文字大小 (9 ~ 18 px)</summary>
+    public double UiFontSize { get; set; } = 12.0;
+    /// <summary>工具栏图标尺寸 (13 ~ 28 px)</summary>
+    public double UiIconSize { get; set; } = 18.0;
+    /// <summary>图标包样式（5 套可选）</summary>
+    public IconPackStyle IconPack { get; set; } = IconPackStyle.FluentRegular;
     public double DockOpacity { get; set; } = 1.0;
     public bool ShowStatusBadge { get; set; } = false;
     /// <summary>是否在左上角显示实时系统性能监测浮窗（CPU / 系统内存 / 本软件内存 / FPS）</summary>

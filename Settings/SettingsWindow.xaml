@@ -150,7 +150,7 @@
                     </ToggleButton>
 
                     <!-- 主导航列表 -->
-                    <StackPanel>
+                    <StackPanel x:Name="SidebarNavPanel">
                         <ToggleButton x:Name="NavHome" IsChecked="True" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Home">
                             <StackPanel Orientation="Horizontal">
                                 <ic:SymbolIcon Symbol="Home" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
@@ -399,10 +399,10 @@
                                             <RowDefinition Height="32"/>
                                         </Grid.RowDefinitions>
 
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="拉普拉斯去抖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="DebouncePassesSlider" Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="6" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BrushSlider_Changed"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="StabilityPercentSlider" Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="BrushSlider_Changed"/>
                                         <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
-                                            <TextBlock x:Name="DebouncePassesText" Text="2 轮" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                            <TextBlock x:Name="StabilityPercentText" Text="33%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
 
                                         <TextBlock Grid.Row="1" Grid.Column="0" Text="采样间距去抖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
@@ -947,6 +947,24 @@
                                             <StackPanel Orientation="Horizontal"><Ellipse Width="10" Height="10" Fill="#FF1C1634" Stroke="#FFA855F7" StrokeThickness="1.5" Margin="0,0,6,0"/><TextBlock Text="星云暮紫"/></StackPanel>
                                         </ToggleButton>
                                     </UniformGrid>
+                                    <TextBlock Text="图标包样式（5 套可选 · 含多彩分色与霓虹微光）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
+                                    <UniformGrid Columns="5" Margin="0,0,0,12">
+                                        <ToggleButton x:Name="IconPackFluentRegularBtn" Style="{StaticResource ToolToggleStyle}" Tag="FluentRegular" Click="IconPack_Click" ToolTip="微软 Fluent 线性轮廓图标">
+                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="InkingTool" IconVariant="Regular" FontSize="13" Margin="0,0,5,0"/><TextBlock Text="Fluent 线性"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="IconPackFluentFilledBtn" Style="{StaticResource ToolToggleStyle}" Tag="FluentFilled" Click="IconPack_Click" ToolTip="微软 Fluent 实心填充图标">
+                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="InkingTool" IconVariant="Filled" FontSize="13" Margin="0,0,5,0"/><TextBlock Text="Fluent 填充"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="IconPackColorfulClassBtn" Style="{StaticResource ToolToggleStyle}" Tag="ColorfulClass" Click="IconPack_Click" ToolTip="按功能语义分色的教室大屏高辨识图标">
+                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="InkingTool" IconVariant="Filled" FontSize="13" Foreground="#FFEF4444" Margin="0,0,5,0"/><TextBlock Text="多彩课堂"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="IconPackNeonGlowBtn" Style="{StaticResource ToolToggleStyle}" Tag="NeonGlow" Click="IconPack_Click" ToolTip="荧光外发光霓虹图标">
+                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="Sparkle" IconVariant="Filled" FontSize="13" Foreground="#FF38BDF8" Margin="0,0,5,0"/><TextBlock Text="霓虹微光"/></StackPanel>
+                                        </ToggleButton>
+                                        <ToggleButton x:Name="IconPackMinimalMonoBtn" Style="{StaticResource ToolToggleStyle}" Tag="MinimalMono" Click="IconPack_Click" ToolTip="超细轻量几何图标">
+                                            <StackPanel Orientation="Horizontal"><ic:SymbolIcon Symbol="Shapes" IconVariant="Light" FontSize="13" Margin="0,0,5,0"/><TextBlock Text="极简几何"/></StackPanel>
+                                        </ToggleButton>
+                                    </UniformGrid>
                                     <Grid Margin="0,0,0,10">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="120"/>
@@ -958,29 +976,43 @@
                                             <RowDefinition Height="32"/>
                                             <RowDefinition Height="32"/>
                                             <RowDefinition Height="32"/>
+                                            <RowDefinition Height="32"/>
+                                            <RowDefinition Height="32"/>
                                         </Grid.RowDefinitions>
 
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="底栏缩放比例" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="DockScaleSlider" Grid.Row="0" Grid.Column="1" Minimum="0.80" Maximum="1.25" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="UI 整体缩放" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockScaleSlider" Grid.Row="0" Grid.Column="1" Minimum="0.75" Maximum="1.45" ValueChanged="DockAppearanceSlider_Changed"/>
                                         <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="DockScaleText" Text="100%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
 
-                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="底栏不透明度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="DockOpacitySlider" Grid.Row="1" Grid.Column="1" Minimum="0.65" Maximum="1.00" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="工具栏字体大小" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="UiFontSizeSlider" Grid.Row="1" Grid.Column="1" Minimum="9" Maximum="18" IsSnapToTickEnabled="True" TickFrequency="0.5" ValueChanged="DockAppearanceSlider_Changed"/>
                                         <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="UiFontSizeText" Text="12.0 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="工具图标大小" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="UiIconSizeSlider" Grid.Row="2" Grid.Column="1" Minimum="13" Maximum="28" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="UiIconSizeText" Text="18 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+
+                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="底栏不透明度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockOpacitySlider" Grid.Row="3" Grid.Column="1" Minimum="0.65" Maximum="1.00" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="3" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="DockOpacityText" Text="100%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
 
-                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="底栏圆角弧度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="DockCornerRadiusSlider" Grid.Row="2" Grid.Column="1" Minimum="10" Maximum="28" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="DockAppearanceSlider_Changed"/>
-                                        <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock Grid.Row="4" Grid.Column="0" Text="底栏圆角弧度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockCornerRadiusSlider" Grid.Row="4" Grid.Column="1" Minimum="10" Maximum="28" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="4" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="DockCornerRadiusText" Text="18 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
 
-                                        <TextBlock Grid.Row="3" Grid.Column="0" Text="吸附距底高度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="DockBottomMarginSlider" Grid.Row="3" Grid.Column="1" Minimum="4" Maximum="240" IsSnapToTickEnabled="True" TickFrequency="2" ValueChanged="DockAppearanceSlider_Changed"/>
-                                        <Border Grid.Row="3" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock Grid.Row="5" Grid.Column="0" Text="吸附距底高度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                        <Slider x:Name="DockBottomMarginSlider" Grid.Row="5" Grid.Column="1" Minimum="4" Maximum="240" IsSnapToTickEnabled="True" TickFrequency="2" ValueChanged="DockAppearanceSlider_Changed"/>
+                                        <Border Grid.Row="5" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="DockBottomMarginText" Text="22 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
                                     </Grid>

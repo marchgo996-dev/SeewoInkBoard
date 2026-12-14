@@ -646,9 +646,15 @@ public partial class MainWindow : Window
         if (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived))
             MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
 
-        double scale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         DockScale.ScaleX = scale;
         DockScale.ScaleY = scale;
+        LeftWingScale.ScaleX = scale;
+        LeftWingScale.ScaleY = scale;
+        RightWingScale.ScaleX = scale;
+        RightWingScale.ScaleY = scale;
+        LassoBarScale.ScaleX = scale;
+        LassoBarScale.ScaleY = scale;
         StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
         UpdatePerfMonitorVisibility();
 
@@ -672,30 +678,13 @@ public partial class MainWindow : Window
 
     private void ApplyDockLabelMode()
     {
-        bool showLabels = _settings.ShowDockButtonLabels;
-        Visibility labelVis = showLabels ? Visibility.Visible : Visibility.Collapsed;
-        double btnH = showLabels ? 48.0 : 42.0;
-        double btnW = showLabels ? 48.0 : 44.0;
-
-        foreach (var panel in new[] { DockCapsule1Panel, DockCapsule2Panel })
-        {
-            foreach (var child in panel.Children)
-            {
-                if (child is ButtonBase btn)
-                {
-                    btn.Height = btnH;
-                    btn.Width = btnW;
-                    if (btn.Content is StackPanel sp)
-                    {
-                        foreach (var item in sp.Children)
-                        {
-                            if (item is TextBlock tb)
-                                tb.Visibility = labelVis;
-                        }
-                    }
-                }
-            }
-        }
+        IconPackManager.ApplyDockMetricsAndIcons(
+            _settings,
+            [DockCapsule1Panel, DockCapsule2Panel],
+            [LeftTouchWing, RightTouchWing, LassoActionBar],
+            PageIndicatorText,
+            PptPageIndicatorText);
+        IconPackManager.ApplyIconPackOnly(PenPopover, _settings.IconPack);
     }
 
     private void ApplyDockDimming(bool isHovered)
@@ -837,7 +826,7 @@ public partial class MainWindow : Window
             return;
 
         DockContainer.UpdateLayout();
-        double scale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         double dockW = (DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860) * scale;
         double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
 
@@ -924,7 +913,7 @@ public partial class MainWindow : Window
             else
             {
                 DockContainer.UpdateLayout();
-                double scale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+                double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
                 double dockW = (DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860) * scale;
                 double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
                 double left = Canvas.GetLeft(DockContainer);
@@ -1506,7 +1495,7 @@ public partial class MainWindow : Window
         var b = _settings.Brush;
         PopTipSlider.Value = Math.Clamp(b.EndTaperStrength, 0, 0.97);
         PopPressureSlider.Value = Math.Clamp(b.VelocitySensitivity, 0.4, 2.4);
-        PopStabilitySlider.Value = Math.Clamp(b.DebouncePasses, 0, 6);
+        PopStabilitySlider.Value = Math.Clamp(b.StabilityPercent, 0.0, 100.0);
         PopChkHoldShape.IsChecked = _settings.ShapeRecognition.Enabled;
         PopChkRecognizeLine.IsChecked = _settings.ShapeRecognition.RecognizeLine;
         PopChkRecognizeShapes.IsChecked = _settings.ShapeRecognition.RecognizeShapes;
@@ -1530,7 +1519,7 @@ public partial class MainWindow : Window
 
         PopTipValueText.Text = $"{Math.Round(b.EndTaperStrength * 100)}%";
         PopPressureValueText.Text = $"{Math.Round(((b.VelocitySensitivity - 0.4) / 2.0) * 100)}%";
-        PopStabilityValueText.Text = $"{Math.Round((b.DebouncePasses / 6.0) * 100)}%";
+        PopStabilityValueText.Text = $"{Math.Round(b.StabilityPercent)}%";
         RefreshPenPopoverPreview();
     }
 
@@ -1735,10 +1724,11 @@ public partial class MainWindow : Window
         if (!_isUiReady) return;
         _settings.Brush.EndTaperStrength = PopTipSlider.Value;
         _settings.Brush.VelocitySensitivity = PopPressureSlider.Value;
-        _settings.Brush.DebouncePasses = (int)Math.Round(PopStabilitySlider.Value);
+        _settings.Brush.StabilityPercent = Math.Round(PopStabilitySlider.Value);
+        _settings.Brush.DebouncePasses = (int)Math.Round(_settings.Brush.StabilityPercent / 100.0 * 6.0);
         PopTipValueText.Text = $"{Math.Round(_settings.Brush.EndTaperStrength * 100)}%";
         PopPressureValueText.Text = $"{Math.Round(((_settings.Brush.VelocitySensitivity - 0.4) / 2.0) * 100)}%";
-        PopStabilityValueText.Text = $"{Math.Round((_settings.Brush.DebouncePasses / 6.0) * 100)}%";
+        PopStabilityValueText.Text = $"{Math.Round(_settings.Brush.StabilityPercent)}%";
         RefreshPenPopoverPreview();
         SettingsPersistence.Save(_settings);
     }
@@ -1949,7 +1939,7 @@ public partial class MainWindow : Window
         LassoActionBar.Visibility = Visibility.Collapsed;
         _phoneCastWindow?.Hide();
 
-        double curScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        double curScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         var shrink = new DoubleAnimation(curScale, curScale * 0.85, TimeSpan.FromMilliseconds(160))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
@@ -2110,7 +2100,7 @@ public partial class MainWindow : Window
         UpdateMediaSplitLayout();
         ApplyToolMode(_toolBeforeCollapse);
 
-        double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         var grow = new DoubleAnimation(targetScale * 0.88, targetScale, TimeSpan.FromMilliseconds(220))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
@@ -2401,7 +2391,7 @@ public partial class MainWindow : Window
     {
         _isDockCompactMode = !_isDockCompactMode;
         ApplyDockCompactMode();
-        double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.80, 1.25);
+        double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
         var pulse = new DoubleAnimation(targetScale * 0.94, targetScale, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
         DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);

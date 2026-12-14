@@ -76,6 +76,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private Pen? _cachedLaserInnerPen;
     private Pen? _cachedLaserBodyPen;
     private SolidColorBrush? _cachedLaserMainBrush;
+    private SolidColorBrush? _cachedLaserCoreBrush;
     private Pen? _cachedLaserCorePen;
     private RadialGradientBrush? _cachedLaserDotBrush;
 
@@ -2706,16 +2707,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void EnsureLaserResources(Color c, double thickness, double intensity, double spread)
     {
-        double baseW = Math.Max(3.5, thickness);
+        double baseW = Math.Max(1.2, thickness);
         var key = (c, Math.Round(baseW, 2), Math.Round(intensity, 2), Math.Round(spread, 2));
-        if (_cachedLaserMainBrush != null && _cachedLaserKey == key)
+        if (_cachedLaserMainBrush != null && _cachedLaserCoreBrush != null && _cachedLaserKey == key)
             return;
 
         _cachedLaserKey = key;
 
         var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(56 * intensity, 0, 255), c.R, c.G, c.B));
         outerBrush.Freeze();
-        _cachedLaserOuterPen = new Pen(outerBrush, baseW * (2.15 + spread * 1.15))
+        _cachedLaserOuterPen = new Pen(outerBrush, baseW * (2.05 + spread * 1.10))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
@@ -2723,7 +2724,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(132 * intensity, 0, 255), c.R, c.G, c.B));
         innerBrush.Freeze();
-        _cachedLaserInnerPen = new Pen(innerBrush, baseW * (1.35 + spread * 0.46))
+        _cachedLaserInnerPen = new Pen(innerBrush, baseW * (1.28 + spread * 0.44))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
@@ -2732,7 +2733,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _cachedLaserMainBrush = new SolidColorBrush(c);
         _cachedLaserMainBrush.Freeze();
 
-        _cachedLaserBodyPen = new Pen(_cachedLaserMainBrush, baseW * 0.94)
+        _cachedLaserBodyPen = new Pen(_cachedLaserMainBrush, baseW * 0.96)
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
@@ -2743,7 +2744,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
         byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.92, 0, 255);
         var coreBrush = new SolidColorBrush(Color.FromArgb(248, hr, hg, hb));
         coreBrush.Freeze();
-        _cachedLaserCorePen = new Pen(coreBrush, Math.Clamp(baseW * 0.42, 1.8, 5.2))
+        _cachedLaserCoreBrush = coreBrush;
+
+        double coreScale = Math.Clamp(0.22 + (baseW - 1.5) * 0.011, 0.20, 0.36);
+        _cachedLaserCorePen = new Pen(coreBrush, Math.Max(0.32, baseW * coreScale))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
@@ -2786,12 +2790,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (total == 0)
             return;
 
-        // 统一中轴线路径：外晕、荧光主干、高光白芯共用同一条连续 Bezier 路径，全程严丝合缝零偏移、零短截
+        // 实时重算带笔锋变宽主体 + 同源中心光晕 + 按粗细自适应缩细的白芯
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         EnsureLaserResources(_activeStroke.Color, _activeStroke.BaseThickness, intensity, spread);
+        SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: true);
 
-        Geometry? centerGeo = BuildSmoothCenterGeometry(_activeStroke.RawPoints);
+        var pts = _activeStroke.SmoothedPoints.Count >= 1 ? _activeStroke.SmoothedPoints : _activeStroke.RawPoints;
+        Geometry? centerGeo = BuildSmoothCenterGeometry(pts);
         if (centerGeo == null)
             return;
 
@@ -2808,18 +2814,26 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         using (var bdc = _activeLaserLiveBody.RenderOpen())
         {
-            bdc.DrawGeometry(null, _cachedLaserBodyPen, centerGeo);
+            if (_activeStroke.CachedGeometry != null)
+                bdc.DrawGeometry(_cachedLaserMainBrush, null, _activeStroke.CachedGeometry);
+            else
+                bdc.DrawGeometry(null, _cachedLaserBodyPen, centerGeo);
+
             if (intensity > 0.01)
             {
-                Point tip = _activeStroke.RawPoints[^1].Position;
-                double tipR = Math.Max(_activeStroke.BaseThickness * (0.95 + spread * 0.42), 5.0);
+                Point tip = pts[^1].Position;
+                double tipR = Math.Max(_activeStroke.BaseThickness * (0.95 + spread * 0.42), 4.0);
                 bdc.DrawEllipse(_cachedLaserDotBrush, null, tip, tipR, tipR);
             }
         }
 
         using (var cdc = _activeLaserLiveCore.RenderOpen())
         {
-            cdc.DrawGeometry(null, _cachedLaserCorePen, centerGeo);
+            Geometry? coreGeo = GetLaserCalligraphicCoreGeometry(_activeStroke);
+            if (coreGeo != null)
+                cdc.DrawGeometry(_cachedLaserCoreBrush, null, coreGeo);
+            else
+                cdc.DrawGeometry(null, _cachedLaserCorePen, centerGeo);
         }
     }
 
@@ -2871,9 +2885,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (pts.Count == 0)
             return null;
 
+        return BuildSmoothCenterGeometry(pts);
+    }
+
+    private static Geometry? GetLaserCalligraphicCoreGeometry(InkStrokeData stroke)
+    {
+        var pts = stroke.SmoothedPoints.Count >= 1 ? stroke.SmoothedPoints : stroke.RawPoints;
+        if (pts.Count == 0)
+            return null;
+
+        double baseW = Math.Max(1.2, stroke.BaseThickness);
+        double coreScale = Math.Clamp(0.22 + (baseW - 1.5) * 0.011, 0.20, 0.36);
+        double minFloor = Math.Clamp(baseW * 0.025, 0.04, 0.20);
+        int outlinePasses = stroke.CurveConfig.StabilityPercent < 5.0
+            ? 0
+            : Math.Clamp((int)Math.Round(stroke.CurveConfig.OutlineSmoothPasses * (0.45 + Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 0.85)), 0, 5);
+
         if (stroke.CachedLaserCoreGeometry == null || stroke.CachedLaserCorePointCount != pts.Count)
         {
-            stroke.CachedLaserCoreGeometry = BuildSmoothCenterGeometry(pts);
+            stroke.CachedLaserCoreGeometry = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, coreScale, minFloor, outlinePasses);
             stroke.CachedLaserCorePointCount = pts.Count;
         }
         return stroke.CachedLaserCoreGeometry;
@@ -2906,11 +2936,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
             DrawLaserStrokeHalo(dc, stroke, trimCoreTail);
         }
 
-        Geometry? geo = GetUnifiedLaserCenterGeometry(stroke);
-        if (geo != null)
+        if (stroke.IsShape)
         {
-            dc.DrawGeometry(null, _cachedLaserBodyPen, geo);
+            if (stroke.CachedGeometry != null)
+                dc.DrawGeometry(null, _cachedLaserBodyPen, stroke.CachedGeometry);
+            return;
         }
+
+        if (stroke.CachedGeometry == null)
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: true);
+
+        if (stroke.CachedGeometry != null)
+            dc.DrawGeometry(_cachedLaserMainBrush, null, stroke.CachedGeometry);
     }
 
     private void DrawLaserStrokeCore(DrawingContext dc, InkStrokeData stroke, bool trimCoreTail)
@@ -2919,11 +2956,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         EnsureLaserResources(stroke.Color, stroke.BaseThickness, intensity, spread);
 
-        Geometry? geo = GetUnifiedLaserCenterGeometry(stroke);
-        if (geo != null)
+        if (stroke.IsShape)
         {
-            dc.DrawGeometry(null, _cachedLaserCorePen, geo);
+            if (stroke.CachedGeometry != null)
+                dc.DrawGeometry(null, _cachedLaserCorePen, stroke.CachedGeometry);
+            return;
         }
+
+        Geometry? coreGeo = GetLaserCalligraphicCoreGeometry(stroke);
+        if (coreGeo != null)
+            dc.DrawGeometry(_cachedLaserCoreBrush, null, coreGeo);
     }
 
     private static Geometry? BuildSmoothCenterGeometry(List<InkSamplePoint> pts)
