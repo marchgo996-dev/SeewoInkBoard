@@ -704,7 +704,7 @@ public partial class MainWindow
     private void BtnOpenStickers_Click(object sender, RoutedEventArgs e)
     {
         bool show = StickerPopover.Visibility != Visibility.Visible;
-        CloseAllPopovers();
+        CloseAllPopovers(immediate: show);
         if (show)
         {
             _isStickerLibEditMode = false;

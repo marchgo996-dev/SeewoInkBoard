@@ -173,11 +173,13 @@ public partial class MainWindow : Window
     private Button? _longPressSwatch;
     private bool _colorLongPressFired;
 
-    // Dock dragging state
+    // Dock dragging & animation state
     private bool _isDraggingDock;
     private Point _dockDragStartMouse;
     private double _dockStartLeft;
-    private double _dockStartTop;
+    private double _dockStartBottom;
+    private int _dockSnapAnimVersion;
+    private readonly Dictionary<Border, int> _popoverAnimGen = new();
 
     private static readonly SolidColorBrush ScreenHitBrush = new(Color.FromArgb(1, 0, 0, 0));
 
@@ -650,6 +652,8 @@ public partial class MainWindow : Window
             MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
 
         double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
+        DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        DockScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
         DockScale.ScaleX = scale;
         DockScale.ScaleY = scale;
         LeftWingScale.ScaleX = scale;
@@ -840,6 +844,7 @@ public partial class MainWindow : Window
         Canvas.SetTop(DockContainer, double.NaN);
         Canvas.SetBottom(DockContainer, bottomMargin);
 
+        int animVer = ++_dockSnapAnimVersion;
         double currentLeft = Canvas.GetLeft(DockContainer);
         if (!animate || double.IsNaN(currentLeft))
         {
@@ -856,7 +861,11 @@ public partial class MainWindow : Window
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
             FillBehavior = FillBehavior.Stop
         };
-        anim.Completed += (_, _) => Canvas.SetLeft(DockContainer, targetLeft);
+        anim.Completed += (_, _) =>
+        {
+            if (animVer == _dockSnapAnimVersion)
+                Canvas.SetLeft(DockContainer, targetLeft);
+        };
         DockContainer.BeginAnimation(Canvas.LeftProperty, anim);
     }
 
@@ -955,13 +964,29 @@ public partial class MainWindow : Window
             panel.Children.Add(items[i]);
     }
 
-    private static void ShowPopoverAnimated(Border popover)
+    private void ShowPopoverAnimated(Border popover)
     {
+        // 强制保持 DockContainer 以 Canvas.Bottom 锚定，防止弹出图形等高面板时将底部工具栏向下推沉
+        EnsureDockAnchoredAtBottom();
+
+        int gen = _popoverAnimGen.TryGetValue(popover, out int prev) ? prev + 1 : 1;
+        _popoverAnimGen[popover] = gen;
+
+        popover.BeginAnimation(OpacityProperty, null);
         popover.Visibility = Visibility.Visible;
         popover.Opacity = 0;
 
         var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.Stop
+        };
+        fade.Completed += (_, _) =>
+        {
+            if (_popoverAnimGen.TryGetValue(popover, out int cur) && cur == gen)
+                popover.Opacity = 1;
+        };
         popover.BeginAnimation(OpacityProperty, fade);
 
         if (popover.RenderTransform is not TransformGroup tg || tg.Children.Count < 2)
@@ -974,21 +999,60 @@ public partial class MainWindow : Window
 
         if (tg.Children[0] is ScaleTransform st)
         {
-            var scaleAnim = new DoubleAnimation(0.96, 1.0, TimeSpan.FromMilliseconds(175)) { EasingFunction = ease };
+            var scaleAnim = new DoubleAnimation(0.96, 1.0, TimeSpan.FromMilliseconds(175))
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.Stop
+            };
+            st.ScaleX = 1.0;
+            st.ScaleY = 1.0;
             st.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
             st.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
         }
         if (tg.Children[1] is TranslateTransform tt)
         {
-            var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(175)) { EasingFunction = ease };
+            var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(175))
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.Stop
+            };
+            tt.Y = 0;
             tt.BeginAnimation(TranslateTransform.YProperty, slide);
         }
     }
 
-    private static void HidePopoverAnimated(Border popover)
+    private void EnsureDockAnchoredAtBottom()
     {
+        double top = Canvas.GetTop(DockContainer);
+        if (!double.IsNaN(top))
+        {
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            double dockH = DockContainer.ActualHeight > 0 ? DockContainer.ActualHeight : 64;
+            double convertedBottom = Math.Max(8.0, h - top - dockH);
+            Canvas.SetTop(DockContainer, double.NaN);
+            Canvas.SetBottom(DockContainer, convertedBottom);
+        }
+        else if (double.IsNaN(Canvas.GetBottom(DockContainer)))
+        {
+            Canvas.SetBottom(DockContainer, Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0));
+        }
+    }
+
+    private void HidePopoverAnimated(Border popover, bool immediate = false)
+    {
+        int gen = _popoverAnimGen.TryGetValue(popover, out int prev) ? prev + 1 : 1;
+        _popoverAnimGen[popover] = gen;
+
         if (popover.Visibility != Visibility.Visible)
             return;
+
+        if (immediate)
+        {
+            popover.BeginAnimation(OpacityProperty, null);
+            popover.Opacity = 1;
+            popover.Visibility = Visibility.Collapsed;
+            return;
+        }
 
         var fade = new DoubleAnimation(popover.Opacity, 0, TimeSpan.FromMilliseconds(130))
         {
@@ -996,7 +1060,7 @@ public partial class MainWindow : Window
         };
         fade.Completed += (_, _) =>
         {
-            if (popover.Opacity < 0.05)
+            if (_popoverAnimGen.TryGetValue(popover, out int cur) && cur == gen)
                 popover.Visibility = Visibility.Collapsed;
         };
         popover.BeginAnimation(OpacityProperty, fade);
@@ -1048,7 +1112,7 @@ public partial class MainWindow : Window
             ApplyBoardAndDisplaySettings();
             SyncPenPopoverFromSettings();
             ApplyToolbarTheme(_settings.ToolbarTheme);
-            SnapDockToEdge(_settings.DockSnapMode, animate: true);
+            SnapDockToEdge(_settings.DockSnapMode, animate: false);
             SettingsPersistence.Save(_settings);
             UpdateStatusBadge();
         };
@@ -1237,14 +1301,14 @@ public partial class MainWindow : Window
             : (TryFindResource("AccentBrush") as Brush ?? Brushes.DodgerBlue);
     }
 
-    private void CloseAllPopovers()
+    private void CloseAllPopovers(bool immediate = false)
     {
-        HidePopoverAnimated(PenPopover);
-        HidePopoverAnimated(ShapePopover);
-        HidePopoverAnimated(BgPopover);
-        HidePopoverAnimated(ToolsPopover);
-        HidePopoverAnimated(StickerPopover);
-        HidePopoverAnimated(AddPageTemplatePopover);
+        HidePopoverAnimated(PenPopover, immediate);
+        HidePopoverAnimated(ShapePopover, immediate);
+        HidePopoverAnimated(BgPopover, immediate);
+        HidePopoverAnimated(ToolsPopover, immediate);
+        HidePopoverAnimated(StickerPopover, immediate);
+        HidePopoverAnimated(AddPageTemplatePopover, immediate);
         BtnBackgroundPanel.IsChecked = false;
         BtnStickersDock.IsChecked = false;
         BtnTools.IsChecked = false;
@@ -1318,7 +1382,7 @@ public partial class MainWindow : Window
         if (wasPen)
         {
             bool show = PenPopover.Visibility != Visibility.Visible;
-            CloseAllPopovers();
+            CloseAllPopovers(immediate: show);
             if (show)
             {
                 PenPopoverScroll.ScrollToTop();
@@ -1346,7 +1410,7 @@ public partial class MainWindow : Window
 
         // 再点一下图形：打开图形与函数选择界面
         bool show = ShapePopover.Visibility != Visibility.Visible;
-        CloseAllPopovers();
+        CloseAllPopovers(immediate: show);
         if (show)
             ShowPopoverAnimated(ShapePopover);
         BtnShape.IsChecked = true;
@@ -1356,7 +1420,7 @@ public partial class MainWindow : Window
     {
         if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         bool show = ToolsPopover.Visibility != Visibility.Visible;
-        CloseAllPopovers();
+        CloseAllPopovers(immediate: show);
         if (show)
         {
             UpdateToolsMemoryBadge();
@@ -1500,7 +1564,7 @@ public partial class MainWindow : Window
     {
         if (InkCanvas.HasSelection) InkCanvas.ClearSelection();
         bool show = BgPopover.Visibility != Visibility.Visible;
-        CloseAllPopovers();
+        CloseAllPopovers(immediate: show);
         if (show)
             ShowPopoverAnimated(BgPopover);
         BtnBackgroundPanel.IsChecked = show;
@@ -2213,9 +2277,12 @@ public partial class MainWindow : Window
         ApplyToolMode(_toolBeforeCollapse);
 
         double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
+        DockScale.ScaleX = targetScale;
+        DockScale.ScaleY = targetScale;
         var grow = new DoubleAnimation(targetScale * 0.88, targetScale, TimeSpan.FromMilliseconds(220))
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop
         };
         var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200));
         DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
@@ -2444,21 +2511,18 @@ public partial class MainWindow : Window
     {
         _isDraggingDock = true;
         _dockDragMoved = false;
+        ++_dockSnapAnimVersion;
         DockContainer.BeginAnimation(Canvas.LeftProperty, null);
         _dockDragStartMouse = e.GetPosition(UiOverlayCanvas);
 
+        EnsureDockAnchoredAtBottom();
         double left = Canvas.GetLeft(DockContainer);
         if (double.IsNaN(left)) left = 200;
-        double top = Canvas.GetTop(DockContainer);
-        if (double.IsNaN(top))
-        {
-            double bottom = Canvas.GetBottom(DockContainer);
-            if (double.IsNaN(bottom)) bottom = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
-            top = ActualHeight - DockContainer.ActualHeight - bottom;
-        }
+        double bottom = Canvas.GetBottom(DockContainer);
+        if (double.IsNaN(bottom)) bottom = Math.Clamp(_settings.DockBottomMargin, 4.0, 240.0);
 
         _dockStartLeft = left;
-        _dockStartTop = top;
+        _dockStartBottom = bottom;
         DockDragHandle.CaptureMouse();
         e.Handled = true;
     }
@@ -2472,10 +2536,7 @@ public partial class MainWindow : Window
         double dx = pos.X - _dockDragStartMouse.X;
         double dy = pos.Y - _dockDragStartMouse.Y;
         if (!_dockDragMoved && (dx * dx + dy * dy) > 25.0)
-        {
             _dockDragMoved = true;
-            Canvas.SetBottom(DockContainer, double.NaN);
-        }
 
         if (!_dockDragMoved)
             return;
@@ -2487,12 +2548,12 @@ public partial class MainWindow : Window
         double screenH = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
 
         double newLeft = ClampDockLeft(_dockStartLeft + dx, scale, rawW, screenW);
-        double minTop = 8.0 - rawH * (1.0 - scale);
-        double maxTop = Math.Max(minTop, screenH - rawH - 8.0);
-        double newTop = Math.Clamp(_dockStartTop + dy, minTop, maxTop);
+        double maxBottom = Math.Max(8.0, screenH - rawH * scale - 8.0);
+        double newBottom = Math.Clamp(_dockStartBottom - dy, 8.0, maxBottom);
 
+        Canvas.SetTop(DockContainer, double.NaN);
         Canvas.SetLeft(DockContainer, newLeft);
-        Canvas.SetTop(DockContainer, newTop);
+        Canvas.SetBottom(DockContainer, newBottom);
     }
 
     private void DockDragHandle_MouseUp(object sender, MouseButtonEventArgs e)
@@ -2512,8 +2573,14 @@ public partial class MainWindow : Window
         _isDockCompactMode = !_isDockCompactMode;
         ApplyDockCompactMode();
         double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
+        DockScale.ScaleX = targetScale;
+        DockScale.ScaleY = targetScale;
         var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
-        var pulse = new DoubleAnimation(targetScale * 0.94, targetScale, TimeSpan.FromMilliseconds(200)) { EasingFunction = ease };
+        var pulse = new DoubleAnimation(targetScale * 0.94, targetScale, TimeSpan.FromMilliseconds(200))
+        {
+            EasingFunction = ease,
+            FillBehavior = FillBehavior.Stop
+        };
         DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);
         DockScale.BeginAnimation(ScaleTransform.ScaleYProperty, pulse);
         ShowToast(_isDockCompactMode ? "极简模式（仅保留 Logo · 鼠标 · 画笔 · 橡皮）" : "已恢复完整工具栏");

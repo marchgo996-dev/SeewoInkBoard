@@ -16,6 +16,7 @@ public static class TouchScrollHelper
     {
         public bool IsPressed;
         public bool IsDragging;
+        public bool SuppressNextClick;
         public Point StartPoint;
         public double StartOffset;
     }
@@ -25,8 +26,6 @@ public static class TouchScrollHelper
 
     private static readonly DependencyProperty DragStateProperty =
         DependencyProperty.RegisterAttached("DragState", typeof(DragState), typeof(TouchScrollHelper), new PropertyMetadata(null));
-
-    private static bool _suppressNextClick;
 
     public static void AttachToTree(DependencyObject root)
     {
@@ -69,8 +68,9 @@ public static class TouchScrollHelper
         var state = new DragState();
         sv.SetValue(DragStateProperty, state);
 
-        sv.PreviewMouseLeftButtonDown += (s, e) =>
+        sv.PreviewMouseLeftButtonDown += (_, e) =>
         {
+            state.SuppressNextClick = false;
             if (IsInteractiveInput(e.OriginalSource as DependencyObject))
                 return;
             state.IsPressed = true;
@@ -79,7 +79,7 @@ public static class TouchScrollHelper
             state.StartOffset = sv.VerticalOffset;
         };
 
-        sv.PreviewMouseMove += (s, e) =>
+        sv.PreviewMouseMove += (_, e) =>
         {
             if (!state.IsPressed) return;
             if (e.LeftButton != MouseButtonState.Pressed)
@@ -104,7 +104,7 @@ public static class TouchScrollHelper
             }
         };
 
-        sv.PreviewMouseLeftButtonUp += (s, e) =>
+        sv.PreviewMouseLeftButtonUp += (_, e) =>
         {
             if (!state.IsPressed) return;
             bool wasDragging = state.IsDragging;
@@ -114,18 +114,24 @@ public static class TouchScrollHelper
                 sv.ReleaseMouseCapture();
             if (wasDragging)
             {
-                _suppressNextClick = true;
+                state.SuppressNextClick = true;
                 e.Handled = true;
-                sv.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => _suppressNextClick = false);
+                sv.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => state.SuppressNextClick = false);
             }
+        };
+
+        sv.LostMouseCapture += (_, _) =>
+        {
+            state.IsPressed = false;
+            state.IsDragging = false;
         };
 
         sv.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, ev) =>
         {
-            if (_suppressNextClick)
+            if (state.SuppressNextClick)
             {
                 ev.Handled = true;
-                _suppressNextClick = false;
+                state.SuppressNextClick = false;
             }
         }), handledEventsToo: false);
     }

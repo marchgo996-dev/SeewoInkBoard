@@ -170,25 +170,62 @@ public partial class ColorPickerWindow : Window
         }
     }
 
+    private static readonly string CustomColorsFilePath = System.IO.Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "SeewoInkBoard",
+        "custom_colors.json");
+
+    private static List<string> LoadCustomColors()
+    {
+        try
+        {
+            if (System.IO.File.Exists(CustomColorsFilePath))
+            {
+                string json = System.IO.File.ReadAllText(CustomColorsFilePath);
+                var parsed = System.Text.Json.JsonSerializer.Deserialize<List<string>>(json);
+                if (parsed != null)
+                    return parsed;
+            }
+
+            var settings = Services.SettingsPersistence.Load();
+            return settings.CustomPaletteColors ?? new List<string>();
+        }
+        catch
+        {
+            return new List<string>();
+        }
+    }
+
+    private static void SaveCustomColors(List<string> list)
+    {
+        try
+        {
+            string? dir = System.IO.Path.GetDirectoryName(CustomColorsFilePath);
+            if (!string.IsNullOrEmpty(dir))
+                System.IO.Directory.CreateDirectory(dir);
+            string json = System.Text.Json.JsonSerializer.Serialize(list);
+            System.IO.File.WriteAllText(CustomColorsFilePath, json);
+        }
+        catch { }
+    }
+
     private void BtnAddCustomColor_Click(object sender, RoutedEventArgs e)
     {
         Color c = SelectedColor;
         string hex = $"#FF{c.R:X2}{c.G:X2}{c.B:X2}";
-        var settings = Services.SettingsPersistence.Load();
-        settings.CustomPaletteColors ??= new List<string>();
-        settings.CustomPaletteColors.RemoveAll(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase));
-        settings.CustomPaletteColors.Insert(0, hex);
-        if (settings.CustomPaletteColors.Count > 24)
-            settings.CustomPaletteColors.RemoveRange(24, settings.CustomPaletteColors.Count - 24);
-        Services.SettingsPersistence.Save(settings);
+        var list = LoadCustomColors();
+        list.RemoveAll(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase));
+        list.Insert(0, hex);
+        if (list.Count > 24)
+            list.RemoveRange(24, list.Count - 24);
+        SaveCustomColors(list);
         RebuildCustomColorsPanel();
     }
 
     private void RebuildCustomColorsPanel()
     {
         CustomColorsPanel.Children.Clear();
-        var settings = Services.SettingsPersistence.Load();
-        var list = settings.CustomPaletteColors ?? new List<string>();
+        var list = LoadCustomColors();
         if (list.Count == 0)
         {
             CustomColorsPanel.Children.Add(new TextBlock
@@ -217,9 +254,9 @@ public partial class ColorPickerWindow : Window
                 btn.Click += QuickColor_Click;
                 btn.MouseRightButtonUp += (_, _) =>
                 {
-                    var curSettings = Services.SettingsPersistence.Load();
-                    curSettings.CustomPaletteColors?.RemoveAll(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase));
-                    Services.SettingsPersistence.Save(curSettings);
+                    var curList = LoadCustomColors();
+                    curList.RemoveAll(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase));
+                    SaveCustomColors(curList);
                     RebuildCustomColorsPanel();
                 };
                 CustomColorsPanel.Children.Add(btn);

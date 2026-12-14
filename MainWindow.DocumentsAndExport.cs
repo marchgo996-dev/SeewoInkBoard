@@ -708,7 +708,7 @@ public partial class MainWindow
     private void BtnPdfAddPage_Click(object sender, RoutedEventArgs e)
     {
         bool show = AddPageTemplatePopover.Visibility != Visibility.Visible;
-        CloseAllPopovers();
+        CloseAllPopovers(immediate: show);
         if (show)
             ShowPopoverAnimated(AddPageTemplatePopover);
     }
@@ -867,7 +867,7 @@ public partial class MainWindow
                 BtnA4SplitMode.IsChecked = false;
                 _isPromptingFirstA4Page = true;
                 AddPagePromptTitle.Text = "选择第 1 页 A4 纸张底色与模板";
-                CloseAllPopovers();
+                CloseAllPopovers(immediate: true);
                 ShowPopoverAnimated(AddPageTemplatePopover);
                 return;
             }
@@ -983,7 +983,7 @@ public partial class MainWindow
             ? $"选择第 {_a4SheetBitmaps.Count + 1} 页 A4 纸张底色与模板"
             : "选择新页面纸张底色与模板";
         bool show = AddPageTemplatePopover.Visibility != Visibility.Visible;
-        CloseAllPopovers();
+        CloseAllPopovers(immediate: show);
         if (show)
             ShowPopoverAnimated(AddPageTemplatePopover);
     }
