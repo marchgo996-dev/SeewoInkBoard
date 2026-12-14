@@ -2826,13 +2826,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 bdc.DrawGeometry(_cachedLaserMainBrush, null, _activeStroke.CachedGeometry);
             else
                 bdc.DrawGeometry(null, _cachedLaserBodyPen, centerGeo);
-
-            if (intensity > 0.01)
-            {
-                Point tip = pts[^1].Position;
-                double tipR = Math.Max(_activeStroke.BaseThickness * (0.95 + spread * 0.42), 4.0);
-                bdc.DrawEllipse(_cachedLaserDotBrush, null, tip, tipR, tipR);
-            }
         }
 
         using (var cdc = _activeLaserLiveCore.RenderOpen())
