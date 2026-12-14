@@ -276,6 +276,7 @@ public partial class SettingsWindow : Window
         NavLaser.IsChecked = tag == "Laser";
         NavWhiteboard.IsChecked = tag == "Whiteboard";
         NavInteraction.IsChecked = tag == "Interaction";
+        NavTouch.IsChecked = tag == "Touch";
         NavAutomation.IsChecked = tag == "Automation";
         NavAbout.IsChecked = tag == "About";
 
@@ -285,18 +286,20 @@ public partial class SettingsWindow : Window
         PanelLaser.Visibility = tag == "Laser" ? Visibility.Visible : Visibility.Collapsed;
         PanelWhiteboard.Visibility = tag == "Whiteboard" ? Visibility.Visible : Visibility.Collapsed;
         PanelInteraction.Visibility = tag == "Interaction" ? Visibility.Visible : Visibility.Collapsed;
+        PanelTouch.Visibility = tag == "Touch" ? Visibility.Visible : Visibility.Collapsed;
         PanelAutomation.Visibility = tag == "Automation" ? Visibility.Visible : Visibility.Collapsed;
         PanelAbout.Visibility = tag == "About" ? Visibility.Visible : Visibility.Collapsed;
 
         (PageHeaderTitle.Text, PageHeaderSubtitle.Text) = tag switch
         {
-            "Pen" => ("画笔与去抖", "精细调节类希沃笔锋曲线、拉普拉斯去抖、荧光笔与橡皮擦"),
-            "Shape" => ("智能图形识别", "画完停顿自动规整几何图形、圆弧与平滑曲线，支持端点磁吸"),
-            "Laser" => ("激光笔", "调节外光晕强度与范围、光束粗细及拖尾淡出时长"),
-            "Whiteboard" => ("教学白板", "白板底色、五种纸张底纹、双指漫游及照片/传屏自适应"),
-            "Interaction" => ("外观与主题", "10 套全局主题、极简纯图标胶囊、底栏圆角与双侧触控翼栏"),
-            "Automation" => ("PPT 与自动化", "PPT 放映自动化、清屏防误触、内存自动清理、开机自启与配置迁移"),
-            "About" => ("快捷键与关于", "课堂快捷操作指南与配置管理"),
+            "Pen" => ("画笔与橡皮", "精细调节类希沃笔锋曲线、拉普拉斯去抖、荧光笔与橡皮擦行为"),
+            "Shape" => ("图形与吸附", "独立开关平常书写自动直线/图形、端点磁吸及停顿规整"),
+            "Laser" => ("激光笔", "调节外光晕强度与范围、统一白芯光束粗细及拖尾淡出时长"),
+            "Whiteboard" => ("白板与媒体", "白板底色、五种纸张底纹、双指漫游及展台/PDF 分屏布局"),
+            "Interaction" => ("外观与底栏", "15 套全局主题（含 5 套晶透薄雾）、底栏圆角、吸附与双侧触控翼栏"),
+            "Touch" => ("触控与手掌擦", "ICC-CE 手掌擦面积阈值、多点聚合手掌检测与多人同屏独立书写"),
+            "Automation" => ("PPT / WPS 与系统", "适配 Office PPT 与 WPS 2019 / 教育版 2019 / 教育版 365、希沃品课与内存自清理"),
+            "About" => ("快捷键与关于", "课堂快捷操作指南与出厂配置管理"),
             _ => ("主页概览", "所有更改即时生效并自动保存")
         };
 
@@ -327,17 +330,19 @@ public partial class SettingsWindow : Window
         string q = SearchBox.Text.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(q)) return;
 
-        if (q.Contains("白板") || q.Contains("网格") || q.Contains("底色") || q.Contains("点阵") || q.Contains("自适应") || q.Contains("传屏") || q.Contains("展台") || q.Contains("滚动") || q.Contains("双指"))
+        if (q.Contains("手掌") || q.Contains("多人") || q.Contains("多指") || q.Contains("贴纸") || q.Contains("触控"))
+            NavigateTo("Touch");
+        else if (q.Contains("ppt") || q.Contains("wps") || q.Contains("自启") || q.Contains("开机") || q.Contains("内存") || q.Contains("清屏") || q.Contains("导出") || q.Contains("导入") || q.Contains("自动") || q.Contains("品课"))
+            NavigateTo("Automation");
+        else if (q.Contains("白板") || q.Contains("网格") || q.Contains("底色") || q.Contains("点阵") || q.Contains("自适应") || q.Contains("传屏") || q.Contains("展台") || q.Contains("滚动") || q.Contains("双指") || q.Contains("pdf"))
             NavigateTo("Whiteboard");
         else if (q.Contains("去抖") || q.Contains("笔") || q.Contains("荧光") || q.Contains("橡皮") || q.Contains("压感") || q.Contains("粗细"))
             NavigateTo("Pen");
-        else if (q.Contains("图") || q.Contains("抛物线") || q.Contains("折线") || q.Contains("识别") || q.Contains("多边形") || q.Contains("菱形") || q.Contains("矩形"))
+        else if (q.Contains("图") || q.Contains("抛物线") || q.Contains("折线") || q.Contains("识别") || q.Contains("多边形") || q.Contains("菱形") || q.Contains("矩形") || q.Contains("直线") || q.Contains("端点"))
             NavigateTo("Shape");
-        else if (q.Contains("激光") || q.Contains("拖尾") || q.Contains("光晕"))
+        else if (q.Contains("激光") || q.Contains("拖尾") || q.Contains("光晕") || q.Contains("白芯"))
             NavigateTo("Laser");
-        else if (q.Contains("ppt") || q.Contains("wps") || q.Contains("自启") || q.Contains("开机") || q.Contains("内存") || q.Contains("清屏") || q.Contains("导出") || q.Contains("导入") || q.Contains("自动"))
-            NavigateTo("Automation");
-        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("缩放") || q.Contains("透明") || q.Contains("吸附") || q.Contains("手掌") || q.Contains("多人") || q.Contains("圆角") || q.Contains("图标") || q.Contains("翼栏"))
+        else if (q.Contains("启动") || q.Contains("主题") || q.Contains("晶透") || q.Contains("薄雾") || q.Contains("缩放") || q.Contains("透明") || q.Contains("底栏") || q.Contains("圆角") || q.Contains("图标") || q.Contains("翼栏") || q.Contains("吸附"))
             NavigateTo("Interaction");
         else if (q.Contains("快捷") || q.Contains("关于") || q.Contains("重置"))
             NavigateTo("About");

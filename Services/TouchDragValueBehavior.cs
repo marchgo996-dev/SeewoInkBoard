@@ -1,9 +1,13 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -29,9 +33,167 @@ public static class TouchNumericDrag
     public static void AttachToWindow(Window window)
     {
         DisableSystemTouchInterference(window);
+        AttachDirectTouchButtonTap(window);
         window.Loaded += (_, _) => AttachToTree(window);
         if (window.IsLoaded)
             AttachToTree(window);
+    }
+
+    private sealed class TouchTapState
+    {
+        public required ButtonBase Button;
+        public Point DownScreenPos;
+        public long DownTick;
+    }
+
+    private static readonly ConditionalWeakTable<Window, Dictionary<int, TouchTapState>> WindowTouchTapStates = new();
+    private static readonly ConditionalWeakTable<ButtonBase, StrongBox<long>> ButtonTouchDedupTicks = new();
+
+    private static void AttachDirectTouchButtonTap(Window window)
+    {
+        if (WindowTouchTapStates.TryGetValue(window, out _))
+            return;
+
+        var tracked = new Dictionary<int, TouchTapState>();
+        WindowTouchTapStates.Add(window, tracked);
+
+        window.PreviewTouchDown += (_, e) =>
+        {
+            if (e.OriginalSource is not DependencyObject src)
+                return;
+
+            var btn = FindTapTargetButton(src);
+            if (btn == null || !btn.IsEnabled || !btn.IsVisible)
+                return;
+
+            tracked[e.TouchDevice.Id] = new TouchTapState
+            {
+                Button = btn,
+                DownScreenPos = e.GetTouchPoint(window).Position,
+                DownTick = Environment.TickCount64
+            };
+        };
+
+        window.PreviewTouchUp += (_, e) =>
+        {
+            int id = e.TouchDevice.Id;
+            if (!tracked.Remove(id, out var state))
+                return;
+
+            long elapsed = Environment.TickCount64 - state.DownTick;
+            // 超过 390ms 交给长按逻辑处理（如 420ms 色块长按打开选色板）
+            if (elapsed > 390)
+                return;
+
+            var btn = state.Button;
+            if (!btn.IsEnabled || !btn.IsVisible)
+                return;
+
+            Point upWin = e.GetTouchPoint(window).Position;
+            Vector move = upWin - state.DownScreenPos;
+            if (move.Length > 28.0)
+                return;
+
+            Point ptInBtn = e.GetTouchPoint(btn).Position;
+            Rect hitRect = new(-12, -12, btn.ActualWidth + 24, btn.ActualHeight + 24);
+            if (!hitRect.Contains(ptInBtn))
+                return;
+
+            // 标记刚刚通过触控直接触发，屏蔽 WPF 随后延迟补发的合成鼠标事件（杜绝双触发/吞点击）
+            MarkButtonTouchInvoked(btn);
+            e.Handled = true;
+            InvokeButtonDirect(btn);
+        };
+
+        window.LostTouchCapture += (_, e) => tracked.Remove(e.TouchDevice.Id);
+
+        window.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject src)
+            {
+                var btn = FindTapTargetButton(src);
+                if (btn != null && IsWithinTouchDedupWindow(btn))
+                    e.Handled = true;
+            }
+        };
+
+        window.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (e.OriginalSource is DependencyObject src)
+            {
+                var btn = FindTapTargetButton(src);
+                if (btn != null && IsWithinTouchDedupWindow(btn))
+                    e.Handled = true;
+            }
+        };
+    }
+
+    private static ButtonBase? FindTapTargetButton(DependencyObject? current)
+    {
+        while (current != null)
+        {
+            if (current is Slider || current is ScrollBar || current is TextBoxBase ||
+                current is Thumb || current is RepeatButton || current is ComboBox)
+                return null;
+
+            if (current is ButtonBase btn)
+                return btn;
+
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    private static void MarkButtonTouchInvoked(ButtonBase btn)
+    {
+        var box = ButtonTouchDedupTicks.GetOrCreateValue(btn);
+        box.Value = Environment.TickCount64;
+    }
+
+    private static bool IsWithinTouchDedupWindow(ButtonBase btn)
+    {
+        if (!ButtonTouchDedupTicks.TryGetValue(btn, out var box))
+            return false;
+        return Environment.TickCount64 - box.Value <= 320;
+    }
+
+    private static void InvokeButtonDirect(ButtonBase btn)
+    {
+        try
+        {
+            if (btn is RadioButton rb)
+            {
+                var peer = new RadioButtonAutomationPeer(rb);
+                if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider sel)
+                {
+                    sel.Select();
+                    return;
+                }
+            }
+            if (btn is ToggleButton tb)
+            {
+                var peer = new ToggleButtonAutomationPeer(tb);
+                if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider tog)
+                {
+                    tog.Toggle();
+                    return;
+                }
+            }
+            if (btn is Button b)
+            {
+                var peer = new ButtonAutomationPeer(b);
+                if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider inv)
+                {
+                    inv.Invoke();
+                    return;
+                }
+            }
+        }
+        catch { }
+
+        btn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, btn));
     }
 
     public static void SafeDragMove(Window window, MouseButtonEventArgs e)

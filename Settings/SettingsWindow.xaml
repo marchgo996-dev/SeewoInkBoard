@@ -163,13 +163,13 @@
                         <ToggleButton x:Name="NavPen" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Pen">
                             <StackPanel Orientation="Horizontal">
                                 <ic:SymbolIcon Symbol="InkingTool" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="画笔与去抖" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="画笔与橡皮" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="NavShape" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Shape">
                             <StackPanel Orientation="Horizontal">
                                 <ic:SymbolIcon Symbol="Shapes" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="智能图形识别" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="图形与吸附" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="NavLaser" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Laser">
@@ -179,27 +179,33 @@
                             </StackPanel>
                         </ToggleButton>
 
-                        <TextBlock Text="白板与展示" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="12,13,0,5"/>
+                        <TextBlock Text="白板与放映" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="12,13,0,5"/>
 
                         <ToggleButton x:Name="NavWhiteboard" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Whiteboard">
                             <StackPanel Orientation="Horizontal">
                                 <ic:SymbolIcon Symbol="Whiteboard" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="教学白板" FontSize="13" VerticalAlignment="Center"/>
-                            </StackPanel>
-                        </ToggleButton>
-
-                        <TextBlock Text="外观与体验" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="12,13,0,5"/>
-
-                        <ToggleButton x:Name="NavInteraction" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Interaction">
-                            <StackPanel Orientation="Horizontal">
-                                <ic:SymbolIcon Symbol="Color" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="外观与主题" FontSize="13" VerticalAlignment="Center"/>
+                                <TextBlock Text="白板与媒体" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ToggleButton>
                         <ToggleButton x:Name="NavAutomation" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Automation">
                             <StackPanel Orientation="Horizontal">
-                                <ic:SymbolIcon Symbol="Settings" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="PPT 与自动化" FontSize="13" VerticalAlignment="Center"/>
+                                <ic:SymbolIcon Symbol="SlideLayout" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="PPT / WPS 与系统" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+
+                        <TextBlock Text="外观与触控" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="12,13,0,5"/>
+
+                        <ToggleButton x:Name="NavInteraction" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Interaction">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="Color" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="外观与底栏" FontSize="13" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </ToggleButton>
+                        <ToggleButton x:Name="NavTouch" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="Touch">
+                            <StackPanel Orientation="Horizontal">
+                                <ic:SymbolIcon Symbol="People" FontSize="16" Margin="0,0,10,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="触控与手掌擦" FontSize="13" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ToggleButton>
                     </StackPanel>
@@ -258,23 +264,14 @@
                             </Border>
 
                             <!-- 快捷分类卡片 -->
-                            <UniformGrid Columns="3" Margin="-4,0,-4,12">
+                            <UniformGrid Columns="4" Margin="-4,0,-4,12">
                                 <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Whiteboard" Click="QuickJump_Click">
                                     <StackPanel>
                                         <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
                                             <ic:SymbolIcon Symbol="Whiteboard" FontSize="16" Foreground="{DynamicResource AccentBrush}"/>
                                         </Border>
-                                        <TextBlock Text="教学白板" FontWeight="SemiBold" FontSize="13"/>
-                                        <TextBlock Text="底色、网格底纹、传屏适配" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
-                                    </StackPanel>
-                                </Button>
-                                <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Laser" Click="QuickJump_Click">
-                                    <StackPanel>
-                                        <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
-                                            <ic:SymbolIcon Symbol="Target" FontSize="16" Foreground="#FFEF4444"/>
-                                        </Border>
-                                        <TextBlock Text="激光笔设置" FontWeight="SemiBold" FontSize="13"/>
-                                        <TextBlock Text="光晕强度、范围与拖尾时长" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        <TextBlock Text="白板与媒体" FontWeight="SemiBold" FontSize="12.5"/>
+                                        <TextBlock Text="底色、网格与自适应" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                                 <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Interaction" Click="QuickJump_Click">
@@ -282,8 +279,26 @@
                                         <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
                                             <ic:SymbolIcon Symbol="Color" FontSize="16" Foreground="#FF8B5CF6"/>
                                         </Border>
-                                        <TextBlock Text="外观与主题" FontWeight="SemiBold" FontSize="13"/>
-                                        <TextBlock Text="15 套配色、晶透薄雾与吸附" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        <TextBlock Text="外观与底栏" FontWeight="SemiBold" FontSize="12.5"/>
+                                        <TextBlock Text="15 套配色、晶透薄雾" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Touch" Click="QuickJump_Click">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
+                                            <ic:SymbolIcon Symbol="People" FontSize="16" Foreground="#FF10B981"/>
+                                        </Border>
+                                        <TextBlock Text="触控与手掌擦" FontWeight="SemiBold" FontSize="12.5"/>
+                                        <TextBlock Text="手掌阈值、多人同书" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button Style="{StaticResource QuickTileButtonStyle}" Tag="Automation" Click="QuickJump_Click">
+                                    <StackPanel>
+                                        <Border Style="{StaticResource CardIconTileStyle}" Margin="0,0,0,8">
+                                            <ic:SymbolIcon Symbol="SlideLayout" FontSize="16" Foreground="#FFF59E0B"/>
+                                        </Border>
+                                        <TextBlock Text="PPT/WPS 联动" FontWeight="SemiBold" FontSize="12.5"/>
+                                        <TextBlock Text="全版 WPS 与希沃品课" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,2,0,0"/>
                                     </StackPanel>
                                 </Button>
                             </UniformGrid>
@@ -1027,8 +1042,10 @@
                                     </UniformGrid>
                                 </StackPanel>
                             </Border>
+                        </StackPanel>
 
-                            <!-- 手掌擦除 -->
+                        <!-- Page 5.2: 触控、多指书写与手掌擦除 -->
+                        <StackPanel x:Name="PanelTouch" Visibility="Collapsed">
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,10">
@@ -1062,33 +1079,13 @@
                                 </StackPanel>
                             </Border>
 
-                            <!-- 多人书写与 PPT 联动 -->
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,12">
                                         <CheckBox x:Name="ChkMultiUserInk" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="多人同时书写（Multi-Touch）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="大屏支持多名师生多点触控同时独立书写，互不干扰" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
-                                    <DockPanel Margin="0,0,0,12">
-                                        <CheckBox x:Name="ChkPptSync" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
-                                        <StackPanel>
-                                            <TextBlock Text="PowerPoint / WPS 演示放映联动" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="放映时自动显示边缘翻页键，并在翻页时自动保存与恢复各页独立笔迹" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
-                                        </StackPanel>
-                                    </DockPanel>
-                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
-                                    <DockPanel Margin="0,0,0,12">
-                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                                            <Button Content="立即接管" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11.5" Margin="0,0,10,0" Click="BtnClosePincoNow_Click"/>
-                                            <CheckBox x:Name="ChkAutoClosePinco" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
-                                        </StackPanel>
-                                        <StackPanel>
-                                            <TextBlock Text="每次启动将希沃品课批注接管为本工具" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
-                                            <TextBlock Text="开启后每次启动自动后台监听：在希沃品课点开批注时，自动隐藏品课自带批注并切换为本工具批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                            <TextBlock Text="大屏支持多名师生多点触控独立成笔同时书写，互不干扰不横跳" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
@@ -1103,7 +1100,7 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- Page 5.5: PPT 深度联动与自动化（仿 ICC-CE） -->
+                        <!-- Page 5.5: PPT / WPS 深度联动与系统自动化 -->
                         <StackPanel x:Name="PanelAutomation" Visibility="Collapsed">
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <StackPanel>
@@ -1112,30 +1109,48 @@
                                             <ic:SymbolIcon Symbol="SlideLayout" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
                                         </Border>
                                         <StackPanel>
-                                            <TextBlock Text="PowerPoint / WPS 放映深度控制" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
-                                            <TextBlock Text="仿 ICC-CE 讲台自动化：放映时自动进入批注、翻页键高度自由调节" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                            <TextBlock Text="PowerPoint / WPS 全版本放映联动" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="全面适配 Office PPT、WPS 2019、WPS 教育版 2019 与 WPS 教育版 365（含希沃品课接管）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
                                         </StackPanel>
                                     </StackPanel>
                                     <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkPptSync" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="开启 PowerPoint / WPS 演示放映联动" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="支持按每页独立保存与恢复板书笔迹（含无 COM 接口教育版 WPS Win32 窗口兜底识别）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkPptAutoSwitchPen" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
                                         <StackPanel>
-                                            <TextBlock Text="进入 PPT 放映自动切画笔，退出自动切回鼠标" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="进入放映自动切画笔，退出自动切回鼠标" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="开始放映直接开讲批注，按 Esc 退出放映自动恢复桌面鼠标穿透" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkPptShowFlipBtns" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
                                         <StackPanel>
-                                            <TextBlock Text="显示屏幕左右边缘 PPT 翻页按钮" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
-                                            <TextBlock Text="关闭后仍可使用底部 PPT 翻页条或遥控翻页笔" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                            <TextBlock Text="显示屏幕左右边缘 PPT/WPS 翻页按钮" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="关闭后仍可使用底部翻页条或遥控翻页笔" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
                                         <TextBlock Text="翻页按钮垂直偏移" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
                                         <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="PptFlipOffsetText" Text="0 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
                                         <Slider x:Name="PptFlipOffsetSlider" Minimum="-260" Maximum="260" IsSnapToTickEnabled="True" TickFrequency="10" Margin="0,0,10,0" ValueChanged="AutomationSlider_Changed"/>
+                                    </DockPanel>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,2,0,10"/>
+                                    <DockPanel>
+                                        <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                            <Button Content="立即接管" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11.5" Margin="0,0,10,0" Click="BtnClosePincoNow_Click"/>
+                                            <CheckBox x:Name="ChkAutoClosePinco" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        </StackPanel>
+                                        <StackPanel>
+                                            <TextBlock Text="每次启动将希沃品课批注接管为本工具" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启后每次启动自动后台监听：在希沃品课点开批注时，自动隐藏品课自带批注并切换为本工具批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
                                     </DockPanel>
                                 </StackPanel>
                             </Border>
