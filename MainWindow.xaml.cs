@@ -1511,6 +1511,9 @@ public partial class MainWindow : Window
         PopPressureSlider.Value = Math.Clamp(b.VelocitySensitivity, 0.4, 2.4);
         PopStabilitySlider.Value = Math.Clamp(b.DebouncePasses, 0, 6);
         PopChkHoldShape.IsChecked = _settings.ShapeRecognition.Enabled;
+        PopChkRecognizeLine.IsChecked = _settings.ShapeRecognition.RecognizeLine;
+        PopChkRecognizeShapes.IsChecked = _settings.ShapeRecognition.RecognizeShapes;
+        PopChkPenEndpointSnap.IsChecked = _settings.EnablePenEndpointSnap;
         int holdMs = Math.Clamp(_settings.ShapeRecognition.HoldDelayMs, 150, 1500);
         PopHoldDelaySlider.Value = holdMs;
         PopHoldDelayValueText.Text = $"{holdMs}ms";
@@ -1747,6 +1750,9 @@ public partial class MainWindow : Window
     {
         if (!_isUiReady) return;
         _settings.ShapeRecognition.Enabled = PopChkHoldShape.IsChecked == true;
+        _settings.ShapeRecognition.RecognizeLine = PopChkRecognizeLine.IsChecked == true;
+        _settings.ShapeRecognition.RecognizeShapes = PopChkRecognizeShapes.IsChecked == true;
+        _settings.EnablePenEndpointSnap = PopChkPenEndpointSnap.IsChecked == true;
         _settings.EnableScribbleErase = PopChkScribbleErase.IsChecked == true;
         SettingsPersistence.Save(_settings);
     }

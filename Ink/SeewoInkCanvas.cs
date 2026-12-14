@@ -79,14 +79,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private Pen? _cachedLaserCorePen;
     private RadialGradientBrush? _cachedLaserDotBrush;
 
-    // 多人同时书写 & 白板/投屏双指缩放拖动/侧键拖动状态
+    // 多人同时书写 & 白板/投屏双指缩放拖动/侧键拖动状态 & ICC-CE 触控/手掌擦隔离追踪
     private readonly Dictionary<int, Point> _activeTouchPoints = new();
+    private readonly Dictionary<int, long> _touchDownTicks = new();
     private readonly Dictionary<int, InkStrokeData> _multiTouchStrokes = new();
+    private readonly Dictionary<int, PalmEraserContactTracker> _palmTrackers = new();
+    private readonly HashSet<int> _palmSuppressedTouches = new();
+    private readonly PalmContactGroupTracker _palmGroupTracker = new()
+    {
+        MinimumContacts = 3,
+        WindowMilliseconds = 180,
+        Width = 155.0,
+        Height = 155.0,
+        Tolerance = 1.0
+    };
     private bool _isTwoFingerPanning;
     private Point _lastTwoFingerMid;
     private double _lastTwoFingerDist;
     private bool _isSideButtonPanning;
     private Point _lastSidePanPos;
+    private int? _activeStylusId;
+    private int? _primaryTouchId;
+    private int? _touchHoldStrokeId;
+    private bool _isPalmGroupErasing;
 
     public bool IsWhiteboardMode { get; set; }
     public bool IsScrollDocumentActive { get; set; }
@@ -489,11 +504,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _activeStroke = null;
         _multiTouchStrokes.Clear();
         _activeTouchPoints.Clear();
+        _touchDownTicks.Clear();
+        _palmTrackers.Clear();
+        _palmSuppressedTouches.Clear();
+        _palmGroupTracker.Reset();
+        _activeStylusId = null;
+        _primaryTouchId = null;
+        _touchHoldStrokeId = null;
+        _touchEraserId = null;
         _isTwoFingerPanning = false;
         _isDrawing = false;
         _isLaserDotActive = false;
         _isErasing = false;
         _isPalmErasing = false;
+        _isPalmGroupErasing = false;
         _isRightButtonErasing = false;
         _palmTouchId = null;
         ClearSelection();
@@ -831,8 +855,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void ResetHoldTimer(Point pos)
     {
         bool autoShapeMode = ToolMode == ToolMode.AutoShape;
-        if ((!Settings.ShapeRecognition.Enabled && !autoShapeMode) || _activeStroke == null || _activeStroke.IsShape ||
-            _activeStroke.PenStyle == PenStyle.Highlighter || _activeStroke.PenStyle == PenStyle.Tape)
+        bool normalHoldEnabled = Settings.ShapeRecognition.Enabled &&
+            (Settings.ShapeRecognition.RecognizeLine || Settings.ShapeRecognition.RecognizeShapes);
+
+        InkStrokeData? target = _activeStroke;
+        if (target == null && _touchHoldStrokeId.HasValue && _multiTouchStrokes.Count == 1)
+            _multiTouchStrokes.TryGetValue(_touchHoldStrokeId.Value, out target);
+
+        if ((!normalHoldEnabled && !autoShapeMode) || target == null || target.IsShape ||
+            target.PenStyle == PenStyle.Highlighter || target.PenStyle == PenStyle.Tape)
         {
             _holdShapeTimer.Stop();
             return;
@@ -851,28 +882,41 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void OnHoldShapeTimerTick(object? sender, EventArgs e)
     {
         _holdShapeTimer.Stop();
-        if (!_isDrawing || _activeStroke == null || _activeStroke.IsShape)
+
+        InkStrokeData? target = _isDrawing ? _activeStroke : null;
+        bool isTouchTarget = false;
+        if (target == null && _touchHoldStrokeId.HasValue && _multiTouchStrokes.Count == 1 &&
+            _multiTouchStrokes.TryGetValue(_touchHoldStrokeId.Value, out var touchStroke))
+        {
+            target = touchStroke;
+            isTouchTarget = true;
+        }
+
+        if (target == null || target.IsShape)
             return;
 
         var cfg = ToolMode == ToolMode.AutoShape
             ? new ShapeRecognitionConfig
             {
                 Enabled = true,
+                RecognizeLine = true,
+                RecognizeShapes = true,
                 HoldDelayMs = Settings.ShapeRecognition.HoldDelayMs,
                 SnapAxis = Settings.ShapeRecognition.SnapAxis,
                 Sensitivity = Math.Max(Settings.ShapeRecognition.Sensitivity, 1.15)
             }
             : Settings.ShapeRecognition;
 
-        if (SeewoStrokeAlgorithm.TryRecognizeShape(_activeStroke, cfg, out string recognizedLabel))
+        if (SeewoStrokeAlgorithm.TryRecognizeShape(target, cfg, out string recognizedLabel))
         {
-            if (_activeStroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
+            if (target.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
             {
-                _activeStroke.ShapeStart = SnapToExistingShapeVertex(_activeStroke.ShapeStart, _activeStroke);
-                _activeStroke.ShapeEnd = SnapToExistingShapeVertex(_activeStroke.ShapeEnd, _activeStroke);
-                SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
+                bool allowSnap = Settings.EnableEndpointSnap || Settings.EnablePenEndpointSnap;
+                target.ShapeStart = SnapToAnyEndpoint(target.ShapeStart, target, allowSnap, out _);
+                target.ShapeEnd = SnapToAnyEndpoint(target.ShapeEnd, target, allowSnap, out _);
+                SeewoStrokeAlgorithm.RebuildShapeGeometry(target);
             }
-            if (_activeStroke.PenStyle == PenStyle.Laser)
+            if (!isTouchTarget && target.PenStyle == PenStyle.Laser)
                 ClearActiveLaserVisuals();
             RenderActiveLayer();
             StatusToastRequested?.Invoke(this, $"已自动识别：{recognizedLabel}");
@@ -893,43 +937,84 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Point screenPos = tp.Position;
         Point logicalPos = ToLogical(screenPos);
         int id = e.TouchDevice.Id;
+        long nowMs = Environment.TickCount64;
 
-        if (Settings.EnablePalmEraser && IsPalmContact(tp.Bounds))
+        _activeTouchPoints[id] = screenPos;
+        _touchDownTicks[id] = nowMs;
+
+        if (_isPalmErasing)
         {
-            StartPalmErase(logicalPos, CalculatePalmRadius(tp.Bounds), id);
+            _palmSuppressedTouches.Add(id);
             e.TouchDevice.Capture(this);
             e.Handled = true;
             return;
+        }
+
+        if (!_palmTrackers.TryGetValue(id, out var palmTracker))
+        {
+            palmTracker = new PalmEraserContactTracker();
+            _palmTrackers[id] = palmTracker;
+        }
+
+        if (Settings.EnablePalmEraser && ToolMode is ToolMode.Pen or ToolMode.AutoShape &&
+            palmTracker.Update(tp.Bounds.Width, tp.Bounds.Height, GetPalmThresholdPx(), GetPalmSizeFactor(),
+                ellipse: true, out double palmW, out double palmH))
+        {
+            CancelTouchDraftForPalm(id);
+            _palmSuppressedTouches.Add(id);
+            StartPalmErase(logicalPos, ComputePalmRadiusFromSize(palmW, palmH), id);
+            e.TouchDevice.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        if (Settings.EnablePalmEraser && Settings.EnablePalmGroupDetection && ToolMode == ToolMode.Pen && !_isTwoFingerPanning)
+        {
+            _palmGroupTracker.Down(id, screenPos.X, screenPos.Y, nowMs);
+            _palmGroupTracker.Evaluate(nowMs);
+            if (_palmGroupTracker.HasAnyPalm && _palmGroupTracker.TryGetCenter(out double px, out double py))
+            {
+                ActivateGroupPalmEraser(new Point(px, py));
+                e.TouchDevice.Capture(this);
+                e.Handled = true;
+                return;
+            }
         }
 
         // 橡皮擦模式下直接按触控接触面积动态调整橡皮大小（面积越大橡皮越大）
         if (ToolMode == ToolMode.Eraser && !_isTwoFingerPanning)
         {
-            _isErasing = true;
-            _touchEraserId = id;
-            _eraserDidRemoveAny = false;
-            _activeEraserRadius = CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0);
-            _lastEraserPos = logicalPos;
-            RenderEraserCursor(logicalPos, true, isPalm: false);
-            TryEraseSegment(logicalPos, logicalPos, _activeEraserRadius);
+            if (_touchEraserId == null)
+            {
+                _isErasing = true;
+                _touchEraserId = id;
+                _eraserDidRemoveAny = false;
+                _activeEraserRadius = CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0);
+                _lastEraserPos = logicalPos;
+                RenderEraserCursor(logicalPos, true, isPalm: false);
+                TryEraseSegment(logicalPos, logicalPos, _activeEraserRadius);
+            }
             e.TouchDevice.Capture(this);
             e.Handled = true;
             return;
         }
 
-        _activeTouchPoints[id] = screenPos;
-
-        // 白板 / 投屏模式双指缩放 + 拖动判定（两指距离 < 420px 判定为单人双指手势；距离更远则判定为多人同时书写！）
-        if ((IsWhiteboardMode || IsPanAllowed) && (IsPanAllowed || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled) && _activeTouchPoints.Count == 2)
+        // 白板 / 投屏模式双指缩放 + 拖动判定（两指距离 < 380px 且未已有长笔画时判定为双指手势；否则允许多人各自独立书写）
+        if ((IsWhiteboardMode || IsPanAllowed) &&
+            (IsPanAllowed || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled) &&
+            _activeTouchPoints.Count == 2)
         {
             var pts = _activeTouchPoints.Values.ToList();
             double dist = Distance(pts[0], pts[1]);
-            if (dist < 420.0)
+            bool allowPinchOverride = !Settings.EnableMultiUserInk || CanPromoteToTwoFingerPan(nowMs);
+            if (dist < 380.0 && allowPinchOverride)
             {
                 _isTwoFingerPanning = true;
                 _lastTwoFingerMid = new Point((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
                 _lastTwoFingerDist = Math.Max(20.0, dist);
-                // 丢弃第一根手指刚刚触发的零碎起笔
+                _holdShapeTimer.Stop();
+                _touchHoldStrokeId = null;
+                _primaryTouchId = null;
                 _multiTouchStrokes.Clear();
                 _isDrawing = false;
                 _activeStroke = null;
@@ -940,9 +1025,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
         }
 
-        // 多人同时书写（当启用多人书写且处于画笔模式时，每个触控 ID 维护独立笔迹）
+        // 多人同时书写（每个触控 ID 独立维护 InkStrokeData，彻底消除多指横跳）
         if (Settings.EnableMultiUserInk && ToolMode == ToolMode.Pen && PenStyle != PenStyle.Laser && !_isTwoFingerPanning)
         {
+            Point startScreen = GeometryTools != null ? GeometryTools.ApplyMagneticSnap(screenPos, true) : screenPos;
+            Point startPos = ToLogical(startScreen);
+            if (Settings.EnablePenEndpointSnap && PenStyle != PenStyle.Highlighter && PenStyle != PenStyle.Tape)
+                startPos = SnapToAnyEndpoint(startPos, null, true, out _);
+
             var stroke = new InkStrokeData
             {
                 Color = PenColor,
@@ -952,11 +1042,36 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
                 CurveConfig = Settings.Brush.Clone()
             };
-            SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, _clock.Elapsed.TotalMilliseconds, 0.5);
+            SeewoStrokeAlgorithm.TryAppendPoint(stroke, startPos, _clock.Elapsed.TotalMilliseconds, 0.5);
             SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
             _multiTouchStrokes[id] = stroke;
+
+            if (_multiTouchStrokes.Count == 1)
+            {
+                _touchHoldStrokeId = id;
+                ResetHoldTimer(startPos);
+            }
+            else
+            {
+                _touchHoldStrokeId = null;
+                _holdShapeTimer.Stop();
+            }
+
             RenderActiveLayer();
             e.TouchDevice.Capture(this);
+            e.Handled = true;
+            return;
+        }
+
+        // 单指模式或图形/套索/激光/智能识别工具：锁定主触控 ID，防止其余手指混入造成横跳
+        if (!_isTwoFingerPanning)
+        {
+            if (_primaryTouchId == null)
+            {
+                _primaryTouchId = id;
+                BeginInput(SnapAndToLogical(screenPos, true), 0.5);
+                e.TouchDevice.Capture(this);
+            }
             e.Handled = true;
         }
     }
@@ -971,14 +1086,42 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Point screenPos = tp.Position;
         Point logicalPos = ToLogical(screenPos);
         int id = e.TouchDevice.Id;
+        long nowMs = Environment.TickCount64;
+
+        _activeTouchPoints[id] = screenPos;
 
         if (_isPalmErasing && _palmTouchId == id)
         {
-            double targetR = CalculatePalmRadius(tp.Bounds);
-            _activeEraserRadius = _activeEraserRadius * 0.62 + targetR * 0.38;
+            if (_palmTrackers.TryGetValue(id, out var ptTracker) &&
+                ptTracker.Update(tp.Bounds.Width, tp.Bounds.Height, GetPalmThresholdPx(), GetPalmSizeFactor(),
+                    ellipse: true, out double ew, out double eh))
+            {
+                double targetR = ComputePalmRadiusFromSize(ew, eh);
+                _activeEraserRadius = _activeEraserRadius * 0.62 + targetR * 0.38;
+            }
             RenderEraserCursor(logicalPos, true, isPalm: true);
             TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
             _lastEraserPos = logicalPos;
+            e.Handled = true;
+            return;
+        }
+
+        if (_isPalmErasing && _isPalmGroupErasing && _palmGroupTracker.IsPalm(id))
+        {
+            _palmGroupTracker.Move(id, screenPos.X, screenPos.Y);
+            if (_palmGroupTracker.TryGetCenter(out double cx, out double cy))
+            {
+                Point centerLogical = ToLogical(new Point(cx, cy));
+                RenderEraserCursor(centerLogical, true, isPalm: true);
+                TryEraseSegment(_lastEraserPos, centerLogical, _activeEraserRadius);
+                _lastEraserPos = centerLogical;
+            }
+            e.Handled = true;
+            return;
+        }
+
+        if (_isPalmErasing || _palmSuppressedTouches.Contains(id))
+        {
             e.Handled = true;
             return;
         }
@@ -994,17 +1137,37 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        if (Settings.EnablePalmEraser && !_isPalmErasing && IsPalmContact(tp.Bounds))
+        if (Settings.EnablePalmEraser && ToolMode is ToolMode.Pen or ToolMode.AutoShape)
         {
-            _multiTouchStrokes.Remove(id);
-            StartPalmErase(logicalPos, CalculatePalmRadius(tp.Bounds), id);
-            e.TouchDevice.Capture(this);
-            e.Handled = true;
-            return;
-        }
+            if (!_palmTrackers.TryGetValue(id, out var tracker))
+            {
+                tracker = new PalmEraserContactTracker();
+                _palmTrackers[id] = tracker;
+            }
+            if (tracker.Update(tp.Bounds.Width, tp.Bounds.Height, GetPalmThresholdPx(), GetPalmSizeFactor(),
+                    ellipse: true, out double pw, out double ph))
+            {
+                CancelTouchDraftForPalm(id);
+                _palmSuppressedTouches.Add(id);
+                StartPalmErase(logicalPos, ComputePalmRadiusFromSize(pw, ph), id);
+                e.TouchDevice.Capture(this);
+                e.Handled = true;
+                return;
+            }
 
-        if (_activeTouchPoints.ContainsKey(id))
-            _activeTouchPoints[id] = screenPos;
+            if (Settings.EnablePalmGroupDetection && ToolMode == ToolMode.Pen && !_isTwoFingerPanning)
+            {
+                _palmGroupTracker.Move(id, screenPos.X, screenPos.Y);
+                _palmGroupTracker.Evaluate(nowMs);
+                if (_palmGroupTracker.HasAnyPalm && _palmGroupTracker.TryGetCenter(out double gcx, out double gcy))
+                {
+                    ActivateGroupPalmEraser(new Point(gcx, gcy));
+                    e.TouchDevice.Capture(this);
+                    e.Handled = true;
+                    return;
+                }
+            }
+        }
 
         if (_isTwoFingerPanning && _activeTouchPoints.Count >= 2)
         {
@@ -1033,10 +1196,61 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_multiTouchStrokes.TryGetValue(id, out var stroke))
         {
-            if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, logicalPos, _clock.Elapsed.TotalMilliseconds, 0.5))
+            var intermediates = e.GetIntermediateTouchPoints(this);
+            bool appendedAny = false;
+            Point lastPos = logicalPos;
+            double strokeNowMs = _clock.Elapsed.TotalMilliseconds;
+
+            if (intermediates.Count > 0)
+            {
+                for (int i = 0; i < intermediates.Count; i++)
+                {
+                    Point pScreen = intermediates[i].Position;
+                    if (GeometryTools != null)
+                        pScreen = GeometryTools.ApplyMagneticSnap(pScreen, false);
+                    Point pLogical = ToLogical(pScreen);
+                    if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, pLogical, strokeNowMs, 0.5))
+                    {
+                        appendedAny = true;
+                        lastPos = pLogical;
+                    }
+                }
+            }
+            else
+            {
+                Point pScreen = GeometryTools != null ? GeometryTools.ApplyMagneticSnap(screenPos, false) : screenPos;
+                Point pLogical = ToLogical(pScreen);
+                if (SeewoStrokeAlgorithm.TryAppendPoint(stroke, pLogical, strokeNowMs, 0.5))
+                {
+                    appendedAny = true;
+                    lastPos = pLogical;
+                }
+            }
+
+            if (appendedAny)
             {
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
                 RenderActiveLayer();
+            }
+
+            if (_touchHoldStrokeId == id && _multiTouchStrokes.Count == 1)
+                ResetHoldTimer(lastPos);
+
+            e.Handled = true;
+            return;
+        }
+
+        if (_primaryTouchId == id && IsAnyInputActive)
+        {
+            var intermediates = e.GetIntermediateTouchPoints(this);
+            if (intermediates.Count > 0)
+            {
+                for (int i = 0; i < intermediates.Count; i++)
+                    ContinueInput(SnapAndToLogical(intermediates[i].Position, false), 0.5);
+            }
+            else
+            {
+                ContinueInput(SnapAndToLogical(screenPos, false), 0.5);
             }
             e.Handled = true;
         }
@@ -1045,14 +1259,45 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnTouchUp(TouchEventArgs e)
     {
         base.OnTouchUp(e);
-        int id = e.TouchDevice.Id;
-        _activeTouchPoints.Remove(id);
+        CompleteTouchContact(e.TouchDevice, canceled: false);
+        e.Handled = true;
+    }
 
-        if (_isPalmErasing && _palmTouchId == id)
+    protected override void OnLostTouchCapture(TouchEventArgs e)
+    {
+        base.OnLostTouchCapture(e);
+        CompleteTouchContact(e.TouchDevice, canceled: false);
+    }
+
+    private void CompleteTouchContact(TouchDevice device, bool canceled)
+    {
+        int id = device.Id;
+        _activeTouchPoints.Remove(id);
+        _touchDownTicks.Remove(id);
+        _palmTrackers.Remove(id);
+        _palmGroupTracker.Up(id);
+
+        if (_isPalmErasing)
         {
-            EndPalmErase();
-            ReleaseTouchCapture(e.TouchDevice);
-            e.Handled = true;
+            if (_palmTouchId == id || (_isPalmGroupErasing && _palmGroupTracker.Count == 0))
+                EndPalmErase();
+            if (_activeTouchPoints.Count == 0)
+            {
+                _palmSuppressedTouches.Clear();
+                _palmGroupTracker.Reset();
+            }
+            ReleaseTouchCapture(device);
+            return;
+        }
+
+        if (_palmSuppressedTouches.Remove(id))
+        {
+            if (_activeTouchPoints.Count == 0)
+            {
+                _palmSuppressedTouches.Clear();
+                _palmGroupTracker.Reset();
+            }
+            ReleaseTouchCapture(device);
             return;
         }
 
@@ -1063,8 +1308,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             ClearVisual(_overlayLayer);
             if (_eraserDidRemoveAny)
                 StateChanged?.Invoke(this, EventArgs.Empty);
-            ReleaseTouchCapture(e.TouchDevice);
-            e.Handled = true;
+            ReleaseTouchCapture(device);
             return;
         }
 
@@ -1072,23 +1316,115 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             if (_activeTouchPoints.Count < 2)
                 _isTwoFingerPanning = false;
-            ReleaseTouchCapture(e.TouchDevice);
-            e.Handled = true;
+            ReleaseTouchCapture(device);
             return;
         }
 
-        if (_multiTouchStrokes.TryGetValue(id, out var finished))
+        if (_multiTouchStrokes.Remove(id, out var finished))
         {
-            _multiTouchStrokes.Remove(id);
-            SeewoStrokeAlgorithm.FinalizeStroke(finished);
-            CurrentPage.SaveUndoSnapshot();
-            CurrentPage.Strokes.Add(finished);
-            RenderCommittedLayer();
-            RenderActiveLayer();
-            StateChanged?.Invoke(this, EventArgs.Empty);
-            ReleaseTouchCapture(e.TouchDevice);
-            e.Handled = true;
+            if (_touchHoldStrokeId == id)
+            {
+                _holdShapeTimer.Stop();
+                _touchHoldStrokeId = null;
+            }
+
+            if (!canceled && finished.RawPoints.Count > 0)
+            {
+                if (Settings.EnablePenEndpointSnap &&
+                    !finished.IsShape &&
+                    finished.PenStyle != PenStyle.Highlighter &&
+                    finished.PenStyle != PenStyle.Tape &&
+                    finished.RawPoints.Count >= 2 &&
+                    Distance(finished.RawPoints[0].Position, finished.RawPoints[^1].Position) > 6.0)
+                {
+                    Point snappedEnd = SnapToAnyEndpoint(finished.RawPoints[^1].Position, finished, true, out bool didSnap);
+                    if (didSnap)
+                    {
+                        SeewoStrokeAlgorithm.TryAppendPoint(finished, snappedEnd, _clock.Elapsed.TotalMilliseconds + 1.0, 0.5);
+                        SeewoStrokeAlgorithm.RebuildStrokeGeometry(finished);
+                    }
+                }
+                CommitCompletedStroke(finished);
+            }
+            else
+            {
+                RenderActiveLayer();
+            }
+            ReleaseTouchCapture(device);
+            return;
         }
+
+        if (_primaryTouchId == id)
+        {
+            _primaryTouchId = null;
+            EndInput();
+            ReleaseTouchCapture(device);
+        }
+    }
+
+    private double GetPalmThresholdPx() => Math.Clamp(Settings.PalmThresholdPx, 18.0, 120.0);
+
+    private double GetPalmSizeFactor() => Math.Clamp(Settings.PalmEraserSensitivity, 0.50, 2.40) * 0.72;
+
+    private double ComputePalmRadiusFromSize(double width, double height)
+    {
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double maxR = Math.Clamp(185.0 * Settings.PalmEraserSensitivity, 120.0, 340.0);
+        double r = (Math.Max(width, height) * 0.5) / zoom;
+        return Math.Clamp(r, Math.Max(Settings.EraserRadius, 28.0), maxR);
+    }
+
+    private bool CanPromoteToTwoFingerPan(long nowMs)
+    {
+        if (IsPanAllowed)
+            return true;
+        foreach (long tick in _touchDownTicks.Values)
+        {
+            if (nowMs - tick > 220)
+                return false;
+        }
+        foreach (var s in _multiTouchStrokes.Values)
+        {
+            if (s.RawPoints.Count > 14)
+                return false;
+        }
+        return true;
+    }
+
+    private void CancelTouchDraftForPalm(int touchId)
+    {
+        _holdShapeTimer.Stop();
+        if (_touchHoldStrokeId == touchId)
+            _touchHoldStrokeId = null;
+        if (_multiTouchStrokes.Remove(touchId))
+            RenderActiveLayer();
+        if (_primaryTouchId == touchId)
+        {
+            _primaryTouchId = null;
+            _isDrawing = false;
+            _activeStroke = null;
+            ClearVisual(_activeLayer);
+            ClearActiveLaserVisuals();
+        }
+    }
+
+    private void ActivateGroupPalmEraser(Point centerScreen)
+    {
+        _holdShapeTimer.Stop();
+        _touchHoldStrokeId = null;
+        _primaryTouchId = null;
+        _multiTouchStrokes.Clear();
+        _isDrawing = false;
+        _activeStroke = null;
+        ClearVisual(_activeLayer);
+        ClearActiveLaserVisuals();
+
+        foreach (int tid in _activeTouchPoints.Keys)
+            _palmSuppressedTouches.Add(tid);
+
+        _isPalmGroupErasing = true;
+        double radius = Math.Clamp(Math.Max(Settings.EraserRadius * 2.4, 58.0) * Settings.PalmEraserSensitivity, 42.0, 260.0);
+        StartPalmErase(ToLogical(centerScreen), radius, null);
     }
 
     protected override void OnMouseWheel(MouseWheelEventArgs e)
@@ -1179,6 +1515,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void EndPalmErase()
     {
         _isPalmErasing = false;
+        _isPalmGroupErasing = false;
         _isErasing = false;
         _palmTouchId = null;
         ClearVisual(_overlayLayer);
@@ -1195,9 +1532,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnStylusDown(StylusDownEventArgs e)
     {
         base.OnStylusDown(e);
+        // 关键：触摸屏事件一律交由 OnTouchDown/Move/Up 按 TouchDevice.Id 独立成笔，防止多指横跳！
+        if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
+            return;
         if (ToolMode == ToolMode.Cursor || _isPalmErasing || _isTwoFingerPanning || _multiTouchStrokes.Count > 0)
             return;
+        if (_activeStylusId != null && _activeStylusId != e.StylusDevice?.Id)
+            return;
 
+        _activeStylusId = e.StylusDevice?.Id;
         var pts = e.GetStylusPoints(this);
         Point rawScreen = e.GetPosition(this);
         Point pos = ToLogical(rawScreen);
@@ -1227,7 +1570,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnStylusMove(StylusEventArgs e)
     {
         base.OnStylusMove(e);
-        if (_isTwoFingerPanning || _multiTouchStrokes.Count > 0)
+        if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
+            return;
+        if (_activeStylusId != e.StylusDevice?.Id || _isTwoFingerPanning || _multiTouchStrokes.Count > 0)
             return;
 
         Point rawScreen = e.GetPosition(this);
@@ -1268,6 +1613,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnStylusUp(StylusEventArgs e)
     {
         base.OnStylusUp(e);
+        if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
+            return;
+        if (_activeStylusId != e.StylusDevice?.Id)
+            return;
+        _activeStylusId = null;
+
         if (_isPalmErasing && _palmTouchId == null)
         {
             EndPalmErase();
@@ -1441,12 +1792,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
     #endregion
 
     private Point SnapToExistingShapeVertex(Point pos, InkStrokeData? excludeStroke) =>
-        SnapToExistingShapeVertex(pos, excludeStroke, out _);
+        SnapToAnyEndpoint(pos, excludeStroke, Settings.EnableEndpointSnap, out _);
 
-    private Point SnapToExistingShapeVertex(Point pos, InkStrokeData? excludeStroke, out bool didSnap)
+    private Point SnapToExistingShapeVertex(Point pos, InkStrokeData? excludeStroke, out bool didSnap) =>
+        SnapToAnyEndpoint(pos, excludeStroke, Settings.EnableEndpointSnap, out didSnap);
+
+    private Point SnapToAnyEndpoint(Point pos, InkStrokeData? excludeStroke, bool enabled, out bool didSnap)
     {
         didSnap = false;
-        if (!Settings.EnableEndpointSnap || CurrentPage.Strokes.Count == 0)
+        if (!enabled || CurrentPage.Strokes.Count == 0)
             return pos;
 
         double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
@@ -1695,7 +2049,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
         else
         {
-            SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, pos, _clock.Elapsed.TotalMilliseconds, pressure);
+            Point startPos = Settings.EnablePenEndpointSnap && PenStyle != PenStyle.Laser &&
+                             PenStyle != PenStyle.Highlighter && PenStyle != PenStyle.Tape
+                ? SnapToAnyEndpoint(pos, _activeStroke, true, out _)
+                : pos;
+            SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, startPos, _clock.Elapsed.TotalMilliseconds, pressure);
             SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
         }
 
@@ -1898,9 +2256,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
         else
         {
-            // 图形首尾吸附：绘制自由笔迹/封闭曲线时，笔尖回到起点附近自动磁吸闭合！
+            // 平常书写首尾端点吸附：封闭曲线自动闭合回起点，普通落笔/收笔可吸附到已有端点
             Point effectivePos = pos;
-            if (Settings.EnableEndpointSnap && _activeStroke.PenStyle != PenStyle.Laser && _activeStroke.RawPoints.Count >= 14)
+            if (Settings.EnablePenEndpointSnap && _activeStroke.PenStyle != PenStyle.Laser && _activeStroke.RawPoints.Count >= 14)
             {
                 double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
                 double snapR = Math.Clamp(Settings.EndpointSnapDistancePx, 8.0, 40.0) / zoom;
@@ -2081,6 +2439,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             var autoCfg = new ShapeRecognitionConfig
             {
                 Enabled = true,
+                RecognizeLine = true,
+                RecognizeShapes = true,
                 SnapAxis = Settings.ShapeRecognition.SnapAxis,
                 Sensitivity = Math.Max(Settings.ShapeRecognition.Sensitivity, 1.18)
             };
@@ -2088,11 +2448,24 @@ public sealed class SeewoInkCanvas : FrameworkElement
             {
                 if (finished.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)
                 {
-                    finished.ShapeStart = SnapToExistingShapeVertex(finished.ShapeStart, finished);
-                    finished.ShapeEnd = SnapToExistingShapeVertex(finished.ShapeEnd, finished);
+                    bool allowSnap = Settings.EnableEndpointSnap || Settings.EnablePenEndpointSnap;
+                    finished.ShapeStart = SnapToAnyEndpoint(finished.ShapeStart, finished, allowSnap, out _);
+                    finished.ShapeEnd = SnapToAnyEndpoint(finished.ShapeEnd, finished, allowSnap, out _);
                     SeewoStrokeAlgorithm.RebuildShapeGeometry(finished);
                 }
                 StatusToastRequested?.Invoke(this, $"智能图形：{recognizedLabel}");
+            }
+        }
+        else if (Settings.EnablePenEndpointSnap && !finished.IsShape &&
+                 finished.PenStyle != PenStyle.Laser && finished.PenStyle != PenStyle.Highlighter &&
+                 finished.PenStyle != PenStyle.Tape && finished.RawPoints.Count >= 2 &&
+                 Distance(finished.RawPoints[0].Position, finished.RawPoints[^1].Position) > 6.0)
+        {
+            Point snappedEnd = SnapToAnyEndpoint(finished.RawPoints[^1].Position, finished, true, out bool didSnap);
+            if (didSnap)
+            {
+                SeewoStrokeAlgorithm.TryAppendPoint(finished, snappedEnd, _clock.Elapsed.TotalMilliseconds + 1.0, 0.5);
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(finished);
             }
         }
 
@@ -2135,6 +2508,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
+        CommitCompletedStroke(finished);
+    }
+
+    private void CommitCompletedStroke(InkStrokeData finished)
+    {
         SeewoStrokeAlgorithm.FinalizeStroke(finished);
 
         // 胶带轻点切换揭开/遮盖状态（类似 GoodNotes 胶带复习）
@@ -2151,6 +2529,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     {
                         s.IsTapeRevealed = !s.IsTapeRevealed;
                         RenderCommittedLayer();
+                        RenderActiveLayer();
                         StatusToastRequested?.Invoke(this, s.IsTapeRevealed ? "已揭开胶带" : "已重新遮盖胶带");
                         return;
                     }
@@ -2172,6 +2551,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 foreach (var t in targets)
                     CurrentPage.Strokes.Remove(t);
                 RenderCommittedLayer();
+                RenderActiveLayer();
                 StateChanged?.Invoke(this, EventArgs.Empty);
                 StatusToastRequested?.Invoke(this, $"已涂抹清除 {targets.Count} 条笔迹");
                 return;
@@ -2181,6 +2561,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         CurrentPage.SaveUndoSnapshot();
         CurrentPage.Strokes.Add(finished);
         RenderCommittedLayer();
+        RenderActiveLayer();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
 

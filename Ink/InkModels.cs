@@ -276,6 +276,10 @@ public sealed class BrushCurveConfig
 public sealed class ShapeRecognitionConfig
 {
     public bool Enabled { get; set; } = true;
+    /// <summary>平常书写停顿自动拉直（直线）</summary>
+    public bool RecognizeLine { get; set; } = true;
+    /// <summary>平常书写停顿自动规整几何图形（圆/椭圆/多边形/抛物线/折线）</summary>
+    public bool RecognizeShapes { get; set; } = true;
     /// <summary>停顿触发识别的毫秒数 (250 ~ 900ms)</summary>
     public int HoldDelayMs { get; set; } = 420;
     /// <summary>水平/垂直直线自动吸附</summary>
@@ -328,6 +332,8 @@ public sealed class AppSettings
     // 仿 ICC-CE 扩展：几何端点磁吸、清屏保护、PPT 深度自动化、外观精细化与开机自启
     /// <summary>几何图形/直线端点靠近已有图形顶点时自动磁吸闭合</summary>
     public bool EnableEndpointSnap { get; set; } = true;
+    /// <summary>平常书写时起笔/收笔靠近已有笔迹/图形端点时自动吸附连接</summary>
+    public bool EnablePenEndpointSnap { get; set; } = true;
     public double EndpointSnapDistancePx { get; set; } = 18.0;
     /// <summary>画布笔迹较多时点击清屏弹窗二次确认防误触</summary>
     public bool EnableClearConfirm { get; set; } = true;
@@ -362,6 +368,8 @@ public sealed class AppSettings
     public double PalmThresholdPx { get; set; } = 40.0;
     /// <summary>手掌擦面积灵敏度倍率（0.50 ~ 2.40，越大则相同触控面积下手掌擦越大）</summary>
     public double PalmEraserSensitivity { get; set; } = 1.0;
+    /// <summary>多点聚合手掌擦（适配希沃红外框将手掌/握拳识别为 3~5 个聚集小触点）</summary>
+    public bool EnablePalmGroupDetection { get; set; } = true;
     public bool EnablePptSync { get; set; } = true;
     public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
     public bool EnableMultiUserInk { get; set; } = true;

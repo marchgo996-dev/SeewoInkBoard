@@ -517,13 +517,30 @@
                         <!-- Page 2: 智能图形识别 -->
                         <StackPanel x:Name="PanelShape" Visibility="Collapsed">
                             <Border Style="{StaticResource IccSettingsCardStyle}">
-                                <DockPanel>
-                                    <CheckBox x:Name="ChkShapeRecog" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
-                                    <StackPanel>
-                                        <TextBlock Text="画完停顿自动图形识别（Draw &amp; Hold）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
-                                        <TextBlock Text="手绘图形后原地停顿片刻即可规整，识别后拖拽可实时缩放或调整顶点（普通笔与激光笔均支持）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                </DockPanel>
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkShapeRecog" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="画完停顿自动图形识别（Draw &amp; Hold）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="手绘图形后原地停顿片刻即可规整，识别后拖拽可实时缩放或调整顶点（普通笔与激光笔均支持）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkShapeRecognizeLine" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="平常书写 · 停顿自动拉直（直线）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="仅拉直单条线段；关闭后手写笔迹停顿不会误变成直线" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkShapeRecognizeShapes" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="平常书写 · 停顿自动规整图形（圆 / 椭圆 / 多边形 / 抛物线）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="画封闭或折线图形停顿时自动规整为标准矢量几何图形" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </StackPanel>
                             </Border>
 
                             <Border Style="{StaticResource IccSettingsCardStyle}">
@@ -568,7 +585,14 @@
                                         <CheckBox x:Name="ChkEndpointSnap" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="几何端点自动磁吸闭合（仿 ICC-CE）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
-                                            <TextBlock Text="画直线/辅助线或拖动图形顶点靠近已有顶点时自动精准吸附，画立体几何与辅助线不偏位" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                            <TextBlock Text="使用图形工具或拖动顶点靠近已有端点时自动磁吸" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkPenEndpointSnap" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="平常书写 · 笔迹首尾端点自动吸附" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                            <TextBlock Text="普通画笔起笔、收笔与画圆回到起点附近时自动连接已有端点" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel>
@@ -1010,8 +1034,15 @@
                                     <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkPalmEraser" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
                                         <StackPanel>
-                                            <TextBlock Text="手掌擦除（Palm Eraser）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
-                                            <TextBlock Text="支持大屏手掌大面积触控、压感笔尾倒置、鼠标右键按住快擦" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                            <TextBlock Text="手掌擦除（Palm Eraser · 仿 ICC-CE）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="中位值面积滤波 + 滞回防抖，支持大屏手掌大面积触控、压感笔尾倒置、鼠标右键快擦" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkPalmGroupDetection" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="多点聚合手掌擦（适配希沃红外框分裂触点）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="SemiBold"/>
+                                            <TextBlock Text="部分一体机将手掌拆分为 3 个以上聚集小触点时自动合成大橡皮并屏蔽误墨迹" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,8">

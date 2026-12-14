@@ -63,10 +63,13 @@ public partial class SettingsWindow : Window
         // Shape Recognition
         var sr = _settings.ShapeRecognition;
         ChkShapeRecog.IsChecked = sr.Enabled;
+        ChkShapeRecognizeLine.IsChecked = sr.RecognizeLine;
+        ChkShapeRecognizeShapes.IsChecked = sr.RecognizeShapes;
         ChkShapeSnapAxis.IsChecked = sr.SnapAxis;
         HoldDelaySlider.Value = Math.Clamp(sr.HoldDelayMs, 150, 1500);
         ShapeSensSlider.Value = sr.Sensitivity;
         ChkEndpointSnap.IsChecked = _settings.EnableEndpointSnap;
+        ChkPenEndpointSnap.IsChecked = _settings.EnablePenEndpointSnap;
         EndpointSnapDistSlider.Value = Math.Clamp(_settings.EndpointSnapDistancePx, 8.0, 40.0);
 
         // Laser
@@ -110,6 +113,7 @@ public partial class SettingsWindow : Window
         ChkShowPerfMonitor.IsChecked = _settings.ShowPerfMonitor;
         SyncSnapButtons();
         ChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
+        ChkPalmGroupDetection.IsChecked = _settings.EnablePalmGroupDetection;
         PalmThresholdSlider.Value = _settings.PalmThresholdPx;
         PalmSensitivitySlider.Value = Math.Clamp(_settings.PalmEraserSensitivity, 0.50, 2.40);
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
@@ -437,8 +441,11 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _isReady = false;
         _settings.ShapeRecognition.Enabled = ChkShapeRecog.IsChecked == true;
+        _settings.ShapeRecognition.RecognizeLine = ChkShapeRecognizeLine.IsChecked == true;
+        _settings.ShapeRecognition.RecognizeShapes = ChkShapeRecognizeShapes.IsChecked == true;
         _settings.ShapeRecognition.SnapAxis = ChkShapeSnapAxis.IsChecked == true;
         _settings.EnableEndpointSnap = ChkEndpointSnap.IsChecked == true;
+        _settings.EnablePenEndpointSnap = ChkPenEndpointSnap.IsChecked == true;
         HomeChkShapeRecog.IsChecked = _settings.ShapeRecognition.Enabled;
         _isReady = true;
         NotifyChanged();
@@ -705,6 +712,7 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _isReady = false;
         _settings.EnablePalmEraser = ChkPalmEraser.IsChecked == true;
+        _settings.EnablePalmGroupDetection = ChkPalmGroupDetection.IsChecked == true;
         _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;

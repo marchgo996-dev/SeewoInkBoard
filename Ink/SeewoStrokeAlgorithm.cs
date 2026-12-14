@@ -853,20 +853,26 @@ public static class SeewoStrokeAlgorithm
         Point center = new((minX + maxX) * 0.5, (minY + maxY) * 0.5);
 
         // 1. 直线识别（支持 0° / 45° / 90° / 135° / 180° 自动吸附）
-        double lineThreshold = Math.Clamp(0.93 - (cfg.Sensitivity - 1.0) * 0.05, 0.85, 0.96);
-        if (chord / arcLen >= lineThreshold)
+        if (cfg.RecognizeLine)
         {
-            Point snappedEnd = cfg.SnapAxis ? SnapLineEndpoint(start, end, 6.5) : end;
-            stroke.ShapeMode = ToolMode.ShapeLine;
-            stroke.ShapeStart = start;
-            stroke.ShapeEnd = snappedEnd;
-            stroke.IsRecognizedByHold = true;
-            stroke.RecognizedCenter = Midpoint(start, snappedEnd);
-            stroke.RecognizedDragOrigin = end;
-            RebuildShapeGeometry(stroke);
-            recognizedLabel = "直线";
-            return true;
+            double lineThreshold = Math.Clamp(0.93 - (cfg.Sensitivity - 1.0) * 0.05, 0.85, 0.96);
+            if (chord / arcLen >= lineThreshold)
+            {
+                Point snappedEnd = cfg.SnapAxis ? SnapLineEndpoint(start, end, 6.5) : end;
+                stroke.ShapeMode = ToolMode.ShapeLine;
+                stroke.ShapeStart = start;
+                stroke.ShapeEnd = snappedEnd;
+                stroke.IsRecognizedByHold = true;
+                stroke.RecognizedCenter = Midpoint(start, snappedEnd);
+                stroke.RecognizedDragOrigin = end;
+                RebuildShapeGeometry(stroke);
+                recognizedLabel = "直线";
+                return true;
+            }
         }
+
+        if (!cfg.RecognizeShapes)
+            return false;
 
         // 2. 闭合图形识别（圆/椭圆 或 保留真实顶点的任意多边形）
         double closeThreshold = Math.Max(34.0, diag * (0.28 * cfg.Sensitivity));
