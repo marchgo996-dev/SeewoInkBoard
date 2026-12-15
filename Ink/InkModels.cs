@@ -357,7 +357,7 @@ public sealed class AppSettings
     public bool EnableEndpointSnap { get; set; } = true;
     /// <summary>平常书写时起笔/收笔靠近已有笔迹/图形端点时自动吸附连接</summary>
     public bool EnablePenEndpointSnap { get; set; } = true;
-    public double EndpointSnapDistancePx { get; set; } = 18.0;
+    public double EndpointSnapDistancePx { get; set; } = 12.0;
     /// <summary>画布笔迹较多时点击清屏弹窗二次确认防误触</summary>
     public bool EnableClearConfirm { get; set; } = true;
     public int ClearConfirmMinStrokes { get; set; } = 12;
@@ -387,8 +387,12 @@ public sealed class AppSettings
     public bool FloatingBallAutoEdgeHide { get; set; } = true;
     /// <summary>随 Windows 开机自动启动（写入当前用户启动项，无需管理员）</summary>
     public bool RunAtWindowsStartup { get; set; } = false;
+    /// <summary>最小化时隐藏到系统托盘</summary>
+    public bool MinimizeToTray { get; set; } = true;
+    /// <summary>关闭窗口时隐藏到系统托盘并继续后台监听</summary>
+    public bool CloseToTray { get; set; } = true;
     public bool EnablePalmEraser { get; set; } = true;
-    public double PalmThresholdPx { get; set; } = 40.0;
+    public double PalmThresholdPx { get; set; } = 56.0;
     /// <summary>手掌擦面积灵敏度倍率（0.50 ~ 2.40，越大则相同触控面积下手掌擦越大）</summary>
     public double PalmEraserSensitivity { get; set; } = 1.0;
     /// <summary>多点聚合手掌擦（适配希沃红外框将手掌/握拳识别为 3~5 个聚集小触点）</summary>
@@ -396,8 +400,14 @@ public sealed class AppSettings
     public bool EnablePptSync { get; set; } = true;
     public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
     public bool EnableMultiUserInk { get; set; } = true;
+    /// <summary>两指靠近（≤ 240px）优先执行拖动/缩放，两指较远（&gt; 240px）切换为多人书写</summary>
+    public bool PreferCloseTwoFingerPanZoom { get; set; } = true;
     public WhiteboardPanMode WhiteboardPanMode { get; set; } = WhiteboardPanMode.TwoFingerPan;
     public double WhiteboardScrollStep { get; set; } = 0.65;
+    /// <summary>双指拖动灵敏度倍率（0.30 ~ 2.50）</summary>
+    public double TwoFingerPanSensitivity { get; set; } = 1.0;
+    /// <summary>双指缩放灵敏度倍率（0.30 ~ 2.50）</summary>
+    public double TwoFingerZoomSensitivity { get; set; } = 1.0;
     public WhiteboardGridStyle WhiteboardGridStyle { get; set; } = WhiteboardGridStyle.None;
     public double WhiteboardGridSpacing { get; set; } = 48.0;
     public double WhiteboardGridOpacity { get; set; } = 0.22;

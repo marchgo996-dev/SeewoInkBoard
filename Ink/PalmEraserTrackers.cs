@@ -50,8 +50,15 @@ internal sealed class PalmEraserContactTracker
 
         double medianWidth = Median(_widths);
         double medianHeight = Median(_heights);
-        if (!IsPalm && !ExceedsThreshold(medianWidth, medianHeight, thresholdWidth))
-            return false;
+        if (!IsPalm)
+        {
+            // 至少连续 2 帧确认（或单帧远超阈值 1.45 倍），避免手指落屏瞬间单帧面积毛刺误触发手掌擦
+            bool exceeds = _count >= 2
+                ? ExceedsThreshold(medianWidth, medianHeight, thresholdWidth)
+                : ExceedsThreshold(medianWidth, medianHeight, thresholdWidth * 1.45);
+            if (!exceeds)
+                return false;
+        }
 
         GetSize(medianWidth, medianHeight, sizeFactor, ellipse, out width, out height);
         if (IsPalm)

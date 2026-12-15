@@ -615,9 +615,9 @@
                                     <DockPanel>
                                         <TextBlock Text="端点吸附半径" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
                                         <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
-                                            <TextBlock x:Name="EndpointSnapDistText" Text="18 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                            <TextBlock x:Name="EndpointSnapDistText" Text="12 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
-                                        <Slider x:Name="EndpointSnapDistSlider" Minimum="8" Maximum="40" Margin="0,0,10,0" ValueChanged="ShapeSlider_Changed"/>
+                                        <Slider x:Name="EndpointSnapDistSlider" Minimum="4" Maximum="22" Margin="0,0,10,0" ValueChanged="ShapeSlider_Changed"/>
                                     </DockPanel>
                                 </StackPanel>
                             </Border>
@@ -801,12 +801,33 @@
                                         <ToggleButton x:Name="PanScrollDownBtn" Content="仅向下滚动" Style="{StaticResource ToolToggleStyle}" Tag="ScrollDownOnly" Click="PanMode_Click"/>
                                         <ToggleButton x:Name="PanDisabledBtn" Content="关闭拖动" Style="{StaticResource ToolToggleStyle}" Tag="Disabled" Click="PanMode_Click"/>
                                     </UniformGrid>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChkPreferCloseTwoFingerPanZoom" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="双指靠近优先拖动与缩放" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启后：两指较近（≤ 240px）自动拖动/缩放，两指较远（&gt; 240px）自动多人书写；关闭则始终优先多人书写" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
                                         <TextBlock Text="滚轮滚动速度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
                                         <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="ScrollStepText" Text="0.65x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
                                         <Slider x:Name="ScrollStepSlider" Minimum="0.25" Maximum="1.60" Margin="0,0,10,0" ValueChanged="WhiteboardSlider_Changed"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <TextBlock Text="双指拖动灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="PanSensitivityText" Text="1.00x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="PanSensitivitySlider" Minimum="0.30" Maximum="2.50" Margin="0,0,10,0" ValueChanged="WhiteboardSlider_Changed"/>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="双指缩放灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="ZoomSensitivityText" Text="1.00x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="ZoomSensitivitySlider" Minimum="0.30" Maximum="2.50" Margin="0,0,10,0" ValueChanged="WhiteboardSlider_Changed"/>
                                     </DockPanel>
                                 </StackPanel>
                             </Border>
@@ -1302,6 +1323,20 @@
                                         <StackPanel>
                                             <TextBlock Text="随 Windows 开机自动启动（无需管理员）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
                                             <TextBlock Text="写入当前用户自启动项，教室一体机开机即可直接使用批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkMinimizeToTray" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="最小化时收进系统托盘" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="双击托盘图标可重新显示窗口" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChkCloseToTray" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="关闭窗口时继续后台运行" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="品课批注触发时显示 InkFlow；右键托盘可显示或退出" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>

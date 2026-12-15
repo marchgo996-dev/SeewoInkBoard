@@ -923,20 +923,49 @@ public static class SeewoStrokeAlgorithm
             double ry = bboxH * 0.5;
 
             double sumErr = 0;
-            foreach (var p in pts)
+            double maxEllipseErr = 0;
+            double totalAngleSweep = 0;
+            for (int i = 0; i < pts.Count; i++)
             {
+                var p = pts[i];
                 double nx = (p.X - center.X) / Math.Max(rx, 1);
                 double ny = (p.Y - center.Y) / Math.Max(ry, 1);
-                sumErr += Math.Abs(Math.Sqrt(nx * nx + ny * ny) - 1.0);
+                double err = Math.Abs(Math.Sqrt(nx * nx + ny * ny) - 1.0);
+                sumErr += err;
+                if (err > maxEllipseErr)
+                    maxEllipseErr = err;
+
+                if (i > 0)
+                {
+                    Vector vPrev = pts[i - 1] - center;
+                    Vector vCurr = p - center;
+                    if (vPrev.Length > 1e-3 && vCurr.Length > 1e-3)
+                    {
+                        double cross = vPrev.X * vCurr.Y - vPrev.Y * vCurr.X;
+                        double dot = Vector.Multiply(vPrev, vCurr);
+                        totalAngleSweep += Math.Atan2(cross, dot);
+                    }
+                }
             }
             double meanEllipseErr = sumErr / pts.Count;
+            double aspectRatio = Math.Min(bboxW, bboxH) / Math.Max(bboxW, bboxH);
 
             var simplified = SimplifyRdp(pts, diag * 0.065);
             if (simplified.Count > 2 && Distance(simplified[0], simplified[^1]) < closeThreshold * 1.15)
                 simplified.RemoveAt(simplified.Count - 1);
 
-            // 优先检测圆 / 椭圆
-            if (meanEllipseErr < 0.15 * cfg.Sensitivity && simplified.Count >= 5)
+            double minCornerDeg = ComputeMinInteriorAngleDeg(simplified);
+            bool ellipseConditionMet =
+                (simplified.Count >= 6 || (simplified.Count == 5 && minCornerDeg >= 122.0)) &&
+                meanEllipseErr < 0.095 * Math.Clamp(cfg.Sensitivity, 0.75, 1.15) &&
+                maxEllipseErr < 0.24 &&
+                Math.Abs(totalAngleSweep) >= 290.0 * Math.PI / 180.0 &&
+                aspectRatio >= 0.22;
+
+            bool preferPolygonFirst = simplified.Count is 3 or 4 || (simplified.Count <= 6 && minCornerDeg < 115.0);
+
+            // 若有明显尖角或 3/4 边形特征，则优先按多边形识别，防止矩形/菱形/三角形被误判为椭圆
+            if (!preferPolygonFirst && ellipseConditionMet)
             {
                 Rect rect = new(minX, minY, bboxW, bboxH);
                 bool isCircle = Math.Abs(bboxW - bboxH) / Math.Max(bboxW, bboxH) < 0.14;
@@ -1021,6 +1050,29 @@ public static class SeewoStrokeAlgorithm
                     (6, false, _, _) => "六边形",
                     _ => $"{polyVerts.Count}边形"
                 };
+                return true;
+            }
+
+            if (ellipseConditionMet)
+            {
+                Rect rect = new(minX, minY, bboxW, bboxH);
+                bool isCircle = Math.Abs(bboxW - bboxH) / Math.Max(bboxW, bboxH) < 0.14;
+                if (isCircle)
+                {
+                    double side = (bboxW + bboxH) * 0.5;
+                    rect = new Rect(center.X - side * 0.5, center.Y - side * 0.5, side, side);
+                }
+
+                stroke.ShapeMode = ToolMode.ShapeEllipse;
+                stroke.ShapeStart = rect.TopLeft;
+                stroke.ShapeEnd = rect.BottomRight;
+                stroke.IsRecognizedByHold = true;
+                stroke.IsRecognizedPerfectCircle = isCircle;
+                stroke.RecognizedCenter = center;
+                stroke.RecognizedDragOrigin = end;
+                stroke.RecognizedBaseRect = rect;
+                RebuildShapeGeometry(stroke);
+                recognizedLabel = isCircle ? "正圆" : "椭圆";
                 return true;
             }
         }
@@ -1132,11 +1184,11 @@ public static class SeewoStrokeAlgorithm
             // 2. 菱形：固定中心，按菱形 L1 范数缩放使菱形边界直接穿过 currentPos，永远保持标准菱形！
             if (stroke.ShapeMode == ToolMode.RecognizedPolygon && stroke.IsRecognizedDiamond && !stroke.RecognizedBaseRect.IsEmpty)
             {
-                double rx0 = Math.Max(stroke.RecognizedBaseRect.Width * 0.5, 10.0);
-                double ry0 = Math.Max(stroke.RecognizedBaseRect.Height * 0.5, 10.0);
+                double rx0 = Math.Max(stroke.RecognizedBaseRect.Width * 0.5, 1.0);
+                double ry0 = Math.Max(stroke.RecognizedBaseRect.Height * 0.5, 1.0);
                 double dx = Math.Abs(currentPos.X - stroke.RecognizedCenter.X);
                 double dy = Math.Abs(currentPos.Y - stroke.RecognizedCenter.Y);
-                double s = Math.Max(0.15, dx / rx0 + dy / ry0);
+                double s = Math.Max(0.01, dx / rx0 + dy / ry0);
                 double rx = rx0 * s;
                 double ry = ry0 * s;
                 Point c = stroke.RecognizedCenter;
@@ -1156,7 +1208,7 @@ public static class SeewoStrokeAlgorithm
             {
                 int n = stroke.RecognizedBasePoints.Count;
                 Point c = stroke.RecognizedCenter;
-                double r = Math.Max(10.0, Distance(c, currentPos));
+                double r = Math.Max(1.0, Distance(c, currentPos));
                 double angle = Math.Atan2(currentPos.Y - c.Y, currentPos.X - c.X);
                 if (snapAxis)
                 {
@@ -1201,18 +1253,18 @@ public static class SeewoStrokeAlgorithm
             Point c = stroke.RecognizedCenter;
             if (stroke.IsRecognizedPerfectCircle)
             {
-                double r = Math.Max(8.0, Distance(c, currentPos));
+                double r = Math.Max(1.0, Distance(c, currentPos));
                 stroke.ShapeStart = new Point(c.X - r, c.Y - r);
                 stroke.ShapeEnd = new Point(c.X + r, c.Y + r);
             }
             else
             {
-                double rx0 = Math.Max(stroke.RecognizedBaseRect.Width * 0.5, 10.0);
-                double ry0 = Math.Max(stroke.RecognizedBaseRect.Height * 0.5, 10.0);
+                double rx0 = Math.Max(stroke.RecognizedBaseRect.Width * 0.5, 1.0);
+                double ry0 = Math.Max(stroke.RecognizedBaseRect.Height * 0.5, 1.0);
                 double dx = currentPos.X - c.X;
                 double dy = currentPos.Y - c.Y;
                 // 椭圆 L2 方程：使缩放后的椭圆曲线精确穿过 currentPos！
-                double s = Math.Max(0.15, Math.Sqrt((dx * dx) / (rx0 * rx0) + (dy * dy) / (ry0 * ry0)));
+                double s = Math.Max(0.01, Math.Sqrt((dx * dx) / (rx0 * rx0) + (dy * dy) / (ry0 * ry0)));
                 double newRx = rx0 * s;
                 double newRy = ry0 * s;
                 stroke.ShapeStart = new Point(c.X - newRx, c.Y - newRy);
@@ -1230,7 +1282,7 @@ public static class SeewoStrokeAlgorithm
             Point oldMid = stroke.RecognizedBasePoints[1];
             Vector oldChord = oldEnd - p0;
             Vector newChord = currentPos - p0;
-            if (oldChord.Length > 8.0 && newChord.Length > 8.0)
+            if (oldChord.Length > 1.0 && newChord.Length > 1.0)
             {
                 double scale = newChord.Length / oldChord.Length;
                 double rot = Math.Atan2(newChord.Y, newChord.X) - Math.Atan2(oldChord.Y, oldChord.X);
@@ -1286,6 +1338,31 @@ public static class SeewoStrokeAlgorithm
             stroke.CustomPathPoints = curve;
             RebuildShapeGeometry(stroke);
         }
+    }
+
+    private static double ComputeMinInteriorAngleDeg(List<Point> verts)
+    {
+        if (verts.Count < 3)
+            return 180.0;
+
+        double minDeg = 180.0;
+        for (int i = 0; i < verts.Count; i++)
+        {
+            Point prev = verts[(i + verts.Count - 1) % verts.Count];
+            Point curr = verts[i];
+            Point next = verts[(i + 1) % verts.Count];
+            Vector v1 = prev - curr;
+            Vector v2 = next - curr;
+            if (v1.Length < 1e-3 || v2.Length < 1e-3)
+                continue;
+            v1.Normalize();
+            v2.Normalize();
+            double cos = Math.Clamp(Vector.Multiply(v1, v2), -1.0, 1.0);
+            double deg = Math.Acos(cos) * 180.0 / Math.PI;
+            if (deg < minDeg)
+                minDeg = deg;
+        }
+        return minDeg;
     }
 
     private static bool IsNearlyRectangle(List<Point> verts, out Rect bounds)
@@ -2289,7 +2366,7 @@ public static class SeewoStrokeAlgorithm
         {
             var rBox = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
             Point center = new(rBox.Left + rBox.Width * 0.5, rBox.Top + rBox.Height * 0.5);
-            double radius = Math.Max(8.0, Distance(center, newPos));
+            double radius = Math.Max(1.0, Distance(center, newPos));
             stroke.ShapeStart = new Point(center.X - radius, center.Y - radius);
             stroke.ShapeEnd = new Point(center.X + radius, center.Y + radius);
             stroke.RecognizedCenter = center;
@@ -2431,8 +2508,8 @@ public static class SeewoStrokeAlgorithm
             nextIndex = nextIndex switch { 0 => 6, 6 => 0, 1 => 5, 5 => 1, 2 => 4, 4 => 2, _ => nextIndex };
         }
 
-        if (right - left < 6.0) right = left + 6.0;
-        if (bottom - top < 6.0) bottom = top + 6.0;
+        if (right - left < 1.0) right = left + 1.0;
+        if (bottom - top < 1.0) bottom = top + 1.0;
 
         stroke.ShapeStart = new Point(left, top);
         stroke.ShapeEnd = new Point(right, bottom);

@@ -101,6 +101,9 @@ public partial class MainWindow : Window
     ];
     private bool _isDockMirrored;
     private bool _allowExit;
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
+    private System.Windows.Forms.ContextMenuStrip? _trayContextMenu;
+    private System.Drawing.Icon? _trayIconImage;
     private DateTime _lastClearClickUtc = DateTime.MinValue;
     private ToolMode _toolBeforeCollapse = ToolMode.Pen;
     private bool _wasWhiteboardBeforeCollapse;
@@ -222,6 +225,16 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        InitializeTrayIcon();
+        StateChanged += (_, _) =>
+        {
+            if (WindowState == WindowState.Minimized && _settings.MinimizeToTray && _trayIcon?.Visible == true)
+            {
+                Hide();
+                WindowState = WindowState.Normal;
+            }
+        };
+        Application.Current.SessionEnding += (_, _) => _allowExit = true;
         _isUiReady = true;
 
         InkCanvas.Settings = _settings;
@@ -375,6 +388,7 @@ public partial class MainWindow : Window
         _pincoWatcher.PincoAnnotationIntercepted += (_, _) =>
         {
             // 检测到希沃品课打开了自带批注：自动展开本工具并切换到屏幕批注画笔！
+            ShowFromTray();
             if (DockContainer.Visibility != Visibility.Visible)
             {
                 FloatingBall.Visibility = Visibility.Collapsed;
@@ -724,9 +738,11 @@ public partial class MainWindow : Window
         Stretch stretch = _settings.MediaFitMode == MediaFitMode.UniformToFill
             ? Stretch.UniformToFill
             : Stretch.Uniform;
-        CameraFeedImage.Stretch = stretch;
+        // 手机无线投屏/拍照统一保持 4:3 完整无裁切显示
+        Stretch camStretch = _hasPhoneCastActive ? Stretch.Uniform : stretch;
+        CameraFeedImage.Stretch = camStretch;
         BgImage.Stretch = stretch;
-        string fitTxt = stretch == Stretch.Uniform ? "自适应" : "铺满";
+        string fitTxt = camStretch == Stretch.Uniform ? "自适应" : "铺满";
         CameraFitLabel.Text = fitTxt;
         CameraFitLabelRight.Text = fitTxt;
     }
@@ -760,13 +776,62 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (!_allowExit)
+        if (!_allowExit && _settings.CloseToTray && _trayIcon?.Visible == true)
         {
             e.Cancel = true;
-            ShowToast("为防止课堂误关，请点击「设置 → 退出程序」关闭软件");
+            Hide();
             return;
         }
         base.OnClosing(e);
+    }
+
+    private void InitializeTrayIcon()
+    {
+        try
+        {
+            string? executablePath = Environment.ProcessPath;
+            if (!string.IsNullOrWhiteSpace(executablePath))
+                _trayIconImage = System.Drawing.Icon.ExtractAssociatedIcon(executablePath);
+
+            _trayContextMenu = new System.Windows.Forms.ContextMenuStrip();
+            _trayContextMenu.Items.Add("显示窗口", null, (_, _) => Dispatcher.BeginInvoke(new Action(ShowFromTray)));
+            _trayContextMenu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+            _trayContextMenu.Items.Add("退出程序", null, (_, _) => Dispatcher.BeginInvoke(new Action(ExitFromTray)));
+
+            _trayIcon = new System.Windows.Forms.NotifyIcon
+            {
+                Icon = _trayIconImage ?? System.Drawing.SystemIcons.Application,
+                Text = "InkFlow 流墨教学白板",
+                ContextMenuStrip = _trayContextMenu,
+                Visible = true
+            };
+            _trayIcon.DoubleClick += (_, _) => Dispatcher.BeginInvoke(new Action(ShowFromTray));
+        }
+        catch
+        {
+            _trayIcon?.Dispose();
+            _trayContextMenu?.Dispose();
+            _trayIconImage?.Dispose();
+            _trayIcon = null;
+            _trayContextMenu = null;
+            _trayIconImage = null;
+        }
+    }
+
+    private void ShowFromTray()
+    {
+        if (!IsVisible)
+            Show();
+        if (WindowState == WindowState.Minimized)
+            WindowState = WindowState.Normal;
+        Activate();
+    }
+
+    private void ExitFromTray()
+    {
+        _allowExit = true;
+        StopAndClearVideo();
+        Close();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -781,6 +846,16 @@ public partial class MainWindow : Window
         _ = _cameraService.StopAsync();
         _phoneCastServer.Dispose();
         _memoryOptimizer.Dispose();
+        if (_trayIcon != null)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
+        _trayContextMenu?.Dispose();
+        _trayContextMenu = null;
+        _trayIconImage?.Dispose();
+        _trayIconImage = null;
         _phoneCastWindow?.Close();
         _settingsWindow?.Close();
         _countdownWindow?.Close();
@@ -2570,15 +2645,52 @@ public partial class MainWindow : Window
 
     private void ToggleDockCompactMode()
     {
+        double oldWidth = DockCapsule1.ActualWidth;
+        DockCapsule1.BeginAnimation(FrameworkElement.WidthProperty, null);
+        DockCapsule1.Width = double.NaN;
+
         _isDockCompactMode = !_isDockCompactMode;
         ApplyDockCompactMode();
+
         double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         DockScale.ScaleX = targetScale;
         DockScale.ScaleY = targetScale;
-        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
+
+        DockCapsule1.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double targetWidth = DockCapsule1.DesiredSize.Width;
+        if (oldWidth > 1.0 && targetWidth > 1.0 && Math.Abs(oldWidth - targetWidth) > 2.0)
+        {
+            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            DockCapsule1.ClipToBounds = true;
+            var widthAnim = new DoubleAnimation(oldWidth, targetWidth, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = ease,
+                FillBehavior = FillBehavior.HoldEnd
+            };
+            widthAnim.Completed += (_, _) =>
+            {
+                DockCapsule1.BeginAnimation(FrameworkElement.WidthProperty, null);
+                DockCapsule1.Width = double.NaN;
+                DockCapsule1.ClipToBounds = false;
+                RealignDockAfterLayout();
+            };
+            DockCapsule1.BeginAnimation(FrameworkElement.WidthProperty, widthAnim);
+        }
+
+        if (!_isDockCompactMode && DockCapsule2.Visibility == Visibility.Visible)
+        {
+            var fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop
+            };
+            DockCapsule2.BeginAnimation(OpacityProperty, fade);
+        }
+
+        var pulseEase = new QuarticEase { EasingMode = EasingMode.EaseOut };
         var pulse = new DoubleAnimation(targetScale * 0.94, targetScale, TimeSpan.FromMilliseconds(200))
         {
-            EasingFunction = ease,
+            EasingFunction = pulseEase,
             FillBehavior = FillBehavior.Stop
         };
         DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, pulse);

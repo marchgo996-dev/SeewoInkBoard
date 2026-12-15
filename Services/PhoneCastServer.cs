@@ -963,14 +963,7 @@ function switchUltraWide() {
 
     var curTrack = activeStream ? activeStream.getVideoTracks()[0] : null;
     var curId = (curTrack && typeof curTrack.getSettings === 'function') ? curTrack.getSettings().deviceId : '';
-    var pick = null;
-    for (var j = 0; j < backDevs.length; j++) {
-      var id = backDevs[j].deviceId;
-      var l = (backDevs[j].label || '').toLowerCase();
-      if (id !== curId && !triedBackDeviceIds[id] && (l.indexOf('ultra') >= 0 || l.indexOf('wide') >= 0 || l.indexOf('0.5') >= 0 || l.indexOf('广角') >= 0)) {
-        pick = id; break;
-      }
-    }
+    var pick = findExplicitWideBackDevice(backDevs, curId, triedBackDeviceIds);
     if (!pick) {
       for (var k = 0; k < backDevs.length; k++) {
         var id2 = backDevs[k].deviceId;
@@ -984,29 +977,49 @@ function switchUltraWide() {
       return;
     }
 
-    setStatus('正在探测广角镜头...');
-    triedBackDeviceIds[pick] = true;
-    var fallbackTimer = setTimeout(function() {
-      if (!streaming || video.videoWidth <= 0) {
-        tipText.textContent = '该副摄不支持网页输出，已自动切回主摄。';
-        startCamera(curId || null);
-      }
-    }, 2500);
+    trySwitchToWideDevice(pick, curId, '该副摄不支持网页输出，已自动切回主摄。');
+  });
+}
 
-    facingMode = 'environment';
-    startCamera(pick, function() {
-      clearTimeout(fallbackTimer);
-      cachedWideDeviceId = pick;
-      try { localStorage.setItem('seewo_ultrawide_id', pick); } catch (e) {}
-    }, function() {
-      clearTimeout(fallbackTimer);
-      if (cachedWideDeviceId === pick) {
-        cachedWideDeviceId = '';
-        try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
-      }
-      tipText.textContent = '该副摄不支持网页输出，已自动切回主摄。';
-      startCamera(curId || null);
-    });
+function findExplicitWideBackDevice(devs, excludeId, skipMap) {
+  for (var j = 0; j < devs.length; j++) {
+    var id = devs[j].deviceId;
+    var l = (devs[j].label || '').toLowerCase();
+    if (id === excludeId) continue;
+    if (skipMap && skipMap[id]) continue;
+    if (l.indexOf('front') >= 0 || l.indexOf('user') >= 0 || l.indexOf('前置') >= 0) continue;
+    if (l.indexOf('tele') >= 0 || l.indexOf('长焦') >= 0 || l.indexOf('macro') >= 0 || l.indexOf('微距') >= 0 || l.indexOf('depth') >= 0 || l.indexOf('ir') >= 0) continue;
+    if (l.indexOf('ultra') >= 0 || l.indexOf('wide') >= 0 || l.indexOf('0.5') >= 0 || l.indexOf('0.6') >= 0 || l.indexOf('广角') >= 0) {
+      return id;
+    }
+  }
+  return null;
+}
+
+function trySwitchToWideDevice(pickId, fallbackId, failTip) {
+  setStatus('正在切换广角镜头...');
+  triedBackDeviceIds[pickId] = true;
+  var fallbackTimer = setTimeout(function() {
+    if (!streaming || video.videoWidth <= 0) {
+      tipText.textContent = failTip || '该广角镜头不支持网页输出，已自动切回主摄。';
+      startCamera(fallbackId || null);
+    }
+  }, 2500);
+
+  facingMode = 'environment';
+  startCamera(pickId, function() {
+    clearTimeout(fallbackTimer);
+    cachedWideDeviceId = pickId;
+    try { localStorage.setItem('seewo_ultrawide_id', pickId); } catch (e) {}
+    tipText.textContent = '已开启广角镜头，视野更广；支持双指缩放与一键定格高清！';
+  }, function() {
+    clearTimeout(fallbackTimer);
+    if (cachedWideDeviceId === pickId) {
+      cachedWideDeviceId = '';
+      try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
+    }
+    tipText.textContent = failTip || '该广角镜头不支持网页输出，已自动切回主摄。';
+    startCamera(fallbackId || null);
   });
 }
 
@@ -1074,27 +1087,31 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 优先附加 resizeMode:'none' 请求原生 4:3 全传感器无裁切高清流（1920×1440 / 1600×1200），避免 WebRTC crop-and-scale 裁切四周视野
+  // 统一优先请求原生 4:3 全传感器无裁切流（1920×1440 / 1600×1200 / 1280×960），手机与电脑端均以 4:3 完整无裁切呈现
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, aspectRatio: { ideal: 4 / 3 } },
       audio: false
     });
     tries.push({
@@ -1103,33 +1120,34 @@ function openCameraStream(preferExactDeviceId) {
     });
   } else {
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: facingMode },
+      video: { facingMode: facingMode, aspectRatio: { ideal: 4 / 3 } },
       audio: false
     });
+    tries.push({ video: { aspectRatio: { ideal: 4 / 3 } }, audio: false });
     tries.push({ video: true, audio: false });
   }
 
@@ -1154,33 +1172,59 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
   panX = 0;
   panY = 0;
 
-  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
+  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '广角') + '摄像头...');
 
-  function doOpen() {
-    openCameraStream(preferExactDeviceId).then(function(stream) {
+  var useCachedWide = (facingMode === 'environment' && !preferExactDeviceId && !!cachedWideDeviceId);
+  var requestedId = preferExactDeviceId || (useCachedWide ? cachedWideDeviceId : null);
+
+  function onStreamReady(stream, usedCached) {
       activeStream = stream;
       setupCameraZoomCapabilities();
       refreshVideoDevices().then(function(devs) {
+        var activeId = '';
         var tracks = stream.getVideoTracks();
         if (tracks && tracks.length > 0 && typeof tracks[0].getSettings === 'function') {
-          var activeId = tracks[0].getSettings().deviceId;
+          activeId = tracks[0].getSettings().deviceId || '';
           for (var i = 0; i < devs.length; i++) {
             if (devs[i].deviceId === activeId) { currentDeviceIndex = i; break; }
           }
         }
+        // 后置模式首次打开：优先硬件超广角变焦 (hwZoomMin < 0.95)，否则自动匹配标签含超广角的后置镜头
+        if (facingMode === 'environment' && !preferExactDeviceId && !autoWideAttempted) {
+          autoWideAttempted = true;
+          if (hwZoomMin < 0.95) {
+            setZoom(hwZoomMin);
+            tipText.textContent = '已直接开启 0.5x 广角镜头，支持双指缩放与一键定格高清！';
+          } else if (!usedCached) {
+            var widePick = findExplicitWideBackDevice(devs, activeId, triedBackDeviceIds);
+            if (widePick) {
+              trySwitchToWideDevice(widePick, activeId, '已自动回退至后置主摄，可随时轻点 0.5x 切换广角');
+              return;
+            }
+          }
+        }
       });
-      beginSendingStream((facingMode === 'user' ? '前置' : '后置') + '摄像头');
+      beginSendingStream((facingMode === 'user' ? '前置' : (hwZoomMin < 0.95 || usedCached || preferExactDeviceId ? '广角' : '后置')) + '摄像头');
       tipText.textContent = '已开启实时摄像头，支持双指缩放/拖动与一键定格高清！';
       if (typeof onReadyCb === 'function') onReadyCb();
+  }
 
-      // 仅当当前主摄原生支持硬件超广角 (hwZoomMin < 0.95) 时直接调焦，绝不自动杀流切换未知副摄导致卡死打不开
-      if (facingMode === 'environment' && !preferExactDeviceId && !autoWideAttempted) {
-        autoWideAttempted = true;
-        if (hwZoomMin < 0.95) {
-          setZoom(hwZoomMin);
-        }
-      }
+  function doOpen() {
+    openCameraStream(requestedId).then(function(stream) {
+      onStreamReady(stream, useCachedWide);
     }).catch(function(err) {
+      if (useCachedWide && (!err || err.name !== 'NotAllowedError')) {
+        cachedWideDeviceId = '';
+        try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
+        openCameraStream(null).then(function(stream) {
+          onStreamReady(stream, false);
+        }).catch(function(err2) {
+          if (typeof onFailCb === 'function') { onFailCb(err2); return; }
+          setStatus('摄像头打开失败');
+          tipText.textContent = '无法打开摄像头：' + (err2 && err2.message ? err2.message : '权限被拒绝或设备被占用') + '（请确认已允许' + detectBrowserName() + '使用相机）';
+        });
+        return;
+      }
       if (typeof onFailCb === 'function') { onFailCb(err); return; }
       setStatus('摄像头打开失败');
       tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝或设备被占用') + '（请确认已允许' + detectBrowserName() + '使用相机）';
@@ -1197,6 +1241,9 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
 
 function switchFacing() {
   facingMode = (facingMode === 'environment') ? 'user' : 'environment';
+  if (facingMode === 'environment') {
+    autoWideAttempted = false;
+  }
   if (!streaming || currentMode !== 'camera') {
     setStatus('已设为' + (facingMode === 'user' ? '前置' : '后置') + '摄像头');
     return;
@@ -1633,7 +1680,16 @@ setInterval(function() {
   fetch('/theme').then(function(r) { return r.json(); }).then(applyThemePalette).catch(function() {});
 }, 3000);
 
-ensureHttpsHint();
+if (ensureHttpsHint()) {
+  setTimeout(function() {
+    if (!streaming && currentMode === 'camera') {
+      startCamera(null, null, function() {
+        setStatus('待开启广角镜头');
+        tipText.textContent = '请轻点下方「实时传摄像头」授权并立即打开广角镜头';
+      });
+    }
+  }, 180);
+}
 </script>
 </body>
 </html>

@@ -155,7 +155,7 @@ public sealed class GeometryToolsOverlay : FrameworkElement
             _rulerLiveDrawCm = null;
             _protractorLiveSweepDeg = null;
 
-            const double snapThreshold = 28.0;
+            const double snapThreshold = 16.0;
             double bestDist = snapThreshold;
 
             if (IsRulerVisible)
@@ -209,7 +209,7 @@ public sealed class GeometryToolsOverlay : FrameworkElement
         {
             Point local = ToRulerLocal(screenPos);
             double edgeY = _snapMode == SnapMode.RulerTop ? -RulerHeight * 0.5 : RulerHeight * 0.5;
-            if (Math.Abs(local.Y - edgeY) > 95.0)
+            if (Math.Abs(local.Y - edgeY) > 32.0)
             {
                 ClearSnapFeedback();
                 return screenPos;
@@ -225,7 +225,7 @@ public sealed class GeometryToolsOverlay : FrameworkElement
         {
             Point local = ToProtractorLocal(screenPos);
             double r = Math.Sqrt(local.X * local.X + local.Y * local.Y);
-            if (Math.Abs(r - _protractorRadius) > 95.0 || r < 8.0)
+            if (Math.Abs(r - _protractorRadius) > 32.0 || r < 8.0)
             {
                 ClearSnapFeedback();
                 return screenPos;
@@ -241,7 +241,7 @@ public sealed class GeometryToolsOverlay : FrameworkElement
         if (_snapMode == SnapMode.ProtractorBase && IsProtractorVisible)
         {
             Point local = ToProtractorLocal(screenPos);
-            if (Math.Abs(local.Y) > 85.0)
+            if (Math.Abs(local.Y) > 32.0)
             {
                 ClearSnapFeedback();
                 return screenPos;

@@ -631,10 +631,10 @@
                             <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
 
                             <DockPanel Margin="2,0,2,2">
-                                <TextBlock Text="压力灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <TextBlock x:Name="PopStabilityValueText" Text="33%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             </DockPanel>
-                            <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
+                            <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" Value="33" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
 
                             <DockPanel Margin="2,0,2,2">
                                 <TextBlock Text="笔尖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
@@ -643,10 +643,10 @@
                             <Slider x:Name="PopTipSlider" Minimum="0" Maximum="0.97" Value="0.86" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
 
                             <DockPanel Margin="2,0,2,2">
-                                <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                <TextBlock x:Name="PopStabilityValueText" Text="33%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <TextBlock Text="压力灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             </DockPanel>
-                            <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" Value="33" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
+                            <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
 
                             <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
 

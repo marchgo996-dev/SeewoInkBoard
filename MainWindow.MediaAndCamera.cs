@@ -322,7 +322,7 @@ public partial class MainWindow
         MultiPhotoGrid.Columns = cols;
         MultiPhotoGrid.Rows = rows;
 
-        Stretch stretch = _settings.MediaFitMode == MediaFitMode.UniformToFill
+        Stretch stretch = (!_hasPhoneCastActive && _settings.MediaFitMode == MediaFitMode.UniformToFill)
             ? Stretch.UniformToFill
             : Stretch.Uniform;
 
@@ -561,50 +561,108 @@ public partial class MainWindow
         ApplyCameraTransform();
     }
 
-    private void BtnExportPhoneCastPdf_Click(object sender, RoutedEventArgs e)
+    private async void BtnExportPhoneCastPdf_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
-        var sources = new List<BitmapSource>();
-        if (_phonePhotos.Count > 0)
+        bool hasPhotoList = _phonePhotos.Count > 0;
+        var currentPages = new List<BitmapSource>();
+        var originalPages = new List<BitmapSource>();
+        int activePhotoIdx = _phonePhotoIndex;
+
+        if (hasPhotoList)
         {
-            sources.AddRange(_phonePhotos);
+            currentPages.AddRange(_phonePhotos);
+            originalPages.AddRange(_phonePhotoOriginals);
+        }
+        else if (_lastRawLiveFrame != null)
+        {
+            currentPages.Add(_lastRawLiveFrame);
+            originalPages.Add(_lastRawLiveFrame);
         }
         else if (CameraFeedImage.Source is BitmapSource liveBmp)
         {
-            sources.Add(liveBmp);
+            currentPages.Add(liveBmp);
+            originalPages.Add(liveBmp);
         }
 
-        if (sources.Count == 0)
+        if (currentPages.Count == 0)
         {
             ShowToast("当前没有可导出的手机传屏/展台画面");
             return;
+        }
+
+        bool applyScan = _isScanEnhanced;
+        if (!applyScan)
+        {
+            var res = ThemedMessageBox.Show(
+                this,
+                $"是否对导出的 {currentPages.Count} 页手机同传画面应用「文档扫描增强」（自动漂白纸底、去除阴影并锐化字迹）？",
+                "PDF 扫描增强导出",
+                MessageBoxButton.YesNoCancel,
+                MessageBoxImage.Question);
+            if (res == MessageBoxResult.Cancel)
+                return;
+            applyScan = res == MessageBoxResult.Yes;
         }
 
         var dlg = new SaveFileDialog
         {
             Title = "导出手机同传 / 展台为 PDF",
             Filter = "PDF 文档 (*.pdf)|*.pdf",
-            FileName = $"手机同传_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
+            FileName = applyScan
+                ? $"手机同传_扫描增强_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
+                : $"手机同传_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
         };
         if (dlg.ShowDialog(this) != true)
             return;
 
         try
         {
+            var exportBitmaps = new List<BitmapSource>(currentPages.Count);
+            if (applyScan)
+            {
+                ShowToast(currentPages.Count > 1
+                    ? $"正在扫描增强 {currentPages.Count} 页并导出高清 PDF..."
+                    : "正在文档扫描增强并生成高清 PDF...");
+
+                for (int i = 0; i < currentPages.Count; i++)
+                {
+                    BitmapSource cur = currentPages[i];
+                    BitmapSource raw = i < originalPages.Count ? originalPages[i] : cur;
+                    bool needsEnhance = !hasPhotoList || ReferenceEquals(cur, raw);
+                    if (needsEnhance)
+                    {
+                        if (!raw.IsFrozen && raw.CanFreeze)
+                            raw.Freeze();
+                        var enhanced = await Task.Run(() => DocumentScanEnhancer.Enhance(raw));
+                        exportBitmaps.Add(enhanced);
+                    }
+                    else
+                    {
+                        exportBitmaps.Add(cur);
+                    }
+                }
+            }
+            else
+            {
+                for (int i = 0; i < currentPages.Count; i++)
+                    exportBitmaps.Add(i < originalPages.Count ? originalPages[i] : currentPages[i]);
+            }
+
             double cw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
             double ch = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
             Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Colors.White;
             var specs = new List<PdfExportService.ExportPageSpec>();
 
-            for (int i = 0; i < sources.Count; i++)
+            for (int i = 0; i < exportBitmaps.Count; i++)
             {
-                var bmp = sources[i];
+                var bmp = exportBitmaps[i];
                 bool landscape = bmp.PixelWidth > bmp.PixelHeight;
                 double ptW = landscape ? 841.89 : 595.28;
                 double ptH = landscape ? 595.28 : 841.89;
 
                 // 仅当前显示的画面叠加当前画布笔迹
-                bool attachInk = sources.Count == 1 || i == _phonePhotoIndex;
+                bool attachInk = exportBitmaps.Count == 1 || i == activePhotoIdx;
                 IReadOnlyList<InkStrokeData> strokes = attachInk ? InkCanvas.CurrentPage.Strokes : Array.Empty<InkStrokeData>();
 
                 double fitScale = Math.Min(cw / Math.Max(1, bmp.PixelWidth), ch / Math.Max(1, bmp.PixelHeight)) * _cameraZoom;
@@ -617,7 +675,9 @@ public partial class MainWindow
             }
 
             PdfExportService.ExportToPdfFile(dlg.FileName, specs);
-            ShowToast($"已高清导出 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）");
+            ShowToast(applyScan
+                ? $"已导出扫描增强 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）"
+                : $"已高清导出原图 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）");
         }
         catch (Exception ex)
         {

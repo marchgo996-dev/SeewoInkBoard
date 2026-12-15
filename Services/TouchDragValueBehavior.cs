@@ -109,7 +109,7 @@ public static class TouchNumericDrag
 
         window.PreviewMouseLeftButtonDown += (_, e) =>
         {
-            if (e.OriginalSource is DependencyObject src)
+            if (e.StylusDevice != null && e.OriginalSource is DependencyObject src)
             {
                 var btn = FindTapTargetButton(src);
                 if (btn != null && IsWithinTouchDedupWindow(btn))
@@ -119,7 +119,7 @@ public static class TouchNumericDrag
 
         window.PreviewMouseLeftButtonUp += (_, e) =>
         {
-            if (e.OriginalSource is DependencyObject src)
+            if (e.StylusDevice != null && e.OriginalSource is DependencyObject src)
             {
                 var btn = FindTapTargetButton(src);
                 if (btn != null && IsWithinTouchDedupWindow(btn))
@@ -169,6 +169,7 @@ public static class TouchNumericDrag
                 if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider sel)
                 {
                     sel.Select();
+                    RaiseClickAndCommand(rb);
                     return;
                 }
             }
@@ -178,6 +179,7 @@ public static class TouchNumericDrag
                 if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider tog)
                 {
                     tog.Toggle();
+                    RaiseClickAndCommand(tb);
                     return;
                 }
             }
@@ -193,7 +195,22 @@ public static class TouchNumericDrag
         }
         catch { }
 
+        RaiseClickAndCommand(btn);
+    }
+
+    private static void RaiseClickAndCommand(ButtonBase btn)
+    {
         btn.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent, btn));
+        if (btn.Command is RoutedCommand routed)
+        {
+            IInputElement target = btn.CommandTarget ?? btn;
+            if (routed.CanExecute(btn.CommandParameter, target))
+                routed.Execute(btn.CommandParameter, target);
+        }
+        else if (btn.Command != null && btn.Command.CanExecute(btn.CommandParameter))
+        {
+            btn.Command.Execute(btn.CommandParameter);
+        }
     }
 
     public static void SafeDragMove(Window window, MouseButtonEventArgs e)

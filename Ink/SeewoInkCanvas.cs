@@ -89,11 +89,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly PalmContactGroupTracker _palmGroupTracker = new()
     {
         MinimumContacts = 3,
-        WindowMilliseconds = 180,
-        Width = 155.0,
-        Height = 155.0,
+        WindowMilliseconds = 150,
+        Width = 125.0,
+        Height = 125.0,
         Tolerance = 1.0
     };
+    private const double CloseTwoFingerThresholdPx = 240.0;
     private bool _isTwoFingerPanning;
     private Point _lastTwoFingerMid;
     private double _lastTwoFingerDist;
@@ -1000,19 +1001,19 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        // 白板 / 投屏模式双指缩放 + 拖动判定（两指距离 < 380px 且未已有长笔画时判定为双指手势；否则允许多人各自独立书写）
-        if ((IsWhiteboardMode || IsPanAllowed) &&
-            (IsPanAllowed || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled) &&
+        // 白板 / 投屏 / PDF 模式双指缩放 + 拖动判定（两指靠近 ≤ 240px 且满足设置条件时判定为双指缩放/拖动；两指较远则各自独立书写）
+        if ((IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive) &&
+            (IsPanAllowed || IsScrollDocumentActive || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled) &&
             _activeTouchPoints.Count == 2)
         {
             var pts = _activeTouchPoints.Values.ToList();
             double dist = Distance(pts[0], pts[1]);
-            bool allowPinchOverride = !Settings.EnableMultiUserInk || CanPromoteToTwoFingerPan(nowMs);
-            if (dist < 380.0 && allowPinchOverride)
+            bool allowCloseGesture = !Settings.EnableMultiUserInk || (Settings.PreferCloseTwoFingerPanZoom && CanPromoteToTwoFingerPan(nowMs));
+            if (dist <= CloseTwoFingerThresholdPx && allowCloseGesture)
             {
                 _isTwoFingerPanning = true;
                 _lastTwoFingerMid = new Point((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
-                _lastTwoFingerDist = Math.Max(20.0, dist);
+                _lastTwoFingerDist = Math.Max(8.0, dist);
                 _holdShapeTimer.Stop();
                 _touchHoldStrokeId = null;
                 _primaryTouchId = null;
@@ -1173,13 +1174,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             var pts = _activeTouchPoints.Values.Take(2).ToList();
             Point mid = new((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
-            double dist = Math.Max(20.0, Distance(pts[0], pts[1]));
+            double dist = Math.Max(8.0, Distance(pts[0], pts[1]));
+            double zoomSens = Math.Clamp(Settings.TwoFingerZoomSensitivity, 0.30, 2.50);
+            double panSens = Math.Clamp(Settings.TwoFingerPanSensitivity, 0.30, 2.50);
 
-            // 双指捏合放大/缩小（以双指中点为锚点，背景与笔迹同步缩放）
-            if (_lastTwoFingerDist > 18.0)
+            // 双指捏合放大/缩小（以双指中点为锚点，背景与笔迹同步缩放，灵敏度可调）
+            if (_lastTwoFingerDist > 8.0)
             {
-                double scaleDelta = dist / _lastTwoFingerDist;
-                if (Math.Abs(scaleDelta - 1.0) > 0.006)
+                double rawRatio = dist / _lastTwoFingerDist;
+                double scaleDelta = Math.Pow(rawRatio, zoomSens);
+                if (Math.Abs(scaleDelta - 1.0) > 0.004)
                 {
                     SetZoom(CurrentPage.ZoomFactor * scaleDelta, mid);
                     _lastTwoFingerDist = dist;
@@ -1189,7 +1193,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             Vector delta = mid - _lastTwoFingerMid;
             _lastTwoFingerMid = mid;
             if (delta.Length > 0.2)
-                ApplyPanDelta(delta, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed);
+                ApplyPanDelta(delta * panSens, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed);
             e.Handled = true;
             return;
         }
@@ -1364,7 +1368,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private double GetPalmThresholdPx() => Math.Clamp(Settings.PalmThresholdPx, 18.0, 120.0);
 
-    private double GetPalmSizeFactor() => Math.Clamp(Settings.PalmEraserSensitivity, 0.50, 2.40) * 0.72;
+    private double GetPalmSizeFactor() => Math.Clamp(Settings.PalmEraserSensitivity, 0.50, 2.40) * 0.62;
 
     private double ComputePalmRadiusFromSize(double width, double height)
     {
@@ -1383,16 +1387,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private bool CanPromoteToTwoFingerPan(long nowMs)
     {
-        if (IsPanAllowed)
+        if (IsPanAllowed || IsScrollDocumentActive)
             return true;
         foreach (long tick in _touchDownTicks.Values)
         {
-            if (nowMs - tick > 220)
+            if (nowMs - tick > 450)
                 return false;
         }
         foreach (var s in _multiTouchStrokes.Values)
         {
-            if (s.RawPoints.Count > 14)
+            if (s.RawPoints.Count > 28)
                 return false;
         }
         return true;
@@ -1443,7 +1447,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         // Ctrl + 滚轮：以鼠标位置为锚点平滑缩放白板（背景与笔迹同步缩放）
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
-            double factor = e.Delta > 0 ? 1.12 : (1.0 / 1.12);
+            double zoomSens = Math.Clamp(Settings.TwoFingerZoomSensitivity, 0.30, 2.50);
+            double stepRatio = 1.0 + 0.12 * zoomSens;
+            double factor = e.Delta > 0 ? stepRatio : (1.0 / stepRatio);
             SetZoom(CurrentPage.ZoomFactor * factor, e.GetPosition(this));
             e.Handled = true;
             return;
@@ -1463,12 +1469,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void ApplyPanDelta(Vector delta, bool forceFreePan = false)
     {
-        if (IsScrollDocumentActive || (!forceFreePan && !IsPanAllowed && Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly))
+        if (IsScrollDocumentActive && CurrentPage.ZoomFactor <= 1.02)
         {
             double newY = Math.Min(0, CurrentPage.PanOffset.Y + delta.Y);
             CurrentPage.PanOffset = new Vector(0, newY);
         }
-        else if (forceFreePan || IsPanAllowed || Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan)
+        else if (!forceFreePan && !IsPanAllowed && Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly)
+        {
+            double newY = Math.Min(0, CurrentPage.PanOffset.Y + delta.Y);
+            CurrentPage.PanOffset = new Vector(0, newY);
+        }
+        else if (forceFreePan || IsPanAllowed || IsScrollDocumentActive || Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan)
         {
             CurrentPage.PanOffset += delta;
         }
@@ -1485,8 +1496,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
         double sens = Math.Clamp(sensitivity, 0.50, 2.40);
-        double areaR = Math.Sqrt(Math.Max(0, contactW * contactH) / Math.PI) * 1.18 * sens;
-        double maxR = Math.Max(contactW, contactH) * 0.60 * sens;
+        double areaR = Math.Sqrt(Math.Max(0, contactW * contactH) / Math.PI) * 0.95 * sens;
+        double maxR = Math.Max(contactW, contactH) * 0.50 * sens;
         double logicalR = Math.Max(areaR, maxR) / zoom;
         double scaledMax = Math.Clamp(maxRadius * sens, 120.0, 340.0);
         return Math.Clamp(logicalR, minRadius, scaledMax);
@@ -1734,7 +1745,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isSideButtonPanning)
         {
             Point screenPos = e.GetPosition(this);
-            Vector delta = screenPos - _lastSidePanPos;
+            Vector delta = (screenPos - _lastSidePanPos) * Math.Clamp(Settings.TwoFingerPanSensitivity, 0.30, 2.50);
             _lastSidePanPos = screenPos;
             ApplyPanDelta(delta, forceFreePan: !IsScrollDocumentActive);
             e.Handled = true;
@@ -1811,7 +1822,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return pos;
 
         double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-        double threshold = Math.Clamp(Settings.EndpointSnapDistancePx, 8.0, 40.0) / zoom;
+        double threshold = Math.Clamp(Settings.EndpointSnapDistancePx, 4.0, 22.0) / Math.Max(zoom, 1.0);
         Point best = pos;
         double bestDist = threshold;
 
@@ -2137,26 +2148,26 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
                 double sx = 1.0;
                 double sy = 1.0;
-                if (scaleX && Math.Abs(origDx) > 8.0)
+                if (scaleX && Math.Abs(origDx) > 1.0)
                 {
                     double origSignX = Math.Sign(origDx);
                     double rawSignX = Math.Abs(curDx) < 1e-3 ? origSignX : Math.Sign(curDx);
-                    double absX = Math.Max(12.0, Math.Abs(curDx));
-                    double magX = Math.Clamp(absX / Math.Abs(origDx), 0.08, 15.0);
+                    double absX = Math.Max(1.0, Math.Abs(curDx));
+                    double magX = Math.Clamp(absX / Math.Abs(origDx), 0.01, 20.0);
                     sx = (rawSignX * origSignX) * magX;
                 }
-                if (scaleY && Math.Abs(origDy) > 8.0)
+                if (scaleY && Math.Abs(origDy) > 1.0)
                 {
                     double origSignY = Math.Sign(origDy);
                     double rawSignY = Math.Abs(curDy) < 1e-3 ? origSignY : Math.Sign(curDy);
-                    double absY = Math.Max(12.0, Math.Abs(curDy));
-                    double magY = Math.Clamp(absY / Math.Abs(origDy), 0.08, 15.0);
+                    double absY = Math.Max(1.0, Math.Abs(curDy));
+                    double magY = Math.Clamp(absY / Math.Abs(origDy), 0.01, 20.0);
                     sy = (rawSignY * origSignY) * magY;
                 }
 
                 if (isCorner && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
                 {
-                    double mag = Math.Clamp(Math.Max(Math.Abs(sx), Math.Abs(sy)), 0.08, 15.0);
+                    double mag = Math.Clamp(Math.Max(Math.Abs(sx), Math.Abs(sy)), 0.01, 20.0);
                     sx = Math.Sign(sx) * mag;
                     sy = Math.Sign(sy) * mag;
                 }
@@ -2276,7 +2287,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (Settings.EnablePenEndpointSnap && _activeStroke.PenStyle != PenStyle.Laser && _activeStroke.RawPoints.Count >= 14)
             {
                 double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-                double snapR = Math.Clamp(Settings.EndpointSnapDistancePx, 8.0, 40.0) / zoom;
+                double snapR = Math.Clamp(Settings.EndpointSnapDistancePx, 4.0, 22.0) / Math.Max(zoom, 1.0);
                 Point startPt = _activeStroke.RawPoints[0].Position;
                 if (Distance(pos, startPt) <= snapR)
                 {
@@ -2603,11 +2614,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void TryEraseSegment(Point p0, Point p1, double radius)
     {
         bool changed = false;
+        double effectiveRadius = Math.Max(4.0, radius * 0.84);
 
         if (Settings.EraserMode == EraserMode.VectorSplit)
         {
             var copy = new List<InkStrokeData>(CurrentPage.Strokes);
-            if (SeewoStrokeAlgorithm.ApplyVectorSplitErase(copy, p0, p1, radius))
+            if (SeewoStrokeAlgorithm.ApplyVectorSplitErase(copy, p0, p1, effectiveRadius))
             {
                 if (!_eraserDidRemoveAny)
                 {
@@ -2623,7 +2635,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             for (int i = CurrentPage.Strokes.Count - 1; i >= 0; i--)
             {
-                if (SeewoStrokeAlgorithm.HitTestStroke(CurrentPage.Strokes[i], p1, radius))
+                if (SeewoStrokeAlgorithm.HitTestStroke(CurrentPage.Strokes[i], p1, effectiveRadius))
                 {
                     if (!_eraserDidRemoveAny)
                     {

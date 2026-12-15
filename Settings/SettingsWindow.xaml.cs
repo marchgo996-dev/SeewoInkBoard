@@ -71,7 +71,7 @@ public partial class SettingsWindow : Window
         ShapeSensSlider.Value = sr.Sensitivity;
         ChkEndpointSnap.IsChecked = _settings.EnableEndpointSnap;
         ChkPenEndpointSnap.IsChecked = _settings.EnablePenEndpointSnap;
-        EndpointSnapDistSlider.Value = Math.Clamp(_settings.EndpointSnapDistancePx, 8.0, 40.0);
+        EndpointSnapDistSlider.Value = Math.Clamp(_settings.EndpointSnapDistancePx, 4.0, 22.0);
 
         // Laser
         var l = _settings.Laser;
@@ -92,7 +92,10 @@ public partial class SettingsWindow : Window
         GridSpacingSlider.Value = Math.Clamp(_settings.WhiteboardGridSpacing, 24.0, 96.0);
         GridOpacitySlider.Value = Math.Clamp(_settings.WhiteboardGridOpacity, 0.08, 0.65);
         SyncPanModeButtons();
+        ChkPreferCloseTwoFingerPanZoom.IsChecked = _settings.PreferCloseTwoFingerPanZoom;
         ScrollStepSlider.Value = Math.Clamp(_settings.WhiteboardScrollStep, 0.25, 1.60);
+        PanSensitivitySlider.Value = Math.Clamp(_settings.TwoFingerPanSensitivity, 0.30, 2.50);
+        ZoomSensitivitySlider.Value = Math.Clamp(_settings.TwoFingerZoomSensitivity, 0.30, 2.50);
         SyncMediaFitButtons();
         ChkDarkBackdropMedia.IsChecked = _settings.DarkBackdropForMedia;
         ChkPdfDefaultScroll.IsChecked = _settings.PdfDefaultScrollMode;
@@ -139,6 +142,8 @@ public partial class SettingsWindow : Window
         ChkAutoMemOpt.IsChecked = _settings.AutoMemoryOptimize;
         AutoMemThresholdSlider.Value = Math.Clamp(_settings.AutoMemoryThresholdMb, 220, 1200);
         ChkRunAtStartup.IsChecked = _settings.RunAtWindowsStartup;
+        ChkMinimizeToTray.IsChecked = _settings.MinimizeToTray;
+        ChkCloseToTray.IsChecked = _settings.CloseToTray;
 
         // Home Quick Toggles
         SyncHomeQuickToggles();
@@ -180,6 +185,8 @@ public partial class SettingsWindow : Window
         GridSpacingText.Text = $"{Math.Round(_settings.WhiteboardGridSpacing)} px";
         GridOpacityText.Text = $"{Math.Round(_settings.WhiteboardGridOpacity * 100)}%";
         ScrollStepText.Text = $"{_settings.WhiteboardScrollStep:0.00}x";
+        PanSensitivityText.Text = $"{_settings.TwoFingerPanSensitivity:0.00}x";
+        ZoomSensitivityText.Text = $"{_settings.TwoFingerZoomSensitivity:0.00}x";
 
         DockScaleText.Text = $"{Math.Round(_settings.DockScaleFactor * 100)}%";
         UiFontSizeText.Text = $"{_settings.UiFontSize:0.0} px";
@@ -569,6 +576,8 @@ public partial class SettingsWindow : Window
         _settings.WhiteboardGridSpacing = GridSpacingSlider.Value;
         _settings.WhiteboardGridOpacity = GridOpacitySlider.Value;
         _settings.WhiteboardScrollStep = ScrollStepSlider.Value;
+        _settings.TwoFingerPanSensitivity = Math.Round(PanSensitivitySlider.Value, 2);
+        _settings.TwoFingerZoomSensitivity = Math.Round(ZoomSensitivitySlider.Value, 2);
         NotifyChanged();
     }
 
@@ -594,6 +603,7 @@ public partial class SettingsWindow : Window
         _settings.DarkBackdropForMedia = ChkDarkBackdropMedia.IsChecked == true;
         _settings.PdfDefaultScrollMode = ChkPdfDefaultScroll.IsChecked == true;
         _settings.AllowCameraPdfSplitScreen = ChkAllowCameraPdfSplit.IsChecked == true;
+        _settings.PreferCloseTwoFingerPanZoom = ChkPreferCloseTwoFingerPanZoom.IsChecked == true;
         NotifyChanged();
     }
 
@@ -754,6 +764,8 @@ public partial class SettingsWindow : Window
         _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
+        _settings.MinimizeToTray = ChkMinimizeToTray.IsChecked == true;
+        _settings.CloseToTray = ChkCloseToTray.IsChecked == true;
         _settings.ConfirmBeforeDeleteSticker = ChkConfirmDeleteSticker.IsChecked == true;
         _settings.ShowStatusBadge = ChkShowStatusBadge.IsChecked == true;
         _settings.ShowPerfMonitor = ChkShowPerfMonitor.IsChecked == true;
@@ -912,8 +924,11 @@ public partial class SettingsWindow : Window
         _settings.PalmEraserSensitivity = defaults.PalmEraserSensitivity;
         _settings.EnablePptSync = defaults.EnablePptSync;
         _settings.EnableMultiUserInk = defaults.EnableMultiUserInk;
+        _settings.PreferCloseTwoFingerPanZoom = defaults.PreferCloseTwoFingerPanZoom;
         _settings.WhiteboardPanMode = defaults.WhiteboardPanMode;
         _settings.WhiteboardScrollStep = defaults.WhiteboardScrollStep;
+        _settings.TwoFingerPanSensitivity = defaults.TwoFingerPanSensitivity;
+        _settings.TwoFingerZoomSensitivity = defaults.TwoFingerZoomSensitivity;
         _settings.WhiteboardGridStyle = defaults.WhiteboardGridStyle;
         _settings.WhiteboardGridSpacing = defaults.WhiteboardGridSpacing;
         _settings.WhiteboardGridOpacity = defaults.WhiteboardGridOpacity;
@@ -923,6 +938,8 @@ public partial class SettingsWindow : Window
         _settings.MediaToolbarLayout = defaults.MediaToolbarLayout;
         _settings.TouchWingMode = defaults.TouchWingMode;
         _settings.EnableDualSideTouchWings = defaults.EnableDualSideTouchWings;
+        _settings.MinimizeToTray = defaults.MinimizeToTray;
+        _settings.CloseToTray = defaults.CloseToTray;
         _settings.StartupMode = defaults.StartupMode;
         _settings.HighlighterOpacity = defaults.HighlighterOpacity;
         _settings.DockScaleFactor = defaults.DockScaleFactor;
