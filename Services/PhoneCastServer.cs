@@ -640,6 +640,8 @@ public sealed class PhoneCastServer : IDisposable
   /* 底部控制面板（同步电脑端主题） */
   .controls { padding: 10px 12px calc(12px + env(safe-area-inset-bottom)); background: var(--surface);
               border-top: 1px solid var(--border); display: grid; gap: 8px; flex-shrink: 0; transition: background 0.25s, color 0.25s; }
+  .shutter-flash { position: absolute; inset: 0; background: #ffffff; opacity: 0; pointer-events: none; transition: opacity 0.16s ease-out; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 7px; }
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
   button, label.btn { appearance: none; border: 1px solid var(--border); border-radius: 10px; padding: 10px 6px;
@@ -672,6 +674,7 @@ public sealed class PhoneCastServer : IDisposable
     <span id="browserTag" style="color:#52525b"></span>
   </div>
 
+  <div id="shutterFlash" class="shutter-flash"></div>
   <div id="zoomBar" class="zoom-float">
     <div class="zoom-pills">
       <button class="zoom-pill" id="zp05" onclick="switchUltraWide()">0.5x</button>
@@ -687,10 +690,14 @@ public sealed class PhoneCastServer : IDisposable
 </div>
 
 <div class="controls">
-  <div class="row2">
+  <div class="row3">
     <button class="primary" onclick="startCamera()">
       <svg viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
       相机传输
+    </button>
+    <button id="btnMultiSnap" onclick="snapMultiPhoto()">
+      <svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h11a3 3 0 0 1 3 3v11"/><circle cx="10" cy="13" r="3"/></svg>
+      拍多图
     </button>
     <button onclick="startScreen()">
       <svg viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><line x1="8" y1="21" x2="16" y2="21"/><line x1="12" y1="17" x2="12" y2="21"/></svg>
@@ -698,7 +705,7 @@ public sealed class PhoneCastServer : IDisposable
     </button>
   </div>
   <div class="row4">
-    <button class="mini" onclick="switchFacing()">前/后</button>
+    <button class="mini" id="btnFacing" onclick="switchFacing()">后置 ⇄</button>
     <label class="btn mini" for="cameraSnapInput">拍照</label>
     <label class="btn mini" for="multiPhotoInput">多图</label>
     <label class="btn mini" for="screenVideoInput">录屏文件</label>
@@ -745,13 +752,22 @@ var wsConn = null;
 var wsReady = false;
 var triedBackDeviceIds = {};
 var autoWideAttempted = false;
+var WIDE_CACHE_KEY = 'seewo_ultrawide_back_id_v2';
 var cachedWideDeviceId = '';
-try { cachedWideDeviceId = localStorage.getItem('seewo_ultrawide_id') || ''; } catch (e) {}
+try {
+  localStorage.removeItem('seewo_ultrawide_id');
+  cachedWideDeviceId = localStorage.getItem(WIDE_CACHE_KEY) || '';
+} catch (e) {}
 
 var video = document.getElementById('preview');
+var btnFacing = document.getElementById('btnFacing');
 var btnFreeze = document.getElementById('btnFreeze');
 var btnQuality = document.getElementById('btnQuality');
 var btnScan = document.getElementById('btnScan');
+var btnMultiSnap = document.getElementById('btnMultiSnap');
+var shutterFlash = document.getElementById('shutterFlash');
+var multiSnapCount = 0;
+var multiSnapBusy = false;
 var photoPreview = document.getElementById('photoPreview');
 var placeholder = document.getElementById('placeholder');
 var canvas = document.getElementById('captureCanvas');
@@ -789,6 +805,12 @@ function detectBrowserName() {
 }
 
 document.getElementById('browserTag').textContent = detectBrowserName();
+
+function updateFacingButton() {
+  if (!btnFacing) return;
+  btnFacing.textContent = facingMode === 'user' ? '前置 ⇄' : '后置 ⇄';
+}
+updateFacingButton();
 
 // 双指捏合缩放 + 双指拖动平移画面（阻止浏览器缩放整个网页）
 stageBox.addEventListener('touchstart', function(e) {
@@ -935,9 +957,73 @@ function sendFrameFast(modeName, blob, onDone, onFail) {
   postJpegBlob('/frame?mode=' + modeName, blob, onDone, onFail);
 }
 
+function isFrontCameraLabel(label) {
+  var lbl = (label || '').toLowerCase();
+  return lbl.indexOf('front') >= 0 || lbl.indexOf('user') >= 0 || lbl.indexOf('selfie') >= 0 ||
+    lbl.indexOf('facetime') >= 0 || lbl.indexOf('前置') >= 0 || lbl.indexOf('正面') >= 0 ||
+    lbl.indexOf('前面') >= 0 || lbl.indexOf('前摄') >= 0 || lbl.indexOf('自拍') >= 0 ||
+    lbl.indexOf('原深感') >= 0;
+}
+
+function isBackCameraLabel(label) {
+  if (isFrontCameraLabel(label)) return false;
+  var lbl = (label || '').toLowerCase();
+  return lbl.indexOf('back') >= 0 || lbl.indexOf('rear') >= 0 || lbl.indexOf('environment') >= 0 ||
+    lbl.indexOf('后置') >= 0 || lbl.indexOf('背面') >= 0 || lbl.indexOf('后面') >= 0 ||
+    lbl.indexOf('后摄') >= 0 || lbl.indexOf('主摄') >= 0;
+}
+
+function isAuxNonWideBackLabel(label) {
+  var lbl = (label || '').toLowerCase();
+  return lbl.indexOf('tele') >= 0 || lbl.indexOf('长焦') >= 0 || lbl.indexOf('macro') >= 0 ||
+    lbl.indexOf('微距') >= 0 || lbl.indexOf('depth') >= 0 || lbl.indexOf('ir') >= 0 ||
+    lbl.indexOf('tof') >= 0;
+}
+
+function pickCameraDeviceIdByFacing(devs, targetFacing, excludeId) {
+  if (!devs || devs.length === 0) return null;
+  var wantFront = (targetFacing === 'user');
+  var i, d, id, lbl;
+  if (wantFront) {
+    for (i = 0; i < devs.length; i++) {
+      d = devs[i]; id = d.deviceId; lbl = d.label || '';
+      if (id && id !== excludeId && isFrontCameraLabel(lbl)) return id;
+    }
+    for (i = 0; i < devs.length; i++) {
+      d = devs[i]; id = d.deviceId; lbl = d.label || '';
+      if (id && id !== excludeId && !isBackCameraLabel(lbl)) return id;
+    }
+  } else {
+    for (i = 0; i < devs.length; i++) {
+      d = devs[i]; id = d.deviceId; lbl = d.label || '';
+      if (id && id !== excludeId && isBackCameraLabel(lbl) && !isAuxNonWideBackLabel(lbl)) return id;
+    }
+    for (i = 0; i < devs.length; i++) {
+      d = devs[i]; id = d.deviceId; lbl = d.label || '';
+      if (id && id !== excludeId && isBackCameraLabel(lbl)) return id;
+    }
+    for (i = 0; i < devs.length; i++) {
+      d = devs[i]; id = d.deviceId; lbl = d.label || '';
+      if (id && id !== excludeId && !isFrontCameraLabel(lbl)) return id;
+    }
+  }
+  for (i = 0; i < devs.length; i++) {
+    d = devs[i]; id = d.deviceId;
+    if (id && id !== excludeId) return id;
+  }
+  return null;
+}
+
 function switchUltraWide() {
   if (!streaming || currentMode !== 'camera') {
     tipText.textContent = '请先开启「实时传摄像头」再切换 0.5x 超广角镜头。';
+    return;
+  }
+  if (facingMode !== 'environment') {
+    facingMode = 'environment';
+    updateFacingButton();
+    autoWideAttempted = false;
+    startCamera(null);
     return;
   }
   // 方案 1：如果当前镜头原生支持硬件超广角变焦（zoom.min < 1），零延迟直接切到真实光学 0.5x
@@ -950,8 +1036,7 @@ function switchUltraWide() {
   refreshVideoDevices().then(function(devs) {
     var backDevs = [];
     for (var i = 0; i < devs.length; i++) {
-      var lbl = (devs[i].label || '').toLowerCase();
-      if (lbl.indexOf('front') < 0 && lbl.indexOf('user') < 0 && lbl.indexOf('前置') < 0) {
+      if (!isFrontCameraLabel(devs[i].label || '')) {
         backDevs.push(devs[i]);
       }
     }
@@ -987,8 +1072,8 @@ function findExplicitWideBackDevice(devs, excludeId, skipMap) {
     var l = (devs[j].label || '').toLowerCase();
     if (id === excludeId) continue;
     if (skipMap && skipMap[id]) continue;
-    if (l.indexOf('front') >= 0 || l.indexOf('user') >= 0 || l.indexOf('前置') >= 0) continue;
-    if (l.indexOf('tele') >= 0 || l.indexOf('长焦') >= 0 || l.indexOf('macro') >= 0 || l.indexOf('微距') >= 0 || l.indexOf('depth') >= 0 || l.indexOf('ir') >= 0) continue;
+    if (isFrontCameraLabel(l)) continue;
+    if (isAuxNonWideBackLabel(l)) continue;
     if (l.indexOf('ultra') >= 0 || l.indexOf('wide') >= 0 || l.indexOf('0.5') >= 0 || l.indexOf('0.6') >= 0 || l.indexOf('广角') >= 0) {
       return id;
     }
@@ -1007,16 +1092,17 @@ function trySwitchToWideDevice(pickId, fallbackId, failTip) {
   }, 2500);
 
   facingMode = 'environment';
+  updateFacingButton();
   startCamera(pickId, function() {
     clearTimeout(fallbackTimer);
     cachedWideDeviceId = pickId;
-    try { localStorage.setItem('seewo_ultrawide_id', pickId); } catch (e) {}
+    try { localStorage.setItem(WIDE_CACHE_KEY, pickId); } catch (e) {}
     tipText.textContent = '已开启广角镜头，视野更广；支持双指缩放与一键定格高清！';
   }, function() {
     clearTimeout(fallbackTimer);
     if (cachedWideDeviceId === pickId) {
       cachedWideDeviceId = '';
-      try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
+      try { localStorage.removeItem(WIDE_CACHE_KEY); } catch (e) {}
     }
     tipText.textContent = failTip || '该广角镜头不支持网页输出，已自动切回主摄。';
     startCamera(fallbackId || null);
@@ -1087,23 +1173,23 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId) {
-  // 统一优先请求原生 4:3 全传感器无裁切流（1920×1440 / 1600×1200 / 1280×960），手机与电脑端均以 4:3 完整无裁切呈现
+  // 严格优先请求原生 4:3 全传感器流（{ exact: 4/3 }），若部分机型仅输出 16:9 则在裁剪管线强制居中裁切为 4:3，确保电脑端恒为 4:3 无拉伸
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, aspectRatio: { exact: 4 / 3 }, frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
       video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
-      audio: false
-    });
-    tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
-      audio: false
-    });
-    tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
-      audio: false
-    });
-    tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -1120,19 +1206,15 @@ function openCameraStream(preferExactDeviceId) {
     });
   } else {
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1280 }, height: { ideal: 960 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
-      audio: false
-    });
-    tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, aspectRatio: { exact: 4 / 3 }, frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -1140,11 +1222,19 @@ function openCameraStream(preferExactDeviceId) {
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: 4 / 3 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: facingMode, aspectRatio: { ideal: 4 / 3 } },
+      video: { facingMode: { exact: facingMode } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { ideal: facingMode }, aspectRatio: { ideal: 4 / 3 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { ideal: facingMode } },
       audio: false
     });
     tries.push({ video: { aspectRatio: { ideal: 4 / 3 } }, audio: false });
@@ -1163,50 +1253,116 @@ function openCameraStream(preferExactDeviceId) {
   return tryNext(null);
 }
 
-function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
+function startCamera(preferExactDeviceId, onReadyCb, onFailCb, opts) {
   if (!ensureHttpsHint()) return;
+  opts = opts || {};
   var hadActiveStream = !!activeStream;
   stopStream();
   ensureWebSocket();
   currentMode = 'camera';
   panX = 0;
   panY = 0;
+  updateFacingButton();
 
-  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '广角') + '摄像头...');
+  setStatus('正在打开' + (facingMode === 'user' ? '前置' : '后置') + '摄像头...');
 
-  var useCachedWide = (facingMode === 'environment' && !preferExactDeviceId && !!cachedWideDeviceId);
+  var useCachedWide = (facingMode === 'environment' && !preferExactDeviceId && !opts.skipCachedWide && !!cachedWideDeviceId);
   var requestedId = preferExactDeviceId || (useCachedWide ? cachedWideDeviceId : null);
 
   function onStreamReady(stream, usedCached) {
-      activeStream = stream;
-      setupCameraZoomCapabilities();
-      refreshVideoDevices().then(function(devs) {
-        var activeId = '';
-        var tracks = stream.getVideoTracks();
-        if (tracks && tracks.length > 0 && typeof tracks[0].getSettings === 'function') {
-          activeId = tracks[0].getSettings().deviceId || '';
-          for (var i = 0; i < devs.length; i++) {
-            if (devs[i].deviceId === activeId) { currentDeviceIndex = i; break; }
+      var tracks = stream.getVideoTracks();
+      var track = (tracks && tracks.length > 0) ? tracks[0] : null;
+      var settings = (track && typeof track.getSettings === 'function') ? track.getSettings() : {};
+      var activeId = settings.deviceId || '';
+      var actualFacing = settings.facingMode || '';
+      var trackLabel = (track && track.label) ? track.label : '';
+
+      if (usedCached && (actualFacing === 'user' || isFrontCameraLabel(trackLabel))) {
+        cachedWideDeviceId = '';
+        try { localStorage.removeItem(WIDE_CACHE_KEY); } catch (e) {}
+      }
+
+      var wantFront = (facingMode === 'user');
+      var gotSameAsAvoid = !!(opts.avoidDeviceId && activeId && activeId === opts.avoidDeviceId);
+      var gotWrongFacing = (wantFront && (actualFacing === 'environment' || isBackCameraLabel(trackLabel))) ||
+        (!wantFront && (actualFacing === 'user' || isFrontCameraLabel(trackLabel)));
+
+      if ((gotSameAsAvoid || gotWrongFacing) && !opts.triedFacingFix) {
+        refreshVideoDevices().then(function(devs) {
+          var altId = pickCameraDeviceIdByFacing(devs, facingMode, activeId || opts.avoidDeviceId || '');
+          if (altId && altId !== activeId) {
+            try {
+              for (var ti = 0; ti < tracks.length; ti++) tracks[ti].stop();
+            } catch (e) {}
+            startCamera(altId, onReadyCb, onFailCb, { skipCachedWide: true, triedFacingFix: true, forceDelay: true });
+            return;
           }
-        }
-        // 后置模式首次打开：优先硬件超广角变焦 (hwZoomMin < 0.95)，否则自动匹配标签含超广角的后置镜头
-        if (facingMode === 'environment' && !preferExactDeviceId && !autoWideAttempted) {
-          autoWideAttempted = true;
-          if (hwZoomMin < 0.95) {
-            setZoom(hwZoomMin);
-            tipText.textContent = '已直接开启 0.5x 广角镜头，支持双指缩放与一键定格高清！';
-          } else if (!usedCached) {
-            var widePick = findExplicitWideBackDevice(devs, activeId, triedBackDeviceIds);
-            if (widePick) {
-              trySwitchToWideDevice(widePick, activeId, '已自动回退至后置主摄，可随时轻点 0.5x 切换广角');
-              return;
+          finishReady();
+        });
+        return;
+      }
+
+      function finishReady() {
+        activeStream = stream;
+        setupCameraZoomCapabilities();
+        refreshVideoDevices().then(function(devs) {
+          if (activeStream !== stream) return;
+          if (activeId) {
+            for (var i = 0; i < devs.length; i++) {
+              if (devs[i].deviceId === activeId) { currentDeviceIndex = i; break; }
             }
           }
+          // 后置模式首次打开：优先硬件超广角变焦 (hwZoomMin < 0.95)，否则自动匹配标签含超广角的后置镜头
+          if (facingMode === 'environment' && !preferExactDeviceId && !autoWideAttempted) {
+            autoWideAttempted = true;
+            if (hwZoomMin < 0.95) {
+              setZoom(hwZoomMin);
+              tipText.textContent = '已直接开启 0.5x 广角镜头，支持双指缩放与一键定格高清！';
+            } else if (!usedCached) {
+              var widePick = findExplicitWideBackDevice(devs, activeId, triedBackDeviceIds);
+              if (widePick) {
+                trySwitchToWideDevice(widePick, activeId, '已自动回退至后置主摄，可随时轻点 0.5x 切换广角');
+                return;
+              }
+            }
+          }
+        });
+        beginSendingStream((facingMode === 'user' ? '前置' : (hwZoomMin < 0.95 || usedCached || preferExactDeviceId ? '广角' : '后置')) + '摄像头');
+        tipText.textContent = '已开启实时摄像头（' + (facingMode === 'user' ? '前置' : '后置') + '），支持双指缩放/拖动与一键定格高清！';
+        if (typeof onReadyCb === 'function') onReadyCb();
+      }
+
+      finishReady();
+  }
+
+  function handleFinalError(err) {
+    if (hadActiveStream && (opts.retryCount || 0) < 1 && err && (err.name === 'NotReadableError' || err.name === 'AbortError')) {
+      setTimeout(function() {
+        startCamera(preferExactDeviceId, onReadyCb, onFailCb, {
+          skipCachedWide: true,
+          avoidDeviceId: opts.avoidDeviceId,
+          triedFacingFix: opts.triedFacingFix,
+          retryCount: (opts.retryCount || 0) + 1
+        });
+      }, 260);
+      return;
+    }
+    if (!preferExactDeviceId && (!err || err.name !== 'NotAllowedError') && !opts.triedFacingFix) {
+      refreshVideoDevices().then(function(devs) {
+        var altId = pickCameraDeviceIdByFacing(devs, facingMode, opts.avoidDeviceId || '');
+        if (altId) {
+          startCamera(altId, onReadyCb, onFailCb, { skipCachedWide: true, triedFacingFix: true, retryCount: opts.retryCount || 0 });
+          return;
         }
+        if (typeof onFailCb === 'function') { onFailCb(err); return; }
+        setStatus('摄像头打开失败');
+        tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝或设备被占用') + '（请确认已允许' + detectBrowserName() + '使用相机）';
       });
-      beginSendingStream((facingMode === 'user' ? '前置' : (hwZoomMin < 0.95 || usedCached || preferExactDeviceId ? '广角' : '后置')) + '摄像头');
-      tipText.textContent = '已开启实时摄像头，支持双指缩放/拖动与一键定格高清！';
-      if (typeof onReadyCb === 'function') onReadyCb();
+      return;
+    }
+    if (typeof onFailCb === 'function') { onFailCb(err); return; }
+    setStatus('摄像头打开失败');
+    tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝或设备被占用') + '（请确认已允许' + detectBrowserName() + '使用相机）';
   }
 
   function doOpen() {
@@ -1215,32 +1371,34 @@ function startCamera(preferExactDeviceId, onReadyCb, onFailCb) {
     }).catch(function(err) {
       if (useCachedWide && (!err || err.name !== 'NotAllowedError')) {
         cachedWideDeviceId = '';
-        try { localStorage.removeItem('seewo_ultrawide_id'); } catch (e) {}
+        try { localStorage.removeItem(WIDE_CACHE_KEY); } catch (e) {}
         openCameraStream(null).then(function(stream) {
           onStreamReady(stream, false);
-        }).catch(function(err2) {
-          if (typeof onFailCb === 'function') { onFailCb(err2); return; }
-          setStatus('摄像头打开失败');
-          tipText.textContent = '无法打开摄像头：' + (err2 && err2.message ? err2.message : '权限被拒绝或设备被占用') + '（请确认已允许' + detectBrowserName() + '使用相机）';
-        });
+        }).catch(handleFinalError);
         return;
       }
-      if (typeof onFailCb === 'function') { onFailCb(err); return; }
-      setStatus('摄像头打开失败');
-      tipText.textContent = '无法打开摄像头：' + (err && err.message ? err.message : '权限被拒绝或设备被占用') + '（请确认已允许' + detectBrowserName() + '使用相机）';
+      handleFinalError(err);
     });
   }
 
-  // 首次点击直接在手势回调内同步调用 getUserMedia（保留 iOS/Android 用户激活态）；仅切换镜头时等待 120ms 释放硬件
-  if (hadActiveStream) {
-    setTimeout(doOpen, 120);
+  // 首次点击直接在手势回调内同步调用 getUserMedia（保留 iOS/Android 用户激活态）；仅切换镜头时等待 150ms 释放硬件
+  if (hadActiveStream || opts.forceDelay) {
+    setTimeout(doOpen, 150);
   } else {
     doOpen();
   }
 }
 
 function switchFacing() {
+  var prevId = '';
+  if (activeStream && activeStream.getVideoTracks) {
+    var ts = activeStream.getVideoTracks();
+    if (ts && ts.length > 0 && typeof ts[0].getSettings === 'function') {
+      prevId = ts[0].getSettings().deviceId || '';
+    }
+  }
   facingMode = (facingMode === 'environment') ? 'user' : 'environment';
+  updateFacingButton();
   if (facingMode === 'environment') {
     autoWideAttempted = false;
   }
@@ -1248,32 +1406,7 @@ function switchFacing() {
     setStatus('已设为' + (facingMode === 'user' ? '前置' : '后置') + '摄像头');
     return;
   }
-
-  refreshVideoDevices().then(function(devs) {
-    var nextDeviceId = null;
-    if (devs && devs.length >= 2) {
-      // 优先按 label 匹配前置/后置，否则按序号轮换下一颗镜头
-      var wantFront = (facingMode === 'user');
-      for (var i = 0; i < devs.length; i++) {
-        var lbl = (devs[i].label || '').toLowerCase();
-        if (wantFront && (lbl.indexOf('front') >= 0 || lbl.indexOf('user') >= 0 || lbl.indexOf('前置') >= 0)) {
-          nextDeviceId = devs[i].deviceId;
-          currentDeviceIndex = i;
-          break;
-        }
-        if (!wantFront && (lbl.indexOf('back') >= 0 || lbl.indexOf('rear') >= 0 || lbl.indexOf('environment') >= 0 || lbl.indexOf('后置') >= 0)) {
-          nextDeviceId = devs[i].deviceId;
-          currentDeviceIndex = i;
-          break;
-        }
-      }
-      if (!nextDeviceId) {
-        currentDeviceIndex = (currentDeviceIndex + 1) % devs.length;
-        nextDeviceId = devs[currentDeviceIndex].deviceId;
-      }
-    }
-    startCamera(nextDeviceId);
-  });
+  startCamera(null, null, null, { skipCachedWide: true, avoidDeviceId: prevId });
 }
 
 function tryGetDisplayStream() {
@@ -1422,73 +1555,140 @@ function toggleQuality() {
   tipText.textContent = isHdMode ? '高清传输 (1920px 全画幅)' : '流畅传输 (960px 高帧率)';
 }
 
-function sendHighResStillBeforeFreeze(doneCb) {
-  if (!streaming) { doneCb(); return; }
+function compute43SourceCrop(vw, vh, digitalZoom) {
+  var baseW = vw;
+  var baseH = vh;
+  if (currentMode === 'camera' && vw > 0 && vh > 0) {
+    if (vw >= vh && vw / vh > 1.38) {
+      baseW = Math.round(vh * 4 / 3);
+    } else if (vh > vw && vh / vw > 1.38) {
+      baseH = Math.round(vw * 4 / 3);
+    }
+  }
+  var baseX = (vw - baseW) * 0.5;
+  var baseY = (vh - baseH) * 0.5;
+  if (digitalZoom > 1.02) {
+    var sw = baseW / digitalZoom;
+    var sh = baseH / digitalZoom;
+    var sx = Math.max(baseX, Math.min(baseX + baseW - sw, baseX + (baseW - sw) * 0.5 + panX * baseW));
+    var sy = Math.max(baseY, Math.min(baseY + baseH - sh, baseY + (baseH - sh) * 0.5 + panY * baseH));
+    return { sx: sx, sy: sy, sw: sw, sh: sh };
+  }
+  return { sx: baseX, sy: baseY, sw: baseW, sh: baseH };
+}
 
-  // 优先调用 W3C ImageCapture.takePhoto() 抓取摄像头硬件最高像素原生静态照片（如 12MP/4K）
+function captureCamera43Blob(preferTakePhoto, maxOutSide, quality, onBlob) {
   var track = (activeStream && activeStream.getVideoTracks && activeStream.getVideoTracks().length > 0)
     ? activeStream.getVideoTracks()[0] : null;
   var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
 
-  if (currentMode === 'camera' && track && typeof window.ImageCapture === 'function') {
+  function fromVideo() {
+    if (video.readyState < 2 || video.videoWidth <= 0) { onBlob(null); return; }
+    var vw = video.videoWidth;
+    var vh = video.videoHeight;
+    var crop = compute43SourceCrop(vw, vh, digitalZoom);
+    var sc = Math.max(crop.sw, crop.sh) > maxOutSide ? (maxOutSide / Math.max(crop.sw, crop.sh)) : 1;
+    canvas.width = Math.round(crop.sw * sc);
+    canvas.height = Math.round(crop.sh * sc);
+    ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, canvas.width, canvas.height);
+    canvasToJpegBlob(quality, onBlob);
+  }
+
+  if (preferTakePhoto && currentMode === 'camera' && track && typeof window.ImageCapture === 'function') {
     try {
       var ic = new ImageCapture(track);
       ic.takePhoto().then(function(photoBlob) {
-        if (!photoBlob) { captureVideoMaxFrame(doneCb); return; }
-        // 若未数码放大且文件 <= 10MB，直接发硬件最高像素原图；若放大过则按放大区域高清裁剪
-        if (digitalZoom <= 1.02 && photoBlob.size <= 10 * 1024 * 1024) {
-          postJpegBlob('/frame?mode=' + currentMode, photoBlob, doneCb, function() { captureVideoMaxFrame(doneCb); });
-          return;
-        }
+        if (!photoBlob) { fromVideo(); return; }
         var u = URL.createObjectURL(photoBlob);
         var im = new Image();
         im.onload = function() {
           var iw = im.width, ih = im.height;
-          var sw = digitalZoom > 1.02 ? (iw / digitalZoom) : iw;
-          var sh = digitalZoom > 1.02 ? (ih / digitalZoom) : ih;
-          var sx = Math.max(0, Math.min(iw - sw, (iw - sw) * 0.5 + panX * iw));
-          var sy = Math.max(0, Math.min(ih - sh, (ih - sh) * 0.5 + panY * ih));
-          var maxOut = 3200;
-          var sc = Math.max(sw, sh) > maxOut ? (maxOut / Math.max(sw, sh)) : 1;
-          canvas.width = Math.round(sw * sc);
-          canvas.height = Math.round(sh * sc);
-          ctx.drawImage(im, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+          var crop = compute43SourceCrop(iw, ih, digitalZoom);
+          var needProcess = digitalZoom > 1.02 || Math.abs(crop.sw - iw) > 4 || Math.abs(crop.sh - ih) > 4 || photoBlob.size > 10 * 1024 * 1024;
+          if (!needProcess) {
+            URL.revokeObjectURL(u);
+            onBlob(photoBlob);
+            return;
+          }
+          var sc = Math.max(crop.sw, crop.sh) > maxOutSide ? (maxOutSide / Math.max(crop.sw, crop.sh)) : 1;
+          canvas.width = Math.round(crop.sw * sc);
+          canvas.height = Math.round(crop.sh * sc);
+          ctx.drawImage(im, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, canvas.width, canvas.height);
           URL.revokeObjectURL(u);
-          canvasToJpegBlob(0.92, function(blob) {
-            if (!blob) { doneCb(); return; }
-            postJpegBlob('/frame?mode=' + currentMode, blob, doneCb, doneCb);
-          });
+          canvasToJpegBlob(quality, onBlob);
         };
-        im.onerror = function() { URL.revokeObjectURL(u); captureVideoMaxFrame(doneCb); };
+        im.onerror = function() { URL.revokeObjectURL(u); fromVideo(); };
         im.src = u;
-      }).catch(function() {
-        captureVideoMaxFrame(doneCb);
-      });
+      }).catch(fromVideo);
       return;
     } catch (e) {}
   }
 
-  captureVideoMaxFrame(doneCb);
+  fromVideo();
 }
 
-function captureVideoMaxFrame(doneCb) {
-  if (video.readyState < 2 || video.videoWidth <= 0) { doneCb(); return; }
-  var vw = video.videoWidth;
-  var vh = video.videoHeight;
-  var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
-  var sw = digitalZoom > 1.02 ? (vw / digitalZoom) : vw;
-  var sh = digitalZoom > 1.02 ? (vh / digitalZoom) : vh;
-  var sx = Math.max(0, Math.min(vw - sw, (vw - sw) * 0.5 + panX * vw));
-  var sy = Math.max(0, Math.min(vh - sh, (vh - sh) * 0.5 + panY * vh));
-  // 按原始最高像素不降采样输出（上限 3840px）
-  var maxOut = 3840;
-  var sc = Math.max(sw, sh) > maxOut ? (maxOut / Math.max(sw, sh)) : 1;
-  canvas.width = Math.round(sw * sc);
-  canvas.height = Math.round(sh * sc);
-  ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-  canvasToJpegBlob(0.94, function(blob) {
+function sendHighResStillBeforeFreeze(doneCb) {
+  if (!streaming) { doneCb(); return; }
+  captureCamera43Blob(true, 3600, 0.93, function(blob) {
     if (!blob) { doneCb(); return; }
     postJpegBlob('/frame?mode=' + currentMode, blob, doneCb, doneCb);
+  });
+}
+
+function flashMultiSnapShutter() {
+  if (!shutterFlash) return;
+  shutterFlash.style.opacity = '0.78';
+  setTimeout(function() { shutterFlash.style.opacity = '0'; }, 140);
+}
+
+function snapMultiPhoto() {
+  if (multiSnapBusy) return;
+  if (!streaming || currentMode !== 'camera') {
+    if (!ensureHttpsHint()) {
+      var fallbackInput = document.getElementById('cameraSnapInput');
+      if (fallbackInput) fallbackInput.click();
+      return;
+    }
+    setStatus('正在开启广角连拍...');
+    startCamera(null, function() {
+      var waitCount = 0;
+      function waitReady() {
+        if (video.readyState >= 2 && video.videoWidth > 0) {
+          snapMultiPhoto();
+          return;
+        }
+        if (++waitCount < 15) setTimeout(waitReady, 100);
+        else tipText.textContent = '广角镜头已就绪，轻点「拍多图」连续拍照传到电脑白板！';
+      }
+      setTimeout(waitReady, 180);
+    }, function() {
+      var fallbackInput = document.getElementById('cameraSnapInput');
+      if (fallbackInput) fallbackInput.click();
+    });
+    return;
+  }
+
+  multiSnapBusy = true;
+  flashMultiSnapShutter();
+  setStatus('正在连拍第 ' + (multiSnapCount + 1) + ' 张...');
+  captureCamera43Blob(true, 3200, 0.92, function(blob) {
+    if (!blob) {
+      multiSnapBusy = false;
+      setStatus('取景尚未就绪');
+      return;
+    }
+    postJpegBlob('/frame?mode=photo', blob, function() {
+      multiSnapBusy = false;
+      multiSnapCount++;
+      if (btnMultiSnap) {
+        btnMultiSnap.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h11a3 3 0 0 1 3 3v11"/><circle cx="10" cy="13" r="3"/></svg> 拍多图 (' + multiSnapCount + ')';
+        btnMultiSnap.className = 'on';
+      }
+      tipText.textContent = '已连拍 ' + multiSnapCount + ' 张并传入白板相册，移动作业纸继续点击「拍多图」！';
+    }, function() {
+      multiSnapBusy = false;
+      tipText.textContent = '网络发送失败，请重试拍多图';
+    });
   });
 }
 
@@ -1533,27 +1733,19 @@ function pumpNextFrame() {
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var vw = video.videoWidth;
     var vh = video.videoHeight;
+    var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
+    var crop = compute43SourceCrop(vw, vh, digitalZoom);
     var maxSide = currentMode === 'screen' ? 1920 : (isHdMode ? 1920 : 960);
-    var longest = Math.max(vw, vh);
+    var longest = Math.max(crop.sw, crop.sh);
     var scale = longest > maxSide ? (maxSide / longest) : 1;
-    var w = Math.round(vw * scale);
-    var h = Math.round(vh * scale);
+    var w = Math.round(crop.sw * scale);
+    var h = Math.round(crop.sh * scale);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
 
-    // 默认 1.0x 原生完整视野无裁切；放大 (>1.0x) 时支持双指拖动平移 (panX/panY)
-    var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
-    if (digitalZoom > 1.02) {
-      var sw = vw / digitalZoom;
-      var sh = vh / digitalZoom;
-      var sx = Math.max(0, Math.min(vw - sw, (vw - sw) * 0.5 + panX * vw));
-      var sy = Math.max(0, Math.min(vh - sh, (vh - sh) * 0.5 + panY * vh));
-      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, w, h);
-    } else {
-      ctx.drawImage(video, 0, 0, w, h);
-    }
+    ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
 
     var q = currentMode === 'screen' ? 0.70 : (isHdMode ? 0.78 : 0.55);
     canvasToJpegBlob(q, function(blob) {
@@ -1638,10 +1830,16 @@ function uploadPhotos(input) {
 function stopStream() {
   streaming = false;
   isFrozen = false;
+  multiSnapBusy = false;
   inFlightRequests = 0;
   if (btnFreeze) {
     btnFreeze.textContent = '定格';
     btnFreeze.className = 'mini';
+  }
+  if (btnMultiSnap) {
+    multiSnapCount = 0;
+    btnMultiSnap.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="6" width="14" height="14" rx="2"/><path d="M7 3h11a3 3 0 0 1 3 3v11"/><circle cx="10" cy="13" r="3"/></svg> 拍多图';
+    btnMultiSnap.className = '';
   }
   video.style.transform = 'none';
   if (activeStream) {

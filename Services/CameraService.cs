@@ -37,11 +37,12 @@ public sealed class CameraService : IAsyncDisposable
         int safeIdx = ((deviceIndex % list.Count) + list.Count) % list.Count;
         var descriptor = list[safeIdx];
 
-        // 优先选择 30fps+ 的 720p/1080p MJPEG 流畅高帧率流，避免超高分辨率低帧率卡顿
+        // 优先选择 30fps+ 原生 4:3 比例（1280×960 / 1024×768 / 800×600）MJPEG 流，保持实物展台完整 4:3 视野
         var chosen = descriptor.Characteristics
             .Where(c => c.PixelFormat != PixelFormats.Unknown)
             .OrderByDescending(c => c.FramesPerSecond >= 24)
-            .ThenByDescending(c => c.Width <= 1280 && c.Height <= 720)
+            .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08 && c.Width <= 1600 && c.Height <= 1200)
+            .ThenByDescending(c => c.Width <= 1600 && c.Height <= 1200)
             .ThenByDescending(c => c.PixelFormat == PixelFormats.JPEG)
             .ThenByDescending(c => c.FramesPerSecond)
             .ThenByDescending(c => c.Width * c.Height)
