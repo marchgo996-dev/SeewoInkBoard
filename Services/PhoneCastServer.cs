@@ -35,6 +35,7 @@ public sealed class PhoneCastServer : IDisposable
 
     public bool IsRunning { get; private set; }
     public bool IsFrozen { get; set; }
+    public bool PreferHdDefault { get; set; } = true;
     public SeewoInkBoard.Ink.ToolbarTheme ActiveTheme { get; set; } = SeewoInkBoard.Ink.ToolbarTheme.ArtistryLight;
     public string ActiveSourceLabel { get; private set; } = "手机无线展台";
 
@@ -201,7 +202,9 @@ public sealed class PhoneCastServer : IDisposable
                     }
                     else if (req.Method == "GET" && (req.Path == "/" || req.Path.StartsWith("/?")))
                     {
-                        string html = MobileWebPageHtml.Replace("__INITIAL_THEME_JSON__", ThemeManager.GetMobileThemeJson(ActiveTheme));
+                        string html = MobileWebPageHtml
+                .Replace("__INITIAL_THEME_JSON__", ThemeManager.GetMobileThemeJson(ActiveTheme))
+                .Replace("__INITIAL_HD_MODE__", PreferHdDefault ? "true" : "false");
                         byte[] htmlBytes = Encoding.UTF8.GetBytes(html);
                         await WriteHttpResponseAsync(stream, "200 OK", "text/html; charset=utf-8", htmlBytes, keepAlive: true, ct);
                     }
@@ -747,7 +750,7 @@ var pinchLastMidY = 0;
 var localVideoUrl = null;
 var isFrozen = false;
 var isScanEnhanced = false;
-var isHdMode = true;
+var isHdMode = __INITIAL_HD_MODE__;
 var wsConn = null;
 var wsReady = false;
 var triedBackDeviceIds = {};
@@ -804,6 +807,10 @@ function detectBrowserName() {
   return '手机浏览器';
 }
 
+if (btnQuality) {
+  btnQuality.textContent = isHdMode ? '高清' : '流畅';
+  btnQuality.className = isHdMode ? 'mini on' : 'mini';
+}
 document.getElementById('browserTag').textContent = detectBrowserName();
 
 function updateFacingButton() {

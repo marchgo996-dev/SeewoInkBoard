@@ -14,13 +14,35 @@ public static class SettingsPersistence
 {
     private static readonly string ConfigDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SeewoInkBoard");
-    private static readonly string ConfigFile = Path.Combine(ConfigDir, "settings.json");
+    private static readonly string LocalConfigFile = Path.Combine(ConfigDir, "settings.json");
+    public static string PortableConfigFile => Path.Combine(AppContext.BaseDirectory, "settings.json");
+    public static bool IsUsingPortableConfig => File.Exists(PortableConfigFile);
+    private static string ActiveConfigFile => IsUsingPortableConfig ? PortableConfigFile : LocalConfigFile;
     private static readonly object _fileIoLock = new();
 
     public static string GetConfigDirectory()
     {
+        if (IsUsingPortableConfig)
+            return AppContext.BaseDirectory;
         Directory.CreateDirectory(ConfigDir);
         return ConfigDir;
+    }
+
+    public static bool EnablePortableConfig(AppSettings settings)
+    {
+        bool ok = ExportToFile(settings, PortableConfigFile);
+        return ok;
+    }
+
+    public static void DisablePortableConfig(AppSettings settings)
+    {
+        try
+        {
+            if (File.Exists(PortableConfigFile))
+                File.Delete(PortableConfigFile);
+        }
+        catch { }
+        ExportToFile(settings, LocalConfigFile);
     }
 
     private sealed class SettingsDto
@@ -87,6 +109,17 @@ public static class SettingsPersistence
         public MediaToolbarLayoutMode MediaToolbarLayout { get; set; } = MediaToolbarLayoutMode.BothSides;
         public TouchWingPlacementMode? TouchWingMode { get; set; }
         public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
+        public bool DefaultOpenPenOnStartup { get; set; } = true;
+        public bool EnableDwellTaperShorten { get; set; } = true;
+        public double DwellTaperSensitivity { get; set; } = 1.0;
+        public bool EnableOutsideClickClosePopover { get; set; } = true;
+        public bool EnableCursorModeSingleFingerPan { get; set; } = true;
+        public double MaxZoomLimit { get; set; } = 7.0;
+        public bool PreferHighResVisualizer { get; set; } = true;
+        public bool PptFlipButtonAtBottomCorners { get; set; } = true;
+        public bool AutoCheckUpdateOnStartup { get; set; } = true;
+        public string UpdateFeedUrl { get; set; } = "https://raw.githubusercontent.com/marchgo996-dev/SeewoInkBoard/main/update.json";
+        public string LastSkippedUpdateVersion { get; set; } = "";
         public double HighlighterOpacity { get; set; } = 0.42;
         public double DockScaleFactor { get; set; } = 1.0;
         public double UiFontSize { get; set; } = 12.0;
@@ -106,7 +139,7 @@ public static class SettingsPersistence
         public string LastBoardColorHex { get; set; } = "#FF1D3C34";
     }
 
-    public static AppSettings Load() => LoadFromFile(ConfigFile);
+    public static AppSettings Load() => LoadFromFile(ActiveConfigFile);
 
     public static AppSettings LoadFromFile(string filePath)
     {
@@ -196,6 +229,18 @@ public static class SettingsPersistence
         settings.TouchWingMode = dto.TouchWingMode ?? (dto.EnableDualSideTouchWings ? TouchWingPlacementMode.Both : TouchWingPlacementMode.None);
         settings.EnableDualSideTouchWings = settings.TouchWingMode != TouchWingPlacementMode.None;
         settings.StartupMode = dto.StartupMode;
+        settings.DefaultOpenPenOnStartup = dto.DefaultOpenPenOnStartup;
+        settings.EnableDwellTaperShorten = dto.EnableDwellTaperShorten;
+        settings.DwellTaperSensitivity = Math.Clamp(dto.DwellTaperSensitivity > 0 ? dto.DwellTaperSensitivity : 1.0, 0.40, 2.00);
+        settings.EnableOutsideClickClosePopover = dto.EnableOutsideClickClosePopover;
+        settings.EnableCursorModeSingleFingerPan = dto.EnableCursorModeSingleFingerPan;
+        settings.MaxZoomLimit = Math.Clamp(dto.MaxZoomLimit >= 3.5 ? dto.MaxZoomLimit : 7.0, 3.5, 7.0);
+        settings.PreferHighResVisualizer = dto.PreferHighResVisualizer;
+        settings.PptFlipButtonAtBottomCorners = dto.PptFlipButtonAtBottomCorners;
+        settings.AutoCheckUpdateOnStartup = dto.AutoCheckUpdateOnStartup;
+        if (!string.IsNullOrWhiteSpace(dto.UpdateFeedUrl))
+            settings.UpdateFeedUrl = dto.UpdateFeedUrl.Trim();
+        settings.LastSkippedUpdateVersion = dto.LastSkippedUpdateVersion ?? "";
         settings.HighlighterOpacity = Math.Clamp(dto.HighlighterOpacity, 0.18, 0.85);
         settings.DockScaleFactor = Math.Clamp(dto.DockScaleFactor, 0.75, 1.45);
         settings.UiFontSize = Math.Clamp(dto.UiFontSize > 0 ? dto.UiFontSize : 12.0, 9.0, 18.0);
@@ -217,7 +262,7 @@ public static class SettingsPersistence
         settings.LastBoardColorHex = string.IsNullOrWhiteSpace(dto.LastBoardColorHex) ? "#FF1D3C34" : dto.LastBoardColorHex;
     }
 
-    public static void Save(AppSettings settings) => ExportToFile(settings, ConfigFile);
+    public static void Save(AppSettings settings) => ExportToFile(settings, ActiveConfigFile);
 
     public static bool ExportToFile(AppSettings settings, string filePath)
     {
@@ -291,6 +336,17 @@ public static class SettingsPersistence
                 MediaToolbarLayout = settings.MediaToolbarLayout,
                 TouchWingMode = settings.TouchWingMode,
                 StartupMode = settings.StartupMode,
+                DefaultOpenPenOnStartup = settings.DefaultOpenPenOnStartup,
+                EnableDwellTaperShorten = settings.EnableDwellTaperShorten,
+                DwellTaperSensitivity = settings.DwellTaperSensitivity,
+                EnableOutsideClickClosePopover = settings.EnableOutsideClickClosePopover,
+                EnableCursorModeSingleFingerPan = settings.EnableCursorModeSingleFingerPan,
+                MaxZoomLimit = settings.MaxZoomLimit,
+                PreferHighResVisualizer = settings.PreferHighResVisualizer,
+                PptFlipButtonAtBottomCorners = settings.PptFlipButtonAtBottomCorners,
+                AutoCheckUpdateOnStartup = settings.AutoCheckUpdateOnStartup,
+                UpdateFeedUrl = settings.UpdateFeedUrl,
+                LastSkippedUpdateVersion = settings.LastSkippedUpdateVersion,
                 HighlighterOpacity = settings.HighlighterOpacity,
                 DockScaleFactor = settings.DockScaleFactor,
                 UiFontSize = settings.UiFontSize,

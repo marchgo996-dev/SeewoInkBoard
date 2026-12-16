@@ -2502,17 +2502,17 @@
                 </Grid>
             </Border>
 
-            <!-- 收起后的侧边极简小按钮（紧贴左/右屏幕边缘，不遮挡桌面，可沿边上下拖动或甩到对侧，轻点即展开） -->
+            <!-- 收起后的侧边醒目画笔悬浮条（紧贴左/右屏幕边缘，不遮挡桌面，可沿边上下拖动或甩到对侧，轻点即展开进入批注） -->
             <Border x:Name="FloatingBall"
                     Visibility="Collapsed"
                     Canvas.Right="0"
                     Canvas.Top="360"
-                    Width="28"
-                    Height="68"
-                    CornerRadius="12,0,0,12"
-                    Background="{DynamicResource IcaDockBgBrush}"
-                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
-                    BorderThickness="1,1,0,1"
+                    Width="44"
+                    Height="72"
+                    CornerRadius="16,0,0,16"
+                    Background="{DynamicResource AccentGradientBrush}"
+                    BorderBrush="#99FFFFFF"
+                    BorderThickness="1.2,1.2,0,1.2"
                     Cursor="Hand"
                     RenderTransformOrigin="0.5,0.5"
                     ToolTip="轻点展开工具栏 / 按住可上下拖动或切换左右侧边"
@@ -2525,11 +2525,11 @@
                     <ScaleTransform x:Name="BallScale" ScaleX="1" ScaleY="1"/>
                 </Border.RenderTransform>
                 <Border.Effect>
-                    <DropShadowEffect Color="#0F172A" BlurRadius="16" ShadowDepth="3" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="0.38"/>
                 </Border.Effect>
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                    <ic:SymbolIcon x:Name="FloatingBallIcon" Symbol="ChevronLeft" FontSize="15" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/>
-                    <Border Width="3" Height="16" CornerRadius="1.5" Background="{DynamicResource IcaMutedBrush}" Opacity="0.45" Margin="0,5,0,0" HorizontalAlignment="Center"/>
+                    <ic:SymbolIcon x:Name="FloatingBallIcon" Symbol="Edit" FontSize="22" Foreground="White" HorizontalAlignment="Center"/>
+                    <TextBlock Text="画笔" Foreground="White" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                 </StackPanel>
             </Border>
         </Canvas>

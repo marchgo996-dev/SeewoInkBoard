@@ -692,7 +692,8 @@ public partial class MainWindow
 
     private void BtnPdfZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Min(5.6, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
+        double maxZ = Math.Clamp(_settings.MaxZoomLimit * 0.8, 2.8, 5.6);
+        InkCanvas.SetZoom(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnPdfZoomOut_Click(object sender, RoutedEventArgs e)
@@ -897,7 +898,8 @@ public partial class MainWindow
 
     private void BtnA4ZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Min(5.6, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
+        double maxZ = Math.Clamp(_settings.MaxZoomLimit * 0.8, 2.8, 5.6);
+        InkCanvas.SetZoom(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnA4ZoomOut_Click(object sender, RoutedEventArgs e)

@@ -123,6 +123,14 @@ public enum ToolbarTheme
     LiquidNebula
 }
 
+public enum AxesTickMode
+{
+    None,
+    UnitOnly,
+    UnitAndKey,
+    AllTicks
+}
+
 public enum WhiteboardPanMode
 {
     TwoFingerPan,
@@ -425,6 +433,28 @@ public sealed class AppSettings
     /// <summary>大屏随手触控侧翼位置：无 / 仅左侧 / 仅右侧 / 双侧</summary>
     public TouchWingPlacementMode TouchWingMode { get; set; } = TouchWingPlacementMode.None;
     public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
+    /// <summary>打开软件时默认直接进入画笔批注模式</summary>
+    public bool DefaultOpenPenOnStartup { get; set; } = true;
+    /// <summary>收笔前停顿较长时笔锋急剧缩短</summary>
+    public bool EnableDwellTaperShorten { get; set; } = true;
+    /// <summary>笔锋停顿收尖灵敏度（0.40 ~ 2.00）</summary>
+    public double DwellTaperSensitivity { get; set; } = 1.0;
+    /// <summary>点击二级菜单外部区域自动关闭弹出面板</summary>
+    public bool EnableOutsideClickClosePopover { get; set; } = true;
+    /// <summary>鼠标模式下支持单指/左键拖动白板、展台与 PDF</summary>
+    public bool EnableCursorModeSingleFingerPan { get; set; } = true;
+    /// <summary>白板/展台/贴纸等最大放大倍数上限（3.5 ~ 7.0）</summary>
+    public double MaxZoomLimit { get; set; } = 7.0;
+    /// <summary>电脑展台与手机投屏优先开启高清/最高分辨率</summary>
+    public bool PreferHighResVisualizer { get; set; } = true;
+    /// <summary>PPT 放映翻页按钮置于屏幕左下角/右下角（关闭则居中边缘）</summary>
+    public bool PptFlipButtonAtBottomCorners { get; set; } = true;
+    /// <summary>启动时自动检查更新并在有新版本时弹窗提醒</summary>
+    public bool AutoCheckUpdateOnStartup { get; set; } = true;
+    /// <summary>自动更新源 JSON 或 AirPortal 分享直链</summary>
+    public string UpdateFeedUrl { get; set; } = "https://raw.githubusercontent.com/marchgo996-dev/SeewoInkBoard/main/update.json";
+    /// <summary>用户主动选择跳过的版本号</summary>
+    public string LastSkippedUpdateVersion { get; set; } = "";
     public double HighlighterOpacity { get; set; } = 0.42;
     /// <summary>悬浮底栏/侧翼整体缩放比例 (0.75 ~ 1.45)</summary>
     public double DockScaleFactor { get; set; } = 1.0;
@@ -475,6 +505,9 @@ public sealed class InkStrokeData
     public double FilteredVelocity { get; set; } = 0.25;
     /// <summary>收笔前在终点处停顿的时长 ms，停顿越长笔锋急剧缩短</summary>
     public double EndDwellMs { get; set; }
+    /// <summary>是否启用停顿收锋缩短以及灵敏度（创建笔迹时由 AppSettings 同步）</summary>
+    public bool EnableDwellTaperShorten { get; set; } = true;
+    public double DwellTaperSensitivity { get; set; } = 1.0;
 
     /// <summary>For geometric shapes</summary>
     public Point ShapeStart { get; set; }
@@ -496,6 +529,12 @@ public sealed class InkStrokeData
     public double AxesXMax { get; set; } = 10.0;
     public double AxesYMin { get; set; } = -8.0;
     public double AxesYMax { get; set; } = 8.0;
+    /// <summary>坐标系是否标出正方向 x / y 符号</summary>
+    public bool ShowAxesPositiveDirection { get; set; } = true;
+    /// <summary>坐标系刻度模式：无刻度 / 仅单位1 / 1与重要刻度 / 全部刻度</summary>
+    public AxesTickMode AxesTickMode { get; set; } = AxesTickMode.None;
+    /// <summary>坐标系绘制时每单位对应的逻辑像素数</summary>
+    public double AxesPxPerUnit { get; set; }
 
     /// <summary>一键荧光笔填色（适用于封闭图形与封闭曲线）</summary>
     public Color? FillColor { get; set; }

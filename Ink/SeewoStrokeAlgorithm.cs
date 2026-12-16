@@ -225,10 +225,13 @@ public static class SeewoStrokeAlgorithm
 
     #region 3. 弧长 Smoothstep 收笔笔锋 & 闭合中点二次贝塞尔轮廓
 
-    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, double endVelocity, double baseThickness, BrushCurveConfig cfg, double endDwellMs)
+    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, double endVelocity, double baseThickness, BrushCurveConfig cfg, double endDwellMs, bool enableDwellShorten, double dwellSensitivity)
     {
         int n = fitted.Count;
-        double dwellDecay = endDwellMs > 45.0 ? Math.Exp(-(endDwellMs - 45.0) / 55.0) : 1.0;
+        double tau = 55.0 / Math.Clamp(dwellSensitivity, 0.40, 2.00);
+        double dwellDecay = (enableDwellShorten && endDwellMs > 45.0)
+            ? Math.Exp(-(endDwellMs - 45.0) / tau)
+            : 1.0;
         double effectiveTaperStrength = cfg.EndTaperStrength * dwellDecay;
         if (n < 3 || effectiveTaperStrength <= 0.01)
             return fitted;
@@ -295,7 +298,7 @@ public static class SeewoStrokeAlgorithm
         // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，停顿越久笔锋急剧缩短）
         if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
         {
-            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig, stroke.EndDwellMs);
+            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig, stroke.EndDwellMs, stroke.EnableDwellTaperShorten, stroke.DwellTaperSensitivity);
         }
 
         stroke.SmoothedPoints = fitted;

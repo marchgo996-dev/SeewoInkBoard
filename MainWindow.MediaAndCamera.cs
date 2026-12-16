@@ -1134,7 +1134,8 @@ public partial class MainWindow
 
     private void BtnCameraZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Min(SeewoInkCanvas.MaxZoomFactor, Math.Round(InkCanvas.ZoomFactor + 0.25, 2)));
+        double maxZ = Math.Clamp(_settings.MaxZoomLimit, 3.5, SeewoInkCanvas.MaxZoomFactor);
+        InkCanvas.SetZoom(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.25, 2)));
     }
 
     private void BtnCameraZoomOut_Click(object sender, RoutedEventArgs e)

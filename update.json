@@ -1,0 +1,7 @@
+{
+  "version": "1.2.2",
+  "publishedAt": "2026-12-16",
+  "notes": "• 侧边收起按钮升级为醒目画笔条\n• 函数坐标系支持标出正方向 (x, y) 与刻度选项\n• 全面开放功能设置、冰点还原便携配置与 AirPortal 自动更新",
+  "downloadUrl": "",
+  "fallbackUrl": "https://github.com/marchgo996-dev/SeewoInkBoard/releases/latest/download/InkFlow-v1.2.2-win-x64-Portable.zip"
+}

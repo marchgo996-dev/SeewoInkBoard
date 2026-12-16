@@ -15,6 +15,7 @@ public sealed class CameraService : IAsyncDisposable
 
     public bool IsRunning { get; private set; }
     public bool IsFrozen { get; set; }
+    public bool PreferHighResolution { get; set; } = true;
     public string ActiveCameraName { get; private set; } = string.Empty;
 
     public event EventHandler<BitmapSource>? FrameArrived;
@@ -37,16 +38,25 @@ public sealed class CameraService : IAsyncDisposable
         int safeIdx = ((deviceIndex % list.Count) + list.Count) % list.Count;
         var descriptor = list[safeIdx];
 
-        // 优先选择 15fps+ 最高清晰度 MJPEG 流（优先 4K/2K/5MP/1080P 等高分辨率，同档像素优先 4:3 视野）
-        var chosen = descriptor.Characteristics
-            .Where(c => c.PixelFormat != PixelFormats.Unknown)
-            .OrderByDescending(c => c.FramesPerSecond >= 15)
-            .ThenByDescending(c => (long)c.Width * c.Height / 100000L)
-            .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08)
-            .ThenByDescending(c => c.PixelFormat == PixelFormats.JPEG)
-            .ThenByDescending(c => c.Width * c.Height)
-            .ThenByDescending(c => c.FramesPerSecond)
-            .FirstOrDefault() ?? descriptor.Characteristics[0];
+        // 优先选择 15fps+ 最高清晰度 MJPEG 流（当开启 PreferHighResolution 时优先 4K/2K/5MP/1080P；关闭时优先流畅 <=1600x1200）
+        var chosen = PreferHighResolution
+            ? (descriptor.Characteristics
+                .Where(c => c.PixelFormat != PixelFormats.Unknown)
+                .OrderByDescending(c => c.FramesPerSecond >= 15)
+                .ThenByDescending(c => (long)c.Width * c.Height / 100000L)
+                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08)
+                .ThenByDescending(c => c.PixelFormat == PixelFormats.JPEG)
+                .ThenByDescending(c => c.Width * c.Height)
+                .ThenByDescending(c => c.FramesPerSecond)
+                .FirstOrDefault() ?? descriptor.Characteristics[0])
+            : (descriptor.Characteristics
+                .Where(c => c.PixelFormat != PixelFormats.Unknown)
+                .OrderByDescending(c => c.FramesPerSecond >= 24)
+                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08 && c.Width <= 1600 && c.Height <= 1200)
+                .ThenByDescending(c => c.Width <= 1600 && c.Height <= 1200)
+                .ThenByDescending(c => c.PixelFormat == PixelFormats.JPEG)
+                .ThenByDescending(c => c.FramesPerSecond)
+                .FirstOrDefault() ?? descriptor.Characteristics[0]);
 
         ActiveCameraName = descriptor.Name;
         try

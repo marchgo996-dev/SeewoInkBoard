@@ -702,7 +702,9 @@ public partial class MainWindow : Window
         RestoreAutoSavedSession();
 
         SetWhiteboardMode(_settings.StartupMode == StartupMode.Whiteboard);
-        ApplyToolMode(ToolMode.Pen);
+        ApplyToolMode(_settings.DefaultOpenPenOnStartup
+            ? ToolMode.Pen
+            : (_settings.StartupMode == StartupMode.ScreenCursor ? ToolMode.Cursor : ToolMode.Pen));
 
         UpdateToolbarState();
         PlayDockEntranceAnimation();
@@ -713,6 +715,36 @@ public partial class MainWindow : Window
         _pincoWatcher.AutoReplaceCamera = _settings.AutoReplaceSeewoCamera;
         if (_pincoWatcher.IsEnabled || _pincoWatcher.AutoReplaceWhiteboard || _pincoWatcher.AutoReplaceCamera)
             _pincoWatcher.Start();
+
+        if (_settings.AutoCheckUpdateOnStartup)
+            _ = CheckForUpdateOnStartupAsync();
+    }
+
+    private async Task CheckForUpdateOnStartupAsync()
+    {
+        try
+        {
+            await Task.Delay(2500);
+            var info = await AutoUpdateService.CheckForUpdateAsync(_settings.UpdateFeedUrl);
+            if (info == null || !info.HasUpdate)
+                return;
+            if (string.Equals(info.VersionText, _settings.LastSkippedUpdateVersion, StringComparison.OrdinalIgnoreCase))
+                return;
+
+            await Dispatcher.InvokeAsync(() =>
+            {
+                if (!IsLoaded) return;
+                var prompt = new UpdatePromptWindow(info, _settings) { Owner = this };
+                prompt.UpdateReadyToRestart += (_, _) =>
+                {
+                    _allowExit = true;
+                    StopAndClearVideo();
+                    Close();
+                };
+                prompt.Show();
+            });
+        }
+        catch { }
     }
 
     private void PlayDockEntranceAnimation()
@@ -787,6 +819,8 @@ public partial class MainWindow : Window
 
         _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
         _memoryOptimizer.AutoThresholdMb = _settings.AutoMemoryThresholdMb;
+        _cameraService.PreferHighResolution = _settings.PreferHighResVisualizer;
+        _phoneCastServer.PreferHdDefault = _settings.PreferHighResVisualizer;
     }
 
     private void ApplyDockLabelMode()
@@ -815,6 +849,20 @@ public partial class MainWindow : Window
     private void ApplyPptFlipButtonLayout()
     {
         double offsetY = Math.Clamp(_settings.PptFlipButtonOffsetY, -260.0, 260.0);
+        if (_settings.PptFlipButtonAtBottomCorners)
+        {
+            PptLeftFlipBtn.VerticalAlignment = VerticalAlignment.Bottom;
+            PptLeftFlipBtn.Margin = new Thickness(22, 0, 0, 22);
+            PptRightFlipBtn.VerticalAlignment = VerticalAlignment.Bottom;
+            PptRightFlipBtn.Margin = new Thickness(0, 0, 22, 22);
+        }
+        else
+        {
+            PptLeftFlipBtn.VerticalAlignment = VerticalAlignment.Center;
+            PptLeftFlipBtn.Margin = new Thickness(14, 0, 0, 0);
+            PptRightFlipBtn.VerticalAlignment = VerticalAlignment.Center;
+            PptRightFlipBtn.Margin = new Thickness(0, 0, 14, 0);
+        }
         PptLeftFlipOffset.Y = offsetY;
         PptRightFlipOffset.Y = offsetY;
         bool showFlip = _isPptActive && _settings.PptShowSideFlipButtons && FloatingBall.Visibility != Visibility.Visible;
@@ -1148,7 +1196,7 @@ public partial class MainWindow : Window
     {
         // 强制保持 DockContainer 以 Canvas.Bottom 锚定，防止弹出图形等高面板时将底部工具栏向下推沉
         EnsureDockAnchoredAtBottom();
-        PopoverDismissBackdrop.Visibility = Visibility.Visible;
+        PopoverDismissBackdrop.Visibility = _settings.EnableOutsideClickClosePopover ? Visibility.Visible : Visibility.Collapsed;
 
         int gen = _popoverAnimGen.TryGetValue(popover, out int prev) ? prev + 1 : 1;
         _popoverAnimGen[popover] = gen;
@@ -2437,15 +2485,15 @@ public partial class MainWindow : Window
     {
         if (isLeftEdge)
         {
-            FloatingBall.CornerRadius = new CornerRadius(0, 12, 12, 0);
-            FloatingBall.BorderThickness = new Thickness(0, 1, 1, 1);
-            FloatingBallIcon.Symbol = FluentIcons.Common.Symbol.ChevronRight;
+            FloatingBall.CornerRadius = new CornerRadius(0, 16, 16, 0);
+            FloatingBall.BorderThickness = new Thickness(0, 1.2, 1.2, 1.2);
+            FloatingBallIcon.Symbol = FluentIcons.Common.Symbol.Edit;
         }
         else
         {
-            FloatingBall.CornerRadius = new CornerRadius(12, 0, 0, 12);
-            FloatingBall.BorderThickness = new Thickness(1, 1, 0, 1);
-            FloatingBallIcon.Symbol = FluentIcons.Common.Symbol.ChevronLeft;
+            FloatingBall.CornerRadius = new CornerRadius(16, 0, 0, 16);
+            FloatingBall.BorderThickness = new Thickness(1.2, 1.2, 0, 1.2);
+            FloatingBallIcon.Symbol = FluentIcons.Common.Symbol.Edit;
         }
     }
 
@@ -2484,7 +2532,7 @@ public partial class MainWindow : Window
     private void FloatingBall_MouseLeave(object sender, MouseEventArgs e)
     {
         if (_settings.FloatingBallAutoEdgeHide && !_isDraggingFloatingBall)
-            FloatingBall.BeginAnimation(OpacityProperty, new DoubleAnimation(0.58, TimeSpan.FromMilliseconds(220)));
+            FloatingBall.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, TimeSpan.FromMilliseconds(220)));
     }
 
     private void ExpandFromFloatingBall()

@@ -55,6 +55,8 @@ public partial class SettingsWindow : Window
         CurveGammaSlider.Value = b.CurveGamma;
         MinWidthRatioSlider.Value = b.MinWidthRatio;
         MaxWidthRatioSlider.Value = b.MaxWidthRatio;
+        ChkDwellTaperShorten.IsChecked = _settings.EnableDwellTaperShorten;
+        DwellTaperSensSlider.Value = Math.Clamp(_settings.DwellTaperSensitivity, 0.40, 2.00);
 
         // Eraser
         BtnEraserVectorSplit.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
@@ -100,10 +102,14 @@ public partial class SettingsWindow : Window
         ChkDarkBackdropMedia.IsChecked = _settings.DarkBackdropForMedia;
         ChkPdfDefaultScroll.IsChecked = _settings.PdfDefaultScrollMode;
         ChkAllowCameraPdfSplit.IsChecked = _settings.AllowCameraPdfSplitScreen;
+        ChkPreferHighResVisualizer.IsChecked = _settings.PreferHighResVisualizer;
+        MaxZoomLimitSlider.Value = Math.Clamp(_settings.MaxZoomLimit, 3.5, 7.0);
         SyncMediaLayoutAndWingButtons();
 
         // Interaction & Appearance
         SyncStartupModeButtons();
+        ChkDefaultOpenPen.IsChecked = _settings.DefaultOpenPenOnStartup;
+        ChkOutsideClickClosePopover.IsChecked = _settings.EnableOutsideClickClosePopover;
         SyncThemeButtons();
         SyncIconPackButtons();
         DockScaleSlider.Value = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
@@ -125,6 +131,7 @@ public partial class SettingsWindow : Window
         PalmThresholdSlider.Value = _settings.PalmThresholdPx;
         PalmSensitivitySlider.Value = Math.Clamp(_settings.PalmEraserSensitivity, 0.50, 2.40);
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
+        ChkCursorSingleFingerPan.IsChecked = _settings.EnableCursorModeSingleFingerPan;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
         ChkAutoReplaceSeewoWb.IsChecked = _settings.AutoReplaceSeewoWhiteboard;
@@ -134,6 +141,7 @@ public partial class SettingsWindow : Window
         // PPT & Automation
         ChkPptAutoSwitchPen.IsChecked = _settings.PptAutoSwitchPenOnShow;
         ChkPptShowFlipBtns.IsChecked = _settings.PptShowSideFlipButtons;
+        ChkPptFlipBottomCorners.IsChecked = _settings.PptFlipButtonAtBottomCorners;
         PptFlipOffsetSlider.Value = Math.Clamp(_settings.PptFlipButtonOffsetY, -260.0, 260.0);
         ChkClearConfirm.IsChecked = _settings.EnableClearConfirm;
         ClearConfirmMinSlider.Value = Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 50);
@@ -146,6 +154,10 @@ public partial class SettingsWindow : Window
         ChkRunAtStartup.IsChecked = _settings.RunAtWindowsStartup;
         ChkMinimizeToTray.IsChecked = _settings.MinimizeToTray;
         ChkCloseToTray.IsChecked = _settings.CloseToTray;
+        ChkAutoCheckUpdate.IsChecked = _settings.AutoCheckUpdateOnStartup;
+        UpdateFeedUrlBox.Text = _settings.UpdateFeedUrl;
+        UpdateStatusHintText.Text = $"当前版本：v{Services.AutoUpdateService.GetCurrentVersionText()}";
+        SyncPortableConfigStatus();
 
         // Home Quick Toggles
         SyncHomeQuickToggles();
@@ -175,6 +187,7 @@ public partial class SettingsWindow : Window
         CurveGammaText.Text = $"{b.CurveGamma:0.00}";
         MinWidthRatioText.Text = $"{Math.Round(b.MinWidthRatio * 100)}%";
         MaxWidthRatioText.Text = $"{Math.Round(b.MaxWidthRatio * 100)}%";
+        DwellTaperSensText.Text = $"{_settings.DwellTaperSensitivity:0.0}x";
 
         EraserRadiusText.Text = $"{Math.Round(_settings.EraserRadius)} px";
         HoldDelayText.Text = $"{_settings.ShapeRecognition.HoldDelayMs} ms";
@@ -189,6 +202,7 @@ public partial class SettingsWindow : Window
         ScrollStepText.Text = $"{_settings.WhiteboardScrollStep:0.00}x";
         PanSensitivityText.Text = $"{_settings.TwoFingerPanSensitivity:0.00}x";
         ZoomSensitivityText.Text = $"{_settings.TwoFingerZoomSensitivity:0.00}x";
+        MaxZoomLimitText.Text = $"{_settings.MaxZoomLimit:0.0}x";
 
         DockScaleText.Text = $"{Math.Round(_settings.DockScaleFactor * 100)}%";
         UiFontSizeText.Text = $"{_settings.UiFontSize:0.0} px";
@@ -427,6 +441,7 @@ public partial class SettingsWindow : Window
         b.CurveGamma = CurveGammaSlider.Value;
         b.MinWidthRatio = MinWidthRatioSlider.Value;
         b.MaxWidthRatio = MaxWidthRatioSlider.Value;
+        _settings.DwellTaperSensitivity = Math.Round(DwellTaperSensSlider.Value, 2);
 
         RefreshPreview();
         NotifyChanged();
@@ -438,6 +453,7 @@ public partial class SettingsWindow : Window
         _isReady = false;
         _settings.Brush.EnableVelocityPressure = ChkVelocityPressure.IsChecked == true;
         _settings.EnableInkGlow = ChkInkGlow.IsChecked == true;
+        _settings.EnableDwellTaperShorten = ChkDwellTaperShorten.IsChecked == true;
         HomeChkGlow.IsChecked = _settings.EnableInkGlow;
         _isReady = true;
         RefreshPreview();
@@ -582,6 +598,7 @@ public partial class SettingsWindow : Window
         _settings.WhiteboardScrollStep = ScrollStepSlider.Value;
         _settings.TwoFingerPanSensitivity = Math.Round(PanSensitivitySlider.Value, 2);
         _settings.TwoFingerZoomSensitivity = Math.Round(ZoomSensitivitySlider.Value, 2);
+        _settings.MaxZoomLimit = Math.Round(MaxZoomLimitSlider.Value, 1);
         NotifyChanged();
     }
 
@@ -608,6 +625,7 @@ public partial class SettingsWindow : Window
         _settings.PdfDefaultScrollMode = ChkPdfDefaultScroll.IsChecked == true;
         _settings.AllowCameraPdfSplitScreen = ChkAllowCameraPdfSplit.IsChecked == true;
         _settings.PreferCloseTwoFingerPanZoom = ChkPreferCloseTwoFingerPanZoom.IsChecked == true;
+        _settings.PreferHighResVisualizer = ChkPreferHighResVisualizer.IsChecked == true;
         NotifyChanged();
     }
 
@@ -766,6 +784,9 @@ public partial class SettingsWindow : Window
         _settings.EnablePalmEraser = ChkPalmEraser.IsChecked == true;
         _settings.EnablePalmGroupDetection = ChkPalmGroupDetection.IsChecked == true;
         _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
+        _settings.EnableCursorModeSingleFingerPan = ChkCursorSingleFingerPan.IsChecked == true;
+        _settings.DefaultOpenPenOnStartup = ChkDefaultOpenPen.IsChecked == true;
+        _settings.EnableOutsideClickClosePopover = ChkOutsideClickClosePopover.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
         _settings.AutoReplaceSeewoWhiteboard = ChkAutoReplaceSeewoWb.IsChecked == true;
@@ -797,6 +818,8 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _settings.PptAutoSwitchPenOnShow = ChkPptAutoSwitchPen.IsChecked == true;
         _settings.PptShowSideFlipButtons = ChkPptShowFlipBtns.IsChecked == true;
+        _settings.PptFlipButtonAtBottomCorners = ChkPptFlipBottomCorners.IsChecked == true;
+        _settings.AutoCheckUpdateOnStartup = ChkAutoCheckUpdate.IsChecked == true;
         _settings.EnableClearConfirm = ChkClearConfirm.IsChecked == true;
         _settings.AutoSaveSnapshotOnClear = ChkAutoSaveSnapshotOnClear.IsChecked == true;
         _settings.DoubleTapClearToCursor = ChkDoubleTapClearToCursor.IsChecked == true;
@@ -902,6 +925,99 @@ public partial class SettingsWindow : Window
         catch { }
     }
 
+    private void SyncPortableConfigStatus()
+    {
+        bool portable = Services.SettingsPersistence.IsUsingPortableConfig;
+        BtnPortableConfigToggle.Content = portable ? "切回默认 (C盘)" : "便携配置 (存程序目录)";
+        PortableConfigStatusText.Text = portable
+            ? $"当前已启用绿色便携配置：{Services.SettingsPersistence.PortableConfigFile}（若软件放在 D 盘等非冰点盘，重启/还原后配置永不丢失）"
+            : "当前配置保存位置：C 盘用户目录（若机房装有冰点还原 C 盘保护，请切换为便携配置并把本软件放到 D 盘等未还原分区）";
+    }
+
+    private void BtnTogglePortableConfig_Click(object sender, RoutedEventArgs e)
+    {
+        if (Services.SettingsPersistence.IsUsingPortableConfig)
+        {
+            Services.SettingsPersistence.DisablePortableConfig(_settings);
+            SyncPortableConfigStatus();
+            ThemedMessageBox.Show(this, "已切回系统用户目录配置。", "配置存储位置", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        else if (Services.SettingsPersistence.EnablePortableConfig(_settings))
+        {
+            SyncPortableConfigStatus();
+            ThemedMessageBox.Show(this, $"已启用程序目录便携配置：\n{Services.SettingsPersistence.PortableConfigFile}\n把软件放在 D 盘等未还原盘即可抵抗 C 盘冰点还原！", "便携配置已开启", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        else
+        {
+            ThemedMessageBox.Show(this, "当前程序目录没有写入权限（如在 C:\\Program Files 下），请将 InkFlow 绿色版放在 D 盘目录后再开启便携配置。", "写入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void UpdateFeedUrlBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        string url = UpdateFeedUrlBox.Text.Trim();
+        if (!string.IsNullOrEmpty(url))
+        {
+            _settings.UpdateFeedUrl = url;
+            NotifyChanged();
+        }
+    }
+
+    private async void BtnCheckUpdateNow_Click(object sender, RoutedEventArgs e)
+    {
+        string url = UpdateFeedUrlBox.Text.Trim();
+        if (!string.IsNullOrEmpty(url))
+        {
+            _settings.UpdateFeedUrl = url;
+            Services.SettingsPersistence.Save(_settings);
+        }
+
+        UpdateStatusHintText.Text = "正在解析链接并检查更新...";
+        try
+        {
+            var info = await Services.AutoUpdateService.CheckForUpdateAsync(url);
+            if (info == null)
+            {
+                UpdateStatusHintText.Text = $"未能连接更新源（当前版本 v{Services.AutoUpdateService.GetCurrentVersionText()}）";
+                ThemedMessageBox.Show(this, "暂时无法连接更新源，请检查网络或直接粘贴有效的 AirPortal 下载直链。", "检查更新", MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            if (info.IsAirPortalUrl)
+            {
+                string expInfo = info.AirPortalExpiresUtc.HasValue
+                    ? (info.IsLinkExpired
+                        ? $"签名已于 {info.AirPortalExpiresUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm:ss} 过期"
+                        : $"有效期至 {info.AirPortalExpiresUtc.Value.ToLocalTime():yyyy-MM-dd HH:mm:ss}")
+                    : "无过期时间戳";
+                UpdateStatusHintText.Text = $"已解析 AirPortal 包：v{info.VersionText} · {expInfo}";
+            }
+            else
+            {
+                UpdateStatusHintText.Text = info.HasUpdate
+                    ? $"发现新版本：v{info.VersionText}（当前 v{Services.AutoUpdateService.GetCurrentVersionText()}）"
+                    : $"已是最新版本：v{Services.AutoUpdateService.GetCurrentVersionText()}";
+            }
+
+            if (info.HasUpdate || info.IsAirPortalUrl)
+            {
+                var dlg = new Dialogs.UpdatePromptWindow(info, _settings) { Owner = this };
+                dlg.UpdateReadyToRestart += (_, _) => ExitAppRequested?.Invoke(this, EventArgs.Empty);
+                dlg.ShowDialog();
+            }
+            else
+            {
+                ThemedMessageBox.Show(this, $"当前已是最新版本 v{Services.AutoUpdateService.GetCurrentVersionText()}！", "检查更新", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusHintText.Text = $"检查失败：{ex.Message}";
+            ThemedMessageBox.Show(this, $"检查更新失败：{ex.Message}", "检查更新", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void BtnClosePincoNow_Click(object sender, RoutedEventArgs e)
     {
         int count = Services.SeewoPincoHelper.HideOrClosePincoAnnotations();
@@ -976,6 +1092,17 @@ public partial class SettingsWindow : Window
         _settings.MinimizeToTray = defaults.MinimizeToTray;
         _settings.CloseToTray = defaults.CloseToTray;
         _settings.StartupMode = defaults.StartupMode;
+        _settings.DefaultOpenPenOnStartup = defaults.DefaultOpenPenOnStartup;
+        _settings.EnableDwellTaperShorten = defaults.EnableDwellTaperShorten;
+        _settings.DwellTaperSensitivity = defaults.DwellTaperSensitivity;
+        _settings.EnableOutsideClickClosePopover = defaults.EnableOutsideClickClosePopover;
+        _settings.EnableCursorModeSingleFingerPan = defaults.EnableCursorModeSingleFingerPan;
+        _settings.MaxZoomLimit = defaults.MaxZoomLimit;
+        _settings.PreferHighResVisualizer = defaults.PreferHighResVisualizer;
+        _settings.PptFlipButtonAtBottomCorners = defaults.PptFlipButtonAtBottomCorners;
+        _settings.AutoCheckUpdateOnStartup = defaults.AutoCheckUpdateOnStartup;
+        _settings.UpdateFeedUrl = defaults.UpdateFeedUrl;
+        _settings.LastSkippedUpdateVersion = "";
         _settings.HighlighterOpacity = defaults.HighlighterOpacity;
         _settings.DockScaleFactor = defaults.DockScaleFactor;
         _settings.UiFontSize = defaults.UiFontSize;

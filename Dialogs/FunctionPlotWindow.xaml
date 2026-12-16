@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="函数表达式绘图"
         Width="560"
-        Height="632"
+        Height="686"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -111,8 +111,9 @@
 
             <!-- 实时函数图像预览 -->
             <Border Grid.Row="3" Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="14" ClipToBounds="True" Margin="0,0,0,12">
-                <Canvas x:Name="PreviewCanvas" Width="458" Height="186">
-                    <Path x:Name="PreviewAxesPath" Stroke="{DynamicResource TextMutedBrush}" Opacity="0.55" StrokeThickness="1.5"/>
+                <Canvas x:Name="PreviewCanvas" Width="500" Height="174">
+                    <Path x:Name="PreviewAxesPath" Stroke="{DynamicResource TextMutedBrush}" Opacity="0.72" StrokeThickness="1.5"/>
+                    <Canvas x:Name="PreviewAxesLabelsCanvas" IsHitTestVisible="False"/>
                     <Path x:Name="PreviewCurvePath" Stroke="{DynamicResource AccentBrush}" StrokeThickness="2.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                 </Canvas>
             </Border>
@@ -128,6 +129,7 @@
                 <Grid.RowDefinitions>
                     <RowDefinition Height="32"/>
                     <RowDefinition Height="30"/>
+                    <RowDefinition Height="34"/>
                     <RowDefinition Height="34"/>
                 </Grid.RowDefinitions>
 
@@ -145,9 +147,20 @@
                     <TextBox x:Name="YMaxBox" Text="6" Width="58" Height="30" Padding="4,2" FontSize="13" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" TextAlignment="Center" VerticalContentAlignment="Center" TextChanged="Input_Changed"/>
                 </StackPanel>
 
-                <CheckBox x:Name="ChkIncludeAxes" Grid.Row="1" Grid.ColumnSpan="4" Content="同时绘制无刻度平面直角坐标系" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Checked="ChkAxes_Changed" Unchecked="ChkAxes_Changed"/>
+                <StackPanel Grid.Row="1" Grid.ColumnSpan="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <CheckBox x:Name="ChkIncludeAxes" Content="绘制直角坐标系" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center" Checked="ChkAxes_Changed" Unchecked="ChkAxes_Changed"/>
+                    <CheckBox x:Name="ChkShowPositiveDir" Content="标出正方向 (x, y)" IsChecked="True" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" Margin="18,0,0,0" VerticalAlignment="Center" Checked="ChkAxes_Changed" Unchecked="ChkAxes_Changed"/>
+                </StackPanel>
 
                 <StackPanel Grid.Row="2" Grid.ColumnSpan="4" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="刻度与单位:" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ToggleButton x:Name="BtnTickNone" Content="无刻度" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Click="TickMode_Click"/>
+                    <ToggleButton x:Name="BtnTickUnit" Content="仅标 1" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="4,0,0,0" Click="TickMode_Click"/>
+                    <ToggleButton x:Name="BtnTickKey" Content="1 与重要刻度" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="4,0,0,0" Click="TickMode_Click"/>
+                    <ToggleButton x:Name="BtnTickAll" Content="全部刻度" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="4,0,0,0" Click="TickMode_Click"/>
+                </StackPanel>
+
+                <StackPanel Grid.Row="3" Grid.ColumnSpan="4" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="坐标系颜色:" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FFE2E8F0" Tag="#FFE2E8F0" Click="AxesColorSwatch_Click" ToolTip="浅灰白"/>
                     <Button Style="{StaticResource ColorSwatchStyle}" Width="22" Height="22" Background="#FF111827" Tag="#FF111827" Click="AxesColorSwatch_Click" ToolTip="深黑"/>

@@ -514,6 +514,21 @@
                                             <TextBlock x:Name="MaxWidthRatioText" Text="118%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
                                     </Grid>
+                                    <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,8,0,10"/>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <CheckBox x:Name="ChkDwellTaperShorten" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="BrushCheck_Changed" Unchecked="BrushCheck_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="收笔停顿较长时笔锋急剧缩短" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="悬停或停顿思考再抬笔时自动快速收短笔锋，写字顿点更干净利落" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <TextBlock Text="停顿收锋灵敏度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="DwellTaperSensText" Text="1.0x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="DwellTaperSensSlider" Minimum="0.40" Maximum="2.00" SmallChange="0.1" Margin="0,0,10,0" ValueChanged="BrushSlider_Changed"/>
+                                    </DockPanel>
                                 </StackPanel>
                             </Border>
 
@@ -879,6 +894,20 @@
                                             <TextBlock Text="开启时可同时左右 50/50 分屏展示；关闭后不可一起展示，打开其中一个自动关闭另一个" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChkPreferHighResVisualizer" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="WhiteboardCheck_Changed" Unchecked="WhiteboardCheck_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="电脑展台与手机投屏优先最高分辨率" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="电脑端优先 15fps+ 4K/2K/5MP 原生高清流，手机扫码默认以高清画质推送" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <TextBlock Text="最大放大倍数上限" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
+                                        <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
+                                            <TextBlock x:Name="MaxZoomLimitText" Text="7.0x" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                        </Border>
+                                        <Slider x:Name="MaxZoomLimitSlider" Minimum="3.5" Maximum="7.0" IsSnapToTickEnabled="True" TickFrequency="0.5" Margin="0,0,10,0" ValueChanged="WhiteboardSlider_Changed"/>
+                                    </DockPanel>
                                     <TextBlock Text="展台 / 扫码与 PDF 控制栏布局" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium" Margin="0,2,0,4"/>
                                     <UniformGrid Columns="3" Margin="0,0,0,12">
                                         <ToggleButton x:Name="MediaBarBothBtn" Content="左右各一侧栏" Style="{StaticResource ToolToggleStyle}" Tag="BothSides" Click="MediaToolbarLayout_Click"/>
@@ -910,11 +939,18 @@
                                             <TextBlock Text="推荐「桌面批注」，打开程序即可直接画笔书写，无需再手动切换" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
                                         </StackPanel>
                                     </StackPanel>
-                                    <UniformGrid Columns="3">
+                                    <UniformGrid Columns="3" Margin="0,0,0,10">
                                         <ToggleButton x:Name="StartupAnnotationBtn" Content="桌面批注" Style="{StaticResource ToolToggleStyle}" Tag="ScreenAnnotation" Click="StartupMode_Click"/>
                                         <ToggleButton x:Name="StartupWhiteboardBtn" Content="教学白板" Style="{StaticResource ToolToggleStyle}" Tag="Whiteboard" Click="StartupMode_Click"/>
                                         <ToggleButton x:Name="StartupCursorBtn" Content="鼠标穿透" Style="{StaticResource ToolToggleStyle}" Tag="ScreenCursor" Click="StartupMode_Click"/>
                                     </UniformGrid>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkDefaultOpenPen" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="启动软件时默认直接打开画笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启后每次启动自动激活画笔批注状态，打开就能直接写" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
                             </Border>
 
@@ -1110,6 +1146,13 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkOutsideClickClosePopover" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="点击二级菜单外部区域自动关闭" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="展开画笔、图形、背景或工具箱面板后，轻点外部任意空白处立即自动收起" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkShowStatusBadge" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="显示左上角模式状态指示胶囊" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
@@ -1185,6 +1228,13 @@
                                             <TextBlock Text="大屏支持多名师生多点触控独立成笔同时书写，互不干扰不横跳" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
+                                    <DockPanel Margin="0,0,0,12">
+                                        <CheckBox x:Name="ChkCursorSingleFingerPan" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="鼠标模式下支持单指滑动白板 / 展台 / PDF" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="在白板、展台或 PDF 状态下切至「鼠标」工具，单指或左键即可直接拖动画布与缩放" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
                                     <DockPanel>
                                         <CheckBox x:Name="ChkConfirmDeleteSticker" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
@@ -1227,8 +1277,15 @@
                                     <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkPptShowFlipBtns" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
                                         <StackPanel>
-                                            <TextBlock Text="显示屏幕左右边缘 PPT/WPS 翻页按钮" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="显示屏幕 PPT/WPS 悬浮翻页按钮" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="关闭后仍可使用底部翻页条或遥控翻页笔" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkPptFlipBottomCorners" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="PPT 翻页按钮固定在左下角与右下角" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启后翻页键更贴合触控大屏顺手点击；关闭则恢复屏幕左右居中边缘" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">
@@ -1364,12 +1421,45 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
-                                    <TextBlock Text="配置文件迁移与备份（仿 ICC-CE）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                                    <UniformGrid Columns="3">
-                                        <Button Content="导出配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnExportConfig_Click"/>
-                                        <Button Content="导入配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnImportConfig_Click"/>
-                                        <Button Content="打开配置目录" Style="{StaticResource PillButtonStyle}" Padding="10,8" Click="BtnOpenConfigDir_Click"/>
+                                    <TextBlock Text="配置文件迁移、备份与冰点还原适配" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="PortableConfigStatusText" Text="当前配置保存位置：C 盘用户目录（若机房装有冰点还原 C 盘保护，请切换为绿色便携配置并把本软件放在非还原盘如 D 盘）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <UniformGrid Columns="4">
+                                        <Button Content="导出配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnExportConfig_Click"/>
+                                        <Button Content="导入配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnImportConfig_Click"/>
+                                        <Button x:Name="BtnPortableConfigToggle" Content="便携配置 (存D盘)" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnTogglePortableConfig_Click"/>
+                                        <Button Content="打开配置目录" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnOpenConfigDir_Click"/>
                                     </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- 自动更新与 AirPortal 直链解析 -->
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource CardIconTileStyle}">
+                                            <ic:SymbolIcon Symbol="ArrowDownload" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
+                                        </Border>
+                                        <StackPanel>
+                                            <TextBlock Text="在线自动更新（支持 AirPortal 链接解析与设置继承）" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
+                                            <TextBlock Text="新版本发布后启动自动提醒；支持自动下载、解压覆盖程序并完整保留全部用户设置" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkAutoCheckUpdate" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="每次启动自动检查更新" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="发现新版本时在打开软件后自动弹出更新提示框" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <TextBlock Text="更新清单或 AirPortal 临时下载链接（粘贴 file.airportal.cn/...zip?... 链接可直接解析）：" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,5"/>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Button DockPanel.Dock="Right" Content="检查 / 解析更新" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="12,6" Margin="8,0,0,0" Click="BtnCheckUpdateNow_Click"/>
+                                        <TextBox x:Name="UpdateFeedUrlBox" Height="32" Padding="8,4" FontSize="11.5" VerticalContentAlignment="Center"
+                                                 Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}"
+                                                 BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                                 LostFocus="UpdateFeedUrlBox_LostFocus"/>
+                                    </DockPanel>
+                                    <TextBlock x:Name="UpdateStatusHintText" Text="当前版本：v1.2.2" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>

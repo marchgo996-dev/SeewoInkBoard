@@ -20,6 +20,12 @@ public partial class FunctionPlotWindow : Window
     public double YMin { get; private set; } = -6;
     public double YMax { get; private set; } = 6;
     public bool IncludeAxes => ChkIncludeAxes.IsChecked == true;
+    public bool ShowPositiveDirection => ChkShowPositiveDir?.IsChecked == true;
+    public AxesTickMode SelectedTickMode =>
+        BtnTickAll?.IsChecked == true ? AxesTickMode.AllTicks :
+        BtnTickKey?.IsChecked == true ? AxesTickMode.UnitAndKey :
+        BtnTickUnit?.IsChecked == true ? AxesTickMode.UnitOnly :
+        AxesTickMode.None;
     public bool MergeIntoExistingAxes { get; private set; }
     public MathExpressionEvaluator? CompiledEvaluator { get; private set; }
 
@@ -77,6 +83,16 @@ public partial class FunctionPlotWindow : Window
         if (_isReady) UpdatePreview();
     }
 
+    private void TickMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        BtnTickNone.IsChecked = ReferenceEquals(sender, BtnTickNone);
+        BtnTickUnit.IsChecked = ReferenceEquals(sender, BtnTickUnit);
+        BtnTickKey.IsChecked = ReferenceEquals(sender, BtnTickKey);
+        BtnTickAll.IsChecked = ReferenceEquals(sender, BtnTickAll);
+        UpdatePreview();
+    }
+
     private void AxesColorSwatch_Click(object sender, RoutedEventArgs e)
     {
         if (sender is Button btn && btn.Tag is string hex)
@@ -121,7 +137,7 @@ public partial class FunctionPlotWindow : Window
             ErrorText.Visibility = Visibility.Collapsed;
             BtnPlot.IsEnabled = true;
 
-            Rect rect = new(14, 12, 430, 162);
+            Rect rect = new(14, 12, 472, 150);
             double viewXMin = Math.Min(-10.0, XMin);
             double viewXMax = Math.Max(10.0, XMax);
             double viewYMin = Math.Min(-6.0, YMin);
@@ -131,9 +147,13 @@ public partial class FunctionPlotWindow : Window
                 rect.Left + rect.Width * 0.5 - (viewXMin + viewXMax) * 0.5 * pxPerUnit,
                 rect.Top + rect.Height * 0.5 + (viewYMin + viewYMax) * 0.5 * pxPerUnit);
             PreviewAxesPath.Visibility = IncludeAxes ? Visibility.Visible : Visibility.Collapsed;
+            PreviewAxesLabelsCanvas.Visibility = IncludeAxes ? Visibility.Visible : Visibility.Collapsed;
+            PreviewAxesLabelsCanvas.Children.Clear();
             if (IncludeAxes)
             {
-                PreviewAxesPath.Data = BuildCleanAxesAtOrigin(rect, origin, 8);
+                var tickMode = SelectedTickMode;
+                PreviewAxesPath.Data = BuildAxesGeometry(rect, origin, pxPerUnit, 8, tickMode);
+                PopulatePreviewLabels(rect, origin, pxPerUnit, tickMode, ShowPositiveDirection);
             }
 
             PreviewCurvePath.Data = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(eval, origin, pxPerUnit, XMin, XMax, YMin, YMax, rect, 480);
@@ -153,7 +173,10 @@ public partial class FunctionPlotWindow : Window
         PreviewCurvePath.Data = Geometry.Empty;
     }
 
-    public static StreamGeometry BuildCleanAxesAtOrigin(Rect rect, Point origin, double arrowLen)
+    public static StreamGeometry BuildCleanAxesAtOrigin(Rect rect, Point origin, double arrowLen) =>
+        BuildAxesGeometry(rect, origin, 0, arrowLen, AxesTickMode.None);
+
+    public static StreamGeometry BuildAxesGeometry(Rect rect, Point origin, double pxPerUnit, double arrowLen, AxesTickMode tickMode)
     {
         var sg = new StreamGeometry();
         using var ctx = sg.Open();
@@ -161,22 +184,136 @@ public partial class FunctionPlotWindow : Window
         double ox = Math.Clamp(origin.X, rect.Left + 8, rect.Right - 8);
         double oy = Math.Clamp(origin.Y, rect.Top + 8, rect.Bottom - 8);
 
-        // X 轴（无刻度）
+        // X 轴
         ctx.BeginFigure(new Point(rect.Left, oy), false, false);
         ctx.LineTo(new Point(rect.Right, oy), true, true);
         ctx.BeginFigure(new Point(rect.Right - arrowLen, oy - arrowLen * 0.45), false, false);
         ctx.LineTo(new Point(rect.Right, oy), true, true);
         ctx.LineTo(new Point(rect.Right - arrowLen, oy + arrowLen * 0.45), true, true);
 
-        // Y 轴（无刻度）
+        // Y 轴
         ctx.BeginFigure(new Point(ox, rect.Bottom), false, false);
         ctx.LineTo(new Point(ox, rect.Top), true, true);
         ctx.BeginFigure(new Point(ox - arrowLen * 0.45, rect.Top + arrowLen), false, false);
         ctx.LineTo(new Point(ox, rect.Top), true, true);
         ctx.LineTo(new Point(ox + arrowLen * 0.45, rect.Top + arrowLen), true, true);
 
+        if (tickMode != AxesTickMode.None && pxPerUnit > 2.0)
+        {
+            double tickHalf = Math.Clamp(arrowLen * 0.42, 3.0, 5.5);
+            foreach (int n in EnumerateAxisTickValues(rect.Left + 10, rect.Right - arrowLen - 6, ox, pxPerUnit, tickMode, positiveIsUp: false))
+            {
+                double x = ox + n * pxPerUnit;
+                ctx.BeginFigure(new Point(x, oy - tickHalf), false, false);
+                ctx.LineTo(new Point(x, oy + tickHalf), true, true);
+            }
+            foreach (int n in EnumerateAxisTickValues(rect.Top + arrowLen + 6, rect.Bottom - 10, oy, pxPerUnit, tickMode, positiveIsUp: true))
+            {
+                double y = oy - n * pxPerUnit;
+                ctx.BeginFigure(new Point(ox - tickHalf, y), false, false);
+                ctx.LineTo(new Point(ox + tickHalf, y), true, true);
+            }
+        }
+
         sg.Freeze();
         return sg;
+    }
+
+    public static List<int> EnumerateAxisTickValues(double minCoord, double maxCoord, double originCoord, double pxPerUnit, AxesTickMode mode, bool positiveIsUp)
+    {
+        var list = new List<int>();
+        if (mode == AxesTickMode.None || pxPerUnit < 2.0 || maxCoord <= minCoord)
+            return list;
+
+        int minN = positiveIsUp
+            ? (int)Math.Ceiling((originCoord - maxCoord) / pxPerUnit)
+            : (int)Math.Ceiling((minCoord - originCoord) / pxPerUnit);
+        int maxN = positiveIsUp
+            ? (int)Math.Floor((originCoord - minCoord) / pxPerUnit)
+            : (int)Math.Floor((maxCoord - originCoord) / pxPerUnit);
+
+        if (mode == AxesTickMode.UnitOnly)
+        {
+            if (1 >= minN && 1 <= maxN) list.Add(1);
+            return list;
+        }
+
+        int keyStep = PickKeyTickStep(pxPerUnit);
+        int allStep = pxPerUnit < 16.0 ? PickKeyTickStep(pxPerUnit) : 1;
+
+        var set = new SortedSet<int>();
+        if (1 >= minN && 1 <= maxN && pxPerUnit >= 8.0)
+            set.Add(1);
+
+        int step = mode == AxesTickMode.UnitAndKey ? keyStep : allStep;
+        int lo = (int)Math.Ceiling((double)minN / step) * step;
+        for (int n = lo; n <= maxN; n += step)
+        {
+            if (n != 0)
+                set.Add(n);
+        }
+
+        list.AddRange(set);
+        return list;
+    }
+
+    private static int PickKeyTickStep(double pxPerUnit)
+    {
+        int[] candidates = [2, 5, 10, 20, 50, 100];
+        foreach (int step in candidates)
+        {
+            if (step * pxPerUnit >= 34.0)
+                return step;
+        }
+        return 100;
+    }
+
+    private void PopulatePreviewLabels(Rect rect, Point origin, double pxPerUnit, AxesTickMode tickMode, bool showPositiveDir)
+    {
+        double ox = Math.Clamp(origin.X, rect.Left + 8, rect.Right - 8);
+        double oy = Math.Clamp(origin.Y, rect.Top + 8, rect.Bottom - 8);
+        Brush lblBrush = new SolidColorBrush(_axesColor);
+        lblBrush.Freeze();
+
+        void AddLbl(string text, double x, double y, bool italic = false)
+        {
+            var tb = new TextBlock
+            {
+                Text = text,
+                Foreground = lblBrush,
+                FontSize = 10,
+                FontStyle = italic ? FontStyles.Italic : FontStyles.Normal,
+                FontFamily = new FontFamily("Cambria Math, Consolas, Microsoft YaHei UI"),
+                Opacity = 0.85
+            };
+            Canvas.SetLeft(tb, x);
+            Canvas.SetTop(tb, y);
+            PreviewAxesLabelsCanvas.Children.Add(tb);
+        }
+
+        AddLbl("O", ox - 11, oy + 2, italic: true);
+        if (showPositiveDir)
+        {
+            AddLbl("x", rect.Right - 10, oy + 3, italic: true);
+            AddLbl("y", ox + 6, rect.Top - 2, italic: true);
+        }
+
+        if (tickMode == AxesTickMode.None || pxPerUnit < 4.0)
+            return;
+
+        foreach (int n in EnumerateAxisTickValues(rect.Left + 14, rect.Right - 16, ox, pxPerUnit, tickMode, positiveIsUp: false))
+        {
+            double x = ox + n * pxPerUnit;
+            if (tickMode == AxesTickMode.UnitAndKey && Math.Abs(n) == 1 && PickKeyTickStep(pxPerUnit) == 2 && pxPerUnit < 16)
+                continue;
+            AddLbl(n.ToString(CultureInfo.InvariantCulture), x - (n < 0 ? 6 : 3), oy + 4);
+        }
+
+        foreach (int n in EnumerateAxisTickValues(rect.Top + 14, rect.Bottom - 12, oy, pxPerUnit, tickMode, positiveIsUp: true))
+        {
+            double y = oy - n * pxPerUnit;
+            AddLbl(n.ToString(CultureInfo.InvariantCulture), ox + 5, y - 7);
+        }
     }
 
     public List<InkStrokeData> BuildCanvasStrokes(Rect canvasPlotRect)
@@ -199,7 +336,9 @@ public partial class FunctionPlotWindow : Window
 
         if (IncludeAxes)
         {
-            var axesGeo = BuildCleanAxesAtOrigin(axesRect, origin, 12);
+            var tickMode = SelectedTickMode;
+            bool showPosDir = ShowPositiveDirection;
+            var axesGeo = BuildAxesGeometry(axesRect, origin, pxPerUnit, 12, tickMode);
             result.Add(new InkStrokeData
             {
                 Color = _axesColor,
@@ -209,6 +348,9 @@ public partial class FunctionPlotWindow : Window
                 ShapeStart = axesRect.TopLeft,
                 ShapeEnd = axesRect.BottomRight,
                 ShowCircleCenterO = true,
+                ShowAxesPositiveDirection = showPosDir,
+                AxesTickMode = tickMode,
+                AxesPxPerUnit = pxPerUnit,
                 AxesOriginRatioX = oxRatio,
                 AxesOriginRatioY = oyRatio,
                 AxesXMin = XMin,

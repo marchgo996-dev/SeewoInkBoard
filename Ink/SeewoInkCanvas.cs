@@ -570,10 +570,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
         ApplyZoomAndPan(newZoom, anchorScreen, default);
     }
 
+    private double EffectiveMaxZoom => Math.Clamp(Settings.MaxZoomLimit, 3.5, MaxZoomFactor);
+
     private void ApplyZoomAndPan(double newZoom, Point? anchorScreen, Vector extraPanDelta, bool forceFreePan = true)
     {
-        double oldZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
-        double clamped = Math.Clamp(newZoom, 0.40, MaxZoomFactor);
+        double maxZ = EffectiveMaxZoom;
+        double oldZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, maxZ);
+        double clamped = Math.Clamp(newZoom, 0.40, maxZ);
         bool zoomChanged = Math.Abs(clamped - oldZoom) >= 0.0005;
 
         if (zoomChanged)
@@ -616,7 +619,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void ApplyPanTransform()
     {
-        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, EffectiveMaxZoom);
         CurrentPage.ZoomFactor = z;
         _zoomTransform.ScaleX = z;
         _zoomTransform.ScaleY = z;
@@ -1013,7 +1016,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 return;
             }
 
-            if (_cursorPanTouchId == null)
+            if (Settings.EnableCursorModeSingleFingerPan && _cursorPanTouchId == null)
             {
                 _cursorPanTouchId = id;
                 _lastCursorPanPos = screenPos;
@@ -1129,7 +1132,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 PenStyle = PenStyle,
                 ShapeMode = ToolMode.Pen,
                 HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
-                CurveConfig = Settings.Brush.Clone()
+                CurveConfig = Settings.Brush.Clone(),
+                EnableDwellTaperShorten = Settings.EnableDwellTaperShorten,
+                DwellTaperSensitivity = Settings.DwellTaperSensitivity
             };
             SeewoStrokeAlgorithm.TryAppendPoint(stroke, startPos, _clock.Elapsed.TotalMilliseconds, 0.5);
             SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
@@ -1922,7 +1927,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (ToolMode == ToolMode.Cursor)
         {
-            if (IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive)
+            if (Settings.EnableCursorModeSingleFingerPan && (IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive))
             {
                 _isCursorPanning = true;
                 _lastCursorPanPos = e.GetPosition(this);
@@ -2294,6 +2299,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             ShapeMode = ToolMode,
             HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
             CurveConfig = Settings.Brush.Clone(),
+            EnableDwellTaperShorten = Settings.EnableDwellTaperShorten,
+            DwellTaperSensitivity = Settings.DwellTaperSensitivity,
             ShapeStart = pos,
             ShapeEnd = pos
         };
@@ -4110,22 +4117,70 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     1.0);
                 dc.DrawText(ft, new Point(center.X + dotR + 4.5, center.Y + 1.0));
             }
-            else if (stroke.ShapeMode == ToolMode.ShapeAxes && stroke.ShowCircleCenterO)
+            else if (stroke.ShapeMode == ToolMode.ShapeAxes && (stroke.ShowCircleCenterO || stroke.ShowAxesPositiveDirection || stroke.AxesTickMode != AxesTickMode.None))
             {
+                var rAxes = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+                if (rAxes.Width < 10 || rAxes.Height < 10)
+                    rAxes = stroke.Bounds;
                 Point origin = GetAxesOriginPoint(stroke);
-                double dotR = Math.Clamp(stroke.BaseThickness * 0.72, 2.8, 5.2);
-                dc.DrawEllipse(penBrush, null, origin, dotR, dotR);
-
                 double fontSize = Math.Clamp(14.5 + stroke.BaseThickness * 1.1, 15.0, 26.0);
-                var ft = new FormattedText(
-                    "O",
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    CircleMathTypeface,
-                    fontSize,
-                    penBrush,
-                    1.0);
-                dc.DrawText(ft, new Point(origin.X - ft.Width - dotR - 4.0, origin.Y + 2.0));
+
+                if (stroke.ShowCircleCenterO)
+                {
+                    double dotR = Math.Clamp(stroke.BaseThickness * 0.72, 2.8, 5.2);
+                    dc.DrawEllipse(penBrush, null, origin, dotR, dotR);
+
+                    var ftO = new FormattedText(
+                        "O",
+                        System.Globalization.CultureInfo.InvariantCulture,
+                        FlowDirection.LeftToRight,
+                        CircleMathTypeface,
+                        fontSize,
+                        penBrush,
+                        1.0);
+                    dc.DrawText(ftO, new Point(origin.X - ftO.Width - dotR - 4.0, origin.Y + 2.0));
+                }
+
+                if (stroke.ShowAxesPositiveDirection)
+                {
+                    var ftX = new FormattedText("x", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, fontSize, penBrush, 1.0);
+                    dc.DrawText(ftX, new Point(rAxes.Right - ftX.Width - 6.0, origin.Y + 5.0));
+
+                    var ftY = new FormattedText("y", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, fontSize, penBrush, 1.0);
+                    dc.DrawText(ftY, new Point(origin.X + 8.0, rAxes.Top + 2.0));
+                }
+
+                if (stroke.AxesTickMode != AxesTickMode.None && stroke.AxesPxPerUnit > 2.0)
+                {
+                    double origW = Math.Max(40.0, (stroke.AxesXMax - stroke.AxesXMin) > 0 ? Math.Max(rAxes.Width, 40.0) : rAxes.Width);
+                    double spanX = Math.Max(1e-4, stroke.AxesXMax - stroke.AxesXMin);
+                    double effectivePpu = stroke.AxesPxPerUnit;
+                    if (effectivePpu <= 0)
+                        effectivePpu = origW / Math.Max(20.0, spanX);
+
+                    double tickFont = Math.Clamp(11.0 + stroke.BaseThickness * 0.65, 11.5, 19.0);
+                    double lastDrawnX = double.NegativeInfinity;
+                    foreach (int n in Dialogs.FunctionPlotWindow.EnumerateAxisTickValues(rAxes.Left + 16, rAxes.Right - 22, origin.X, effectivePpu, stroke.AxesTickMode, positiveIsUp: false))
+                    {
+                        double tx = origin.X + n * effectivePpu;
+                        if (Math.Abs(tx - origin.X) < 12.0 || (tx - lastDrawnX) < 18.0 && Math.Abs(n) != 1)
+                            continue;
+                        var ftNum = new FormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, tickFont, penBrush, 1.0);
+                        dc.DrawText(ftNum, new Point(tx - ftNum.Width * 0.5, origin.Y + 6.0));
+                        lastDrawnX = tx;
+                    }
+
+                    double lastDrawnY = double.PositiveInfinity;
+                    foreach (int n in Dialogs.FunctionPlotWindow.EnumerateAxisTickValues(rAxes.Top + 22, rAxes.Bottom - 14, origin.Y, effectivePpu, stroke.AxesTickMode, positiveIsUp: true))
+                    {
+                        double ty = origin.Y - n * effectivePpu;
+                        if (Math.Abs(ty - origin.Y) < 12.0 || (lastDrawnY - ty) < 16.0 && Math.Abs(n) != 1)
+                            continue;
+                        var ftNum = new FormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, tickFont, penBrush, 1.0);
+                        dc.DrawText(ftNum, new Point(origin.X - ftNum.Width - 7.0, ty - ftNum.Height * 0.5));
+                        lastDrawnY = ty;
+                    }
+                }
             }
             return;
         }
