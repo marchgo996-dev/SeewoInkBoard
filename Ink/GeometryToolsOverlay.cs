@@ -276,25 +276,56 @@ public sealed class GeometryToolsOverlay : FrameworkElement
 
     #region Mouse & Multi-Touch Manipulation
 
-    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    protected override void OnPreviewTouchDown(TouchEventArgs e)
     {
-        base.OnMouseLeftButtonDown(e);
-        Point p = e.GetPosition(this);
+        base.OnPreviewTouchDown(e);
+        Point p = e.GetTouchPoint(this).Position;
+        if (TryHandleCloseButtonClick(p))
+        {
+            e.Handled = true;
+        }
+    }
 
+    protected override void OnStylusDown(StylusDownEventArgs e)
+    {
+        base.OnStylusDown(e);
+        Point p = e.GetPosition(this);
+        if (TryHandleCloseButtonClick(p))
+        {
+            e.Handled = true;
+        }
+    }
+
+    private bool TryHandleCloseButtonClick(Point p)
+    {
         if (IsProtractorVisible && IsPointOnProtractorClose(p))
         {
             IsProtractorVisible = false;
+            _dragKind = ActiveDragKind.None;
             Redraw();
             VisibilityStateChanged?.Invoke(this, EventArgs.Empty);
-            e.Handled = true;
-            return;
+            return true;
         }
 
         if (IsRulerVisible && IsPointOnRulerClose(p))
         {
             IsRulerVisible = false;
+            _dragKind = ActiveDragKind.None;
             Redraw();
             VisibilityStateChanged?.Invoke(this, EventArgs.Empty);
+            return true;
+        }
+
+        return false;
+    }
+
+    protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+    {
+        base.OnMouseLeftButtonDown(e);
+        Point p = e.GetPosition(this);
+
+        if (TryHandleCloseButtonClick(p))
+        {
             e.Handled = true;
             return;
         }
@@ -402,10 +433,17 @@ public sealed class GeometryToolsOverlay : FrameworkElement
     protected override void OnManipulationStarting(ManipulationStartingEventArgs e)
     {
         base.OnManipulationStarting(e);
+        var origin = e.Manipulators.FirstOrDefault()?.GetPosition(this) ?? _rulerCenter;
+        if ((IsProtractorVisible && IsPointOnProtractorClose(origin)) ||
+            (IsRulerVisible && IsPointOnRulerClose(origin)))
+        {
+            e.Cancel();
+            return;
+        }
+
         e.ManipulationContainer = this;
         e.Mode = ManipulationModes.Translate | ManipulationModes.Rotate | ManipulationModes.Scale;
 
-        var origin = e.Manipulators.FirstOrDefault()?.GetPosition(this) ?? _rulerCenter;
         _manipulatingRuler = IsRulerVisible && (!IsProtractorVisible || HitTestRulerInterior(origin) != ActiveDragKind.None);
         e.Handled = true;
     }
@@ -475,7 +513,7 @@ public sealed class GeometryToolsOverlay : FrameworkElement
     {
         Point local = ToRulerLocal(screen);
         Point closeBtn = new(-_rulerLength * 0.5 + 26, 0);
-        return (local - closeBtn).Length <= 18;
+        return (local - closeBtn).Length <= 26;
     }
 
     private ActiveDragKind HitTestRulerInterior(Point screen)
@@ -496,7 +534,7 @@ public sealed class GeometryToolsOverlay : FrameworkElement
     {
         Point local = ToProtractorLocal(screen);
         Point closeBtn = new(-_protractorRadius * 0.55, -34);
-        return (local - closeBtn).Length <= 18;
+        return (local - closeBtn).Length <= 26;
     }
 
     private ActiveDragKind HitTestProtractorInterior(Point screen)

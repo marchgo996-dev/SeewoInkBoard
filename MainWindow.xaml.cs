@@ -56,6 +56,15 @@ public partial class MainWindow : Window
     private bool _isScanEnhanced;
     private BitmapSource? _lastRawLiveFrame;
     private int _uiFramePending;
+    private int _liveScanBusy;
+    private DispatcherTimer? _settingsSaveDebounceTimer;
+    private ToolbarTheme _lastAppliedTheme = ToolbarTheme.ArtistryLight;
+    private IconPackStyle _lastAppliedIconPack = IconPackStyle.FluentRegular;
+    private double _lastAppliedDockScale = -1;
+    private double _lastAppliedUiFont = -1;
+    private double _lastAppliedUiIcon = -1;
+    private bool _lastAppliedShowLabels = true;
+    private bool _lastAppliedShowQuickColors = true;
     private int _cameraDeviceIndex;
     private double _cameraRotation;
     private bool _cameraMirrored;
@@ -402,10 +411,66 @@ public partial class MainWindow : Window
             Topmost = true;
             ShowToast("已接管希沃品课批注，可直接书写");
         };
+        _pincoWatcher.SeewoWhiteboardIntercepted += (_, _) =>
+        {
+            // 检测到打开希沃白板：自动关闭希沃白板并切入 InkFlow 白板
+            ShowFromTray();
+            if (DockContainer.Visibility != Visibility.Visible)
+            {
+                FloatingBall.Visibility = Visibility.Collapsed;
+                DockContainer.Visibility = Visibility.Visible;
+                PlayDockEntranceAnimation();
+            }
+            SetWhiteboardMode(true);
+            ApplyToolMode(ToolMode.Pen);
+            Topmost = false;
+            Topmost = true;
+            ShowToast("已自动将希沃白板替换为 InkFlow 白板");
+        };
+        _pincoWatcher.SeewoCameraIntercepted += async (_, _) =>
+        {
+            // 检测到打开希沃展台：自动关闭希沃展台并开启 InkFlow 高清展台
+            ShowFromTray();
+            if (DockContainer.Visibility != Visibility.Visible)
+            {
+                FloatingBall.Visibility = Visibility.Collapsed;
+                DockContainer.Visibility = Visibility.Visible;
+                PlayDockEntranceAnimation();
+            }
+            SetWhiteboardMode(true);
+            Topmost = false;
+            Topmost = true;
+            if (!_hasCameraActive)
+                await StartCameraAsync(_cameraDeviceIndex);
+            ShowToast("已自动将希沃展台替换为 InkFlow 展台");
+        };
         _cameraService.FrameArrived += (_, frame) =>
         {
             _lastRawLiveFrame = frame;
             if (_isViewingCapturedPhoto) return;
+            if (_isScanEnhanced)
+            {
+                if (Interlocked.CompareExchange(ref _liveScanBusy, 1, 0) != 0)
+                    return;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var enhanced = DocumentScanEnhancer.Enhance(frame);
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            if (_hasCameraActive && !_isViewingCapturedPhoto && _isScanEnhanced)
+                                CameraFeedImage.Source = enhanced;
+                        }, DispatcherPriority.Background);
+                    }
+                    catch { }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _liveScanBusy, 0);
+                    }
+                });
+                return;
+            }
             long now = Environment.TickCount64;
             long minInterval = InkCanvas.IsActiveInking ? 115 : 33;
             if (now - _lastLiveFrameUiTick < minInterval) return;
@@ -416,7 +481,7 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 Interlocked.Exchange(ref _uiFramePending, 0);
-                if (_hasCameraActive && !_isViewingCapturedPhoto && _lastRawLiveFrame != null)
+                if (_hasCameraActive && !_isViewingCapturedPhoto && _lastRawLiveFrame != null && !_isScanEnhanced)
                     CameraFeedImage.Source = _lastRawLiveFrame;
             }, DispatcherPriority.Background);
         };
@@ -424,6 +489,29 @@ public partial class MainWindow : Window
         {
             _lastRawLiveFrame = frame;
             if (_isViewingCapturedPhoto && _phoneCastFirstFrameReceived) return;
+            if (_isScanEnhanced && _phoneCastFirstFrameReceived)
+            {
+                if (Interlocked.CompareExchange(ref _liveScanBusy, 1, 0) != 0)
+                    return;
+                _ = Task.Run(() =>
+                {
+                    try
+                    {
+                        var enhanced = DocumentScanEnhancer.Enhance(frame);
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            if (_hasPhoneCastActive && !_isViewingCapturedPhoto && _isScanEnhanced)
+                                CameraFeedImage.Source = enhanced;
+                        }, DispatcherPriority.Background);
+                    }
+                    catch { }
+                    finally
+                    {
+                        Interlocked.Exchange(ref _liveScanBusy, 0);
+                    }
+                });
+                return;
+            }
             long now = Environment.TickCount64;
             long minInterval = (_phoneCastFirstFrameReceived && InkCanvas.IsActiveInking) ? 115 : 33;
             if (_phoneCastFirstFrameReceived && now - _lastLiveFrameUiTick < minInterval) return;
@@ -438,7 +526,8 @@ public partial class MainWindow : Window
                 PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
                 MultiPhotoGrid.Visibility = Visibility.Collapsed;
                 CameraFeedImage.Visibility = Visibility.Visible;
-                CameraFeedImage.Source = _lastRawLiveFrame;
+                if (!_isScanEnhanced)
+                    CameraFeedImage.Source = _lastRawLiveFrame;
                 CameraNameText.Text = _phoneCastServer.ActiveSourceLabel;
                 CameraNameTextRight.Text = _phoneCastServer.ActiveSourceLabel;
                 if (!_phoneCastFirstFrameReceived)
@@ -562,6 +651,14 @@ public partial class MainWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
+        _lastAppliedTheme = _settings.ToolbarTheme;
+        _lastAppliedIconPack = _settings.IconPack;
+        _lastAppliedDockScale = _settings.DockScaleFactor;
+        _lastAppliedUiFont = _settings.UiFontSize;
+        _lastAppliedUiIcon = _settings.UiIconSize;
+        _lastAppliedShowLabels = _settings.ShowDockButtonLabels;
+        _lastAppliedShowQuickColors = _settings.ShowDockQuickColors;
+
         ApplyToolbarTheme(_settings.ToolbarTheme);
         _pptSync.IsEnabled = _settings.EnablePptSync;
         try
@@ -579,14 +676,16 @@ public partial class MainWindow : Window
         _isUiReady = true;
         InkCanvas.PenThickness = ThicknessSlider.Value;
 
-        // 默认进入始终为普通画笔（钢笔），打开即可直接批注
-        PenStyle startupPenStyle = PenStyle.SeewoCalligraphy;
+        // 记忆上次画笔样式，且启动时默认直接打开画笔模式
+        PenStyle startupPenStyle = Enum.IsDefined(_settings.LastPenStyle)
+            ? _settings.LastPenStyle
+            : PenStyle.SeewoCalligraphy;
         InkCanvas.PenStyle = startupPenStyle;
-        BtnStyleCalligraphy.IsChecked = true;
-        BtnStyleBallpoint.IsChecked = false;
-        BtnStyleHighlighter.IsChecked = false;
-        BtnStyleTape.IsChecked = false;
-        BtnStyleLaser.IsChecked = false;
+        BtnStyleCalligraphy.IsChecked = startupPenStyle == PenStyle.SeewoCalligraphy;
+        BtnStyleBallpoint.IsChecked = startupPenStyle == PenStyle.Ballpoint;
+        BtnStyleHighlighter.IsChecked = startupPenStyle == PenStyle.Highlighter;
+        BtnStyleTape.IsChecked = startupPenStyle == PenStyle.Tape;
+        BtnStyleLaser.IsChecked = startupPenStyle == PenStyle.Laser;
         SyncPenPopoverFromSettings();
 
         InkCanvas.GeometryTools = GeometryOverlay;
@@ -602,29 +701,17 @@ public partial class MainWindow : Window
         _memoryOptimizer.Start();
         RestoreAutoSavedSession();
 
-        switch (_settings.StartupMode)
-        {
-            case StartupMode.Whiteboard:
-                SetWhiteboardMode(true);
-                ApplyToolMode(ToolMode.Pen);
-                break;
-            case StartupMode.ScreenCursor:
-                SetWhiteboardMode(false);
-                ApplyToolMode(ToolMode.Cursor);
-                break;
-            default:
-                // 默认直接进入屏幕批注模式，打开即可写
-                SetWhiteboardMode(false);
-                ApplyToolMode(ToolMode.Pen);
-                break;
-        }
+        SetWhiteboardMode(_settings.StartupMode == StartupMode.Whiteboard);
+        ApplyToolMode(ToolMode.Pen);
 
         UpdateToolbarState();
         PlayDockEntranceAnimation();
         _pptSync.Start();
 
         _pincoWatcher.IsEnabled = _settings.AutoCloseSeewoPincoAnnotation;
-        if (_pincoWatcher.IsEnabled)
+        _pincoWatcher.AutoReplaceWhiteboard = _settings.AutoReplaceSeewoWhiteboard;
+        _pincoWatcher.AutoReplaceCamera = _settings.AutoReplaceSeewoCamera;
+        if (_pincoWatcher.IsEnabled || _pincoWatcher.AutoReplaceWhiteboard || _pincoWatcher.AutoReplaceCamera)
             _pincoWatcher.Start();
     }
 
@@ -646,7 +733,7 @@ public partial class MainWindow : Window
     private static void FadeInElement(UIElement el, int ms = 190) =>
         WindowMotionHelper.AnimatePopoverIn(el, 10.0, ms);
 
-    private void ApplyBoardAndDisplaySettings()
+    private void ApplyBoardAndDisplaySettings(bool applyIconsAndLayout = true)
     {
         try
         {
@@ -685,15 +772,18 @@ public partial class MainWindow : Window
         A4ControlBar.CornerRadius = new CornerRadius(corner);
         PdfControlBar.CornerRadius = new CornerRadius(corner);
         CameraBottomBar.CornerRadius = new CornerRadius(corner);
-        ApplyDockLabelMode();
+        if (applyIconsAndLayout)
+        {
+            ApplyDockLabelMode();
+            SyncDockQuickColorsFromSettings();
+            if (_settings.DockSnapMode != DockSnapMode.Manual)
+                SnapDockToEdge(_settings.DockSnapMode, animate: false);
+            RealignDockAfterLayout();
+        }
         ApplyDockDimming(isHovered: false);
         ApplyPptFlipButtonLayout();
         UpdateTouchWingsVisibility();
         UpdateMediaSplitLayout();
-        SyncDockQuickColorsFromSettings();
-        if (_settings.DockSnapMode != DockSnapMode.Manual)
-            SnapDockToEdge(_settings.DockSnapMode, animate: false);
-        RealignDockAfterLayout();
 
         _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
         _memoryOptimizer.AutoThresholdMb = _settings.AutoMemoryThresholdMb;
@@ -832,6 +922,21 @@ public partial class MainWindow : Window
         _allowExit = true;
         StopAndClearVideo();
         Close();
+    }
+
+    private void ScheduleSettingsSave()
+    {
+        if (_settingsSaveDebounceTimer == null)
+        {
+            _settingsSaveDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+            _settingsSaveDebounceTimer.Tick += (_, _) =>
+            {
+                _settingsSaveDebounceTimer.Stop();
+                SettingsPersistence.Save(_settings);
+            };
+        }
+        _settingsSaveDebounceTimer.Stop();
+        _settingsSaveDebounceTimer.Start();
     }
 
     protected override void OnClosed(EventArgs e)
@@ -1043,6 +1148,7 @@ public partial class MainWindow : Window
     {
         // 强制保持 DockContainer 以 Canvas.Bottom 锚定，防止弹出图形等高面板时将底部工具栏向下推沉
         EnsureDockAnchoredAtBottom();
+        PopoverDismissBackdrop.Visibility = Visibility.Visible;
 
         int gen = _popoverAnimGen.TryGetValue(popover, out int prev) ? prev + 1 : 1;
         _popoverAnimGen[popover] = gen;
@@ -1164,8 +1270,13 @@ public partial class MainWindow : Window
         {
             _pptSync.IsEnabled = _settings.EnablePptSync;
             _pincoWatcher.IsEnabled = _settings.AutoCloseSeewoPincoAnnotation;
-            if (_pincoWatcher.IsEnabled) _pincoWatcher.Start();
-            else _pincoWatcher.Stop();
+            _pincoWatcher.AutoReplaceWhiteboard = _settings.AutoReplaceSeewoWhiteboard;
+            _pincoWatcher.AutoReplaceCamera = _settings.AutoReplaceSeewoCamera;
+            if (_pincoWatcher.IsEnabled || _pincoWatcher.AutoReplaceWhiteboard || _pincoWatcher.AutoReplaceCamera)
+                _pincoWatcher.Start();
+            else
+                _pincoWatcher.Stop();
+
             if (InkCanvas.PenStyle == PenStyle.Laser)
             {
                 InkCanvas.PenColor = _settings.Laser.Color;
@@ -1184,11 +1295,33 @@ public partial class MainWindow : Window
                 InkCanvas.PenThickness = ThicknessSlider.Value;
                 _isUiReady = true;
             }
-            ApplyBoardAndDisplaySettings();
+
+            bool themeChanged = _lastAppliedTheme != _settings.ToolbarTheme;
+            bool dockAppearanceChanged =
+                _lastAppliedIconPack != _settings.IconPack ||
+                Math.Abs(_lastAppliedDockScale - _settings.DockScaleFactor) > 0.001 ||
+                Math.Abs(_lastAppliedUiFont - _settings.UiFontSize) > 0.05 ||
+                Math.Abs(_lastAppliedUiIcon - _settings.UiIconSize) > 0.05 ||
+                _lastAppliedShowLabels != _settings.ShowDockButtonLabels ||
+                _lastAppliedShowQuickColors != _settings.ShowDockQuickColors;
+
+            ApplyBoardAndDisplaySettings(applyIconsAndLayout: dockAppearanceChanged);
             SyncPenPopoverFromSettings();
-            ApplyToolbarTheme(_settings.ToolbarTheme);
-            SnapDockToEdge(_settings.DockSnapMode, animate: false);
-            SettingsPersistence.Save(_settings);
+            if (themeChanged)
+            {
+                _lastAppliedTheme = _settings.ToolbarTheme;
+                ApplyToolbarTheme(_settings.ToolbarTheme);
+            }
+            if (dockAppearanceChanged)
+            {
+                _lastAppliedIconPack = _settings.IconPack;
+                _lastAppliedDockScale = _settings.DockScaleFactor;
+                _lastAppliedUiFont = _settings.UiFontSize;
+                _lastAppliedUiIcon = _settings.UiIconSize;
+                _lastAppliedShowLabels = _settings.ShowDockButtonLabels;
+                _lastAppliedShowQuickColors = _settings.ShowDockQuickColors;
+            }
+            ScheduleSettingsSave();
             UpdateStatusBadge();
         };
         _settingsWindow.ExitAppRequested += (_, _) =>
@@ -1232,7 +1365,8 @@ public partial class MainWindow : Window
         else
         {
             ScreenHitLayer.Background = null;
-            InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
+            // 白板 / 展台 / PDF 模式下，鼠标模式保持 InkCanvas 可命中，以支持单指拖动与双指缩放
+            InkCanvas.IsHitTestVisible = true;
         }
 
         StickerOverlayCanvas.IsHitTestVisible = mode is ToolMode.Lasso or ToolMode.Cursor;
@@ -1378,6 +1512,7 @@ public partial class MainWindow : Window
 
     private void CloseAllPopovers(bool immediate = false)
     {
+        PopoverDismissBackdrop.Visibility = Visibility.Collapsed;
         HidePopoverAnimated(PenPopover, immediate);
         HidePopoverAnimated(ShapePopover, immediate);
         HidePopoverAnimated(BgPopover, immediate);
@@ -1387,6 +1522,24 @@ public partial class MainWindow : Window
         BtnBackgroundPanel.IsChecked = false;
         BtnStickersDock.IsChecked = false;
         BtnTools.IsChecked = false;
+    }
+
+    private void PopoverDismissBackdrop_Down(object sender, InputEventArgs e)
+    {
+        CloseAllPopovers();
+        e.Handled = true;
+    }
+
+    private void BtnClosePopovers_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+    }
+
+    protected override void OnDeactivated(EventArgs e)
+    {
+        base.OnDeactivated(e);
+        if (PopoverDismissBackdrop.Visibility == Visibility.Visible)
+            CloseAllPopovers(immediate: true);
     }
 
     #endregion
@@ -1829,7 +1982,7 @@ public partial class MainWindow : Window
         int ms = Math.Clamp((int)Math.Round(e.NewValue / 10.0) * 10, 150, 1500);
         _settings.ShapeRecognition.HoldDelayMs = ms;
         PopHoldDelayValueText.Text = $"{ms}ms";
-        SettingsPersistence.Save(_settings);
+        ScheduleSettingsSave();
     }
 
     private void BtnLassoEditBox_Click(object sender, RoutedEventArgs e)
@@ -1890,7 +2043,7 @@ public partial class MainWindow : Window
         int count = (int)Math.Round(e.NewValue);
         _settings.ScribbleEraseReversals = Math.Clamp(count, 2, 10);
         PopScribbleValueText.Text = $"{_settings.ScribbleEraseReversals} 次";
-        SettingsPersistence.Save(_settings);
+        ScheduleSettingsSave();
     }
 
     private void PopPenParamSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1904,7 +2057,7 @@ public partial class MainWindow : Window
         PopPressureValueText.Text = $"{Math.Round(((_settings.Brush.VelocitySensitivity - 0.4) / 2.0) * 100)}%";
         PopStabilityValueText.Text = $"{Math.Round(_settings.Brush.StabilityPercent)}%";
         RefreshPenPopoverPreview();
-        SettingsPersistence.Save(_settings);
+        ScheduleSettingsSave();
     }
 
     private void PopPenToggle_Changed(object sender, RoutedEventArgs e)
@@ -2102,7 +2255,7 @@ public partial class MainWindow : Window
         _settings.Laser.Size = e.NewValue;
         ThicknessValueText.Text = $"{e.NewValue:0.0}px";
         RefreshPenPopoverPreview();
-        SettingsPersistence.Save(_settings);
+        ScheduleSettingsSave();
     }
 
     #endregion
@@ -2341,14 +2494,10 @@ public partial class MainWindow : Window
         StatusBadge.Visibility = _settings.ShowStatusBadge ? Visibility.Visible : Visibility.Collapsed;
         UpdatePerfMonitorVisibility();
         UpdateTouchWingsVisibility();
-        if (_isPptActive)
-        {
-            PptLeftFlipBtn.Visibility = Visibility.Visible;
-            PptRightFlipBtn.Visibility = Visibility.Visible;
-        }
         if (_wasWhiteboardBeforeCollapse)
             SetWhiteboardMode(true);
         UpdateMediaSplitLayout();
+        ApplyPptFlipButtonLayout();
         ApplyToolMode(_toolBeforeCollapse);
 
         double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
@@ -2807,6 +2956,22 @@ public partial class MainWindow : Window
                 AddPageTemplatePopover.Visibility == Visibility.Visible)
             {
                 CloseAllPopovers();
+            }
+            else if (_isMiniBoardOpen)
+            {
+                RetractMiniBoard();
+            }
+            else if (GeometryOverlay.IsRulerVisible || GeometryOverlay.IsProtractorVisible)
+            {
+                GeometryOverlay.HideAll();
+            }
+            else if (_isCameraSidebarOpen)
+            {
+                BtnCameraSidebar_Click(sender, new RoutedEventArgs());
+            }
+            else if (_isPdfSidebarOpen)
+            {
+                BtnClosePdfSidebar_Click(sender, new RoutedEventArgs());
             }
             else if (InkCanvas.HasSelection)
             {

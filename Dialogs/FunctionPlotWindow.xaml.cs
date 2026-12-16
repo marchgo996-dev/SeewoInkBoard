@@ -50,6 +50,23 @@ public partial class FunctionPlotWindow : Window
         }
     }
 
+    private void InsertToken_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button btn || btn.Tag is not string token)
+            return;
+
+        int caret = Math.Clamp(ExprInput.CaretIndex, 0, ExprInput.Text.Length);
+        string text = ExprInput.Text;
+        ExprInput.Text = text[..caret] + token + text[caret..];
+        int offset = token.EndsWith("()", StringComparison.Ordinal) || token.EndsWith("(,)", StringComparison.Ordinal)
+            ? token.Length - 1
+            : token.EndsWith("(2,)", StringComparison.Ordinal)
+                ? token.Length - 1
+                : token.Length;
+        ExprInput.CaretIndex = caret + offset;
+        ExprInput.Focus();
+    }
+
     private void Input_Changed(object sender, TextChangedEventArgs e)
     {
         if (_isReady) UpdatePreview();

@@ -665,19 +665,19 @@
             </Setter>
         </Style>
 
-        <!-- PPT Side Edge Flip Button -->
+        <!-- PPT Bottom-Corner Flip Button -->
         <Style x:Key="PptEdgeButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="42"/>
-            <Setter Property="Height" Value="68"/>
+            <Setter Property="Width" Value="56"/>
+            <Setter Property="Height" Value="48"/>
             <Setter Property="Background" Value="{DynamicResource IcaDockBgBrush}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource IcaDockBorderBrush}" BorderThickness="1" CornerRadius="14" RenderTransformOrigin="0.5,0.5">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{DynamicResource IcaDockBorderBrush}" BorderThickness="1.2" CornerRadius="16" RenderTransformOrigin="0.5,0.5">
                             <Border.Effect>
-                                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                                <DropShadowEffect Color="#0F172A" BlurRadius="16" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                             </Border.Effect>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>

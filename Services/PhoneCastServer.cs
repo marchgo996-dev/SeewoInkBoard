@@ -684,7 +684,7 @@ public sealed class PhoneCastServer : IDisposable
     </div>
     <div class="zoom-slider-row">
       <span id="zoomValText">1.0x</span>
-      <input id="zoomSlider" type="range" min="1" max="5" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
+      <input id="zoomSlider" type="range" min="1" max="10" step="0.1" value="1" oninput="setZoom(parseFloat(this.value))" onchange="setZoom(parseFloat(this.value))" />
     </div>
   </div>
 </div>
@@ -712,7 +712,7 @@ public sealed class PhoneCastServer : IDisposable
   </div>
   <div class="row4">
     <button class="mini" id="btnFreeze" onclick="toggleFreeze()">定格</button>
-    <button class="mini" id="btnQuality" onclick="toggleQuality()">流畅</button>
+    <button class="mini on" id="btnQuality" onclick="toggleQuality()">高清</button>
     <button class="mini" id="btnScan" onclick="toggleScanEnhance()">扫描</button>
     <button class="mini stop" onclick="stopStream()">停止</button>
   </div>
@@ -747,7 +747,7 @@ var pinchLastMidY = 0;
 var localVideoUrl = null;
 var isFrozen = false;
 var isScanEnhanced = false;
-var isHdMode = false;
+var isHdMode = true;
 var wsConn = null;
 var wsReady = false;
 var triedBackDeviceIds = {};
@@ -894,7 +894,7 @@ function setupCameraZoomCapabilities() {
       var caps = track.getCapabilities();
       if (caps && caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max > 1) {
         hwZoomMin = (typeof caps.zoom.min === 'number' && caps.zoom.min > 0) ? caps.zoom.min : 1.0;
-        hwZoomMax = Math.min(8.0, caps.zoom.max);
+        hwZoomMax = Math.min(16.0, caps.zoom.max);
         zoomSlider.min = String(hwZoomMin < 0.95 ? hwZoomMin : 1);
       } else {
         zoomSlider.min = '1';
@@ -1112,7 +1112,7 @@ function trySwitchToWideDevice(pickId, fallbackId, failTip) {
 function setZoom(z) {
   if (isNaN(z)) return;
   var minZ = hwZoomMin < 0.95 ? hwZoomMin : 1.0;
-  z = Math.max(minZ, Math.min(5.0, Math.round(z * 10) / 10));
+  z = Math.max(minZ, Math.min(10.0, Math.round(z * 10) / 10));
   currentZoom = z;
   zoomSlider.value = String(z);
   zoomValText.textContent = z.toFixed(1) + 'x';
@@ -1177,6 +1177,14 @@ function openCameraStream(preferExactDeviceId) {
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 2560 }, height: { ideal: 1920 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
       video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
@@ -1205,6 +1213,14 @@ function openCameraStream(preferExactDeviceId) {
       audio: false
     });
   } else {
+    tries.push({
+      video: { facingMode: { exact: facingMode }, width: { ideal: 2560 }, height: { ideal: 1920 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
+    tries.push({
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      audio: false
+    });
     tries.push({
       video: { facingMode: { exact: facingMode }, width: { ideal: 1600 }, height: { ideal: 1200 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false

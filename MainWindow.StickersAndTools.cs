@@ -98,6 +98,12 @@ public partial class MainWindow
         MiniBoardPullTabTransform.Y = tabTop;
     }
 
+    private void BtnCloseMiniBoard_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        RetractMiniBoard();
+    }
+
     private void BtnMiniBoardBgDot_PreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         // 阻止点击色点时触发拉耳拖动或收起
@@ -608,7 +614,7 @@ public partial class MainWindow
         }
 
         var srcPage = InkCanvas.CurrentPage;
-        double srcZoom = Math.Clamp(srcPage.ZoomFactor, 0.40, 3.50);
+        double srcZoom = Math.Clamp(srcPage.ZoomFactor, 0.40, SeewoInkCanvas.MaxZoomFactor);
         Vector srcPan = srcPage.PanOffset;
         var clones = InkCanvas.CloneSelectedStrokes();
         if (clones.Count == 0)
@@ -627,7 +633,7 @@ public partial class MainWindow
 
         var dstPage = InkCanvas.CurrentPage;
         bool samePage = ReferenceEquals(srcPage, dstPage);
-        double dstZoom = Math.Clamp(dstPage.ZoomFactor, 0.40, 3.50);
+        double dstZoom = Math.Clamp(dstPage.ZoomFactor, 0.40, SeewoInkCanvas.MaxZoomFactor);
         Vector dstPan = dstPage.PanOffset;
 
         if (samePage)
@@ -1095,7 +1101,7 @@ public partial class MainWindow
             h = Math.Max(32, h * fit);
         }
 
-        double z = Math.Clamp(InkCanvas.ZoomFactor, 0.40, 3.50);
+        double z = Math.Clamp(InkCanvas.ZoomFactor, 0.40, SeewoInkCanvas.MaxZoomFactor);
         double logicalW = w / z;
         double logicalH = h / z;
         double centerScreenX = screenW * 0.5 + offsetDelta;
@@ -1235,7 +1241,7 @@ public partial class MainWindow
             _draggingSticker = null;
             var d = mArgs.DeltaManipulation;
             double sFactor = (d.Scale.X + d.Scale.Y) * 0.5;
-            double nextScale = Math.Clamp(scaleTrans.ScaleX * sFactor, 0.25, 4.5);
+            double nextScale = Math.Clamp(scaleTrans.ScaleX * sFactor, 0.25, 9.0);
             scaleTrans.ScaleX = nextScale;
             scaleTrans.ScaleY = nextScale;
             rot.Angle += d.Rotation;
@@ -1307,6 +1313,7 @@ public partial class MainWindow
     private void BtnClearCanvasStickers_Click(object sender, RoutedEventArgs e)
     {
         StickerOverlayCanvas.Children.Clear();
+        InkCanvas.ClearStickerStrokes();
         ShowToast("已清空画布上的贴纸");
     }
 

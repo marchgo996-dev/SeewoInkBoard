@@ -70,6 +70,8 @@ public static class TouchScrollHelper
 
         sv.PreviewMouseLeftButtonDown += (_, e) =>
         {
+            if (e.StylusDevice != null)
+                return;
             state.SuppressNextClick = false;
             if (IsInteractiveInput(e.OriginalSource as DependencyObject))
                 return;
@@ -81,7 +83,7 @@ public static class TouchScrollHelper
 
         sv.PreviewMouseMove += (_, e) =>
         {
-            if (!state.IsPressed) return;
+            if (e.StylusDevice != null || !state.IsPressed) return;
             if (e.LeftButton != MouseButtonState.Pressed)
             {
                 state.IsPressed = false;
@@ -106,7 +108,7 @@ public static class TouchScrollHelper
 
         sv.PreviewMouseLeftButtonUp += (_, e) =>
         {
-            if (!state.IsPressed) return;
+            if (e.StylusDevice != null || !state.IsPressed) return;
             bool wasDragging = state.IsDragging;
             state.IsPressed = false;
             state.IsDragging = false;

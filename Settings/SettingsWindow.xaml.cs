@@ -127,6 +127,8 @@ public partial class SettingsWindow : Window
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
+        ChkAutoReplaceSeewoWb.IsChecked = _settings.AutoReplaceSeewoWhiteboard;
+        ChkAutoReplaceSeewoCam.IsChecked = _settings.AutoReplaceSeewoCamera;
         ChkConfirmDeleteSticker.IsChecked = _settings.ConfirmBeforeDeleteSticker;
 
         // PPT & Automation
@@ -380,6 +382,8 @@ public partial class SettingsWindow : Window
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
+        ChkAutoReplaceSeewoWb.IsChecked = _settings.AutoReplaceSeewoWhiteboard;
+        ChkAutoReplaceSeewoCam.IsChecked = _settings.AutoReplaceSeewoCamera;
         ChkConfirmDeleteSticker.IsChecked = _settings.ConfirmBeforeDeleteSticker;
         _isReady = true;
         NotifyChanged();
@@ -764,6 +768,8 @@ public partial class SettingsWindow : Window
         _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
+        _settings.AutoReplaceSeewoWhiteboard = ChkAutoReplaceSeewoWb.IsChecked == true;
+        _settings.AutoReplaceSeewoCamera = ChkAutoReplaceSeewoCam.IsChecked == true;
         _settings.MinimizeToTray = ChkMinimizeToTray.IsChecked == true;
         _settings.CloseToTray = ChkCloseToTray.IsChecked == true;
         _settings.ConfirmBeforeDeleteSticker = ChkConfirmDeleteSticker.IsChecked == true;
@@ -851,8 +857,10 @@ public partial class SettingsWindow : Window
         };
         if (dlg.ShowDialog(this) == true)
         {
-            Services.SettingsPersistence.ExportToFile(_settings, dlg.FileName);
-            ThemedMessageBox.Show(this, $"已成功导出配置至：\n{dlg.FileName}", "导出配置", MessageBoxButton.OK, MessageBoxImage.Information);
+            if (Services.SettingsPersistence.ExportToFile(_settings, dlg.FileName))
+                ThemedMessageBox.Show(this, $"已成功导出配置至：\n{dlg.FileName}", "导出配置", MessageBoxButton.OK, MessageBoxImage.Information);
+            else
+                ThemedMessageBox.Show(this, "导出配置失败，请检查目标路径权限。", "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
@@ -919,10 +927,36 @@ public partial class SettingsWindow : Window
         _settings.EraserMode = defaults.EraserMode;
         _settings.EraserRadius = defaults.EraserRadius;
         _settings.EnableInkGlow = defaults.EnableInkGlow;
+        _settings.EnableScribbleErase = defaults.EnableScribbleErase;
+        _settings.ScribbleEraseReversals = defaults.ScribbleEraseReversals;
+        _settings.AutoMemoryOptimize = defaults.AutoMemoryOptimize;
+        _settings.AutoMemoryThresholdMb = defaults.AutoMemoryThresholdMb;
+        _settings.ConfirmBeforeDeleteSticker = defaults.ConfirmBeforeDeleteSticker;
+        _settings.EnableEndpointSnap = defaults.EnableEndpointSnap;
+        _settings.EnablePenEndpointSnap = defaults.EnablePenEndpointSnap;
+        _settings.EndpointSnapDistancePx = defaults.EndpointSnapDistancePx;
+        _settings.EnableClearConfirm = defaults.EnableClearConfirm;
+        _settings.ClearConfirmMinStrokes = defaults.ClearConfirmMinStrokes;
+        _settings.AutoSaveSnapshotOnClear = defaults.AutoSaveSnapshotOnClear;
+        _settings.DoubleTapClearToCursor = defaults.DoubleTapClearToCursor;
+        _settings.InkReplaySpeed = defaults.InkReplaySpeed;
+        _settings.EnableStylusInvertedEraser = defaults.EnableStylusInvertedEraser;
+        _settings.PptAutoSwitchPenOnShow = defaults.PptAutoSwitchPenOnShow;
+        _settings.PptShowSideFlipButtons = defaults.PptShowSideFlipButtons;
+        _settings.PptFlipButtonOffsetY = defaults.PptFlipButtonOffsetY;
+        _settings.DimDockInCursorMode = defaults.DimDockInCursorMode;
+        _settings.ShowDockButtonLabels = defaults.ShowDockButtonLabels;
+        _settings.DockCornerRadius = defaults.DockCornerRadius;
+        _settings.DockBottomMargin = defaults.DockBottomMargin;
+        _settings.FloatingBallAutoEdgeHide = defaults.FloatingBallAutoEdgeHide;
         _settings.EnablePalmEraser = defaults.EnablePalmEraser;
+        _settings.EnablePalmGroupDetection = defaults.EnablePalmGroupDetection;
         _settings.PalmThresholdPx = defaults.PalmThresholdPx;
         _settings.PalmEraserSensitivity = defaults.PalmEraserSensitivity;
         _settings.EnablePptSync = defaults.EnablePptSync;
+        _settings.AutoCloseSeewoPincoAnnotation = defaults.AutoCloseSeewoPincoAnnotation;
+        _settings.AutoReplaceSeewoWhiteboard = defaults.AutoReplaceSeewoWhiteboard;
+        _settings.AutoReplaceSeewoCamera = defaults.AutoReplaceSeewoCamera;
         _settings.EnableMultiUserInk = defaults.EnableMultiUserInk;
         _settings.PreferCloseTwoFingerPanZoom = defaults.PreferCloseTwoFingerPanZoom;
         _settings.WhiteboardPanMode = defaults.WhiteboardPanMode;
@@ -934,6 +968,7 @@ public partial class SettingsWindow : Window
         _settings.WhiteboardGridOpacity = defaults.WhiteboardGridOpacity;
         _settings.MediaFitMode = defaults.MediaFitMode;
         _settings.DarkBackdropForMedia = defaults.DarkBackdropForMedia;
+        _settings.PdfDefaultScrollMode = defaults.PdfDefaultScrollMode;
         _settings.AllowCameraPdfSplitScreen = defaults.AllowCameraPdfSplitScreen;
         _settings.MediaToolbarLayout = defaults.MediaToolbarLayout;
         _settings.TouchWingMode = defaults.TouchWingMode;
@@ -943,6 +978,12 @@ public partial class SettingsWindow : Window
         _settings.StartupMode = defaults.StartupMode;
         _settings.HighlighterOpacity = defaults.HighlighterOpacity;
         _settings.DockScaleFactor = defaults.DockScaleFactor;
+        _settings.UiFontSize = defaults.UiFontSize;
+        _settings.UiIconSize = defaults.UiIconSize;
+        _settings.IconPack = defaults.IconPack;
+        _settings.ShowDockQuickColors = defaults.ShowDockQuickColors;
+        _settings.DockQuickColors = new List<string>(defaults.DockQuickColors);
+        _settings.CustomPaletteColors = new List<string>();
         _settings.DockOpacity = defaults.DockOpacity;
         _settings.ShowStatusBadge = defaults.ShowStatusBadge;
         _settings.ShowPerfMonitor = defaults.ShowPerfMonitor;

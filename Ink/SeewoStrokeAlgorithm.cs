@@ -225,10 +225,12 @@ public static class SeewoStrokeAlgorithm
 
     #region 3. 弧长 Smoothstep 收笔笔锋 & 闭合中点二次贝塞尔轮廓
 
-    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, double endVelocity, double baseThickness, BrushCurveConfig cfg)
+    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, double endVelocity, double baseThickness, BrushCurveConfig cfg, double endDwellMs)
     {
         int n = fitted.Count;
-        if (n < 3 || cfg.EndTaperStrength <= 0.01)
+        double dwellDecay = endDwellMs > 45.0 ? Math.Exp(-(endDwellMs - 45.0) / 55.0) : 1.0;
+        double effectiveTaperStrength = cfg.EndTaperStrength * dwellDecay;
+        if (n < 3 || effectiveTaperStrength <= 0.01)
             return fitted;
 
         var cumLen = new double[n];
@@ -244,10 +246,12 @@ public static class SeewoStrokeAlgorithm
 
         double taperLen = Math.Min(
             totalLen * Math.Clamp(cfg.EndTaperLengthRatio, 0.10, 0.50),
-            Math.Max(14.0, baseThickness * 2.8 + endVelocity * 7.5 * cfg.VelocitySensitivity));
+            Math.Max(14.0 * dwellDecay, (baseThickness * 2.8 + endVelocity * dwellDecay * 7.5 * cfg.VelocitySensitivity) * dwellDecay));
+        if (taperLen < 3.0)
+            return fitted;
         double startTaperAt = totalLen - taperLen;
 
-        double minFactor = Math.Clamp(1.0 - cfg.EndTaperStrength * 1.06, 0.02, 1.0);
+        double minFactor = Math.Clamp(1.0 - effectiveTaperStrength * 1.06, 0.02, 1.0);
         double tipFloor = Math.Clamp(baseThickness * 0.02, 0.015, 0.12);
         for (int i = n - 1; i >= 0; i--)
         {
@@ -288,10 +292,10 @@ public static class SeewoStrokeAlgorithm
 
         double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
         var fitted = CatmullRomFit(stroke.RawPoints, continuousDebounce);
-        // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，不再等到松手才计算！）
+        // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，停顿越久笔锋急剧缩短）
         if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
         {
-            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig);
+            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig, stroke.EndDwellMs);
         }
 
         stroke.SmoothedPoints = fitted;
@@ -1835,10 +1839,10 @@ public static class SeewoStrokeAlgorithm
                 continue;
             }
 
-            // 几何图形采用整笔命中擦除
+            // 几何图形采用沿整条擦除线段命中擦除（防止快划跨过图形）
             if (stroke.IsShape)
             {
-                if (HitTestStroke(stroke, p1, eraserRadius))
+                if (HitTestStrokeSegment(stroke, p0, p1, eraserRadius))
                     changed = true;
                 else
                     nextStrokes.Add(stroke);
@@ -1846,13 +1850,64 @@ public static class SeewoStrokeAlgorithm
             }
 
             var pts = stroke.SmoothedPoints.Count > 0 ? stroke.SmoothedPoints : stroke.RawPoints;
+            if (pts.Count == 0)
+            {
+                nextStrokes.Add(stroke);
+                continue;
+            }
+
+            // 对稀疏线段（如胶带笔或长直线段）按橡皮半径加密采样，再按点距精确切分
+            double segStep = Math.Max(3.5, eraserRadius * 0.45);
+            List<InkSamplePoint> densePts = pts;
+            bool needSubdivide = false;
+            for (int i = 0; i < pts.Count - 1; i++)
+            {
+                double maxR = Math.Max(pts[i].Radius, pts[i + 1].Radius);
+                if (DistanceSegmentToSegment(pts[i].Position, pts[i + 1].Position, p0, p1) <= eraserRadius + maxR)
+                {
+                    if (Distance(pts[i].Position, pts[i + 1].Position) > segStep)
+                    {
+                        needSubdivide = true;
+                        break;
+                    }
+                }
+            }
+
+            if (needSubdivide)
+            {
+                densePts = new List<InkSamplePoint>(pts.Count * 2);
+                for (int i = 0; i < pts.Count - 1; i++)
+                {
+                    var a = pts[i];
+                    var b = pts[i + 1];
+                    densePts.Add(a);
+                    double d = Distance(a.Position, b.Position);
+                    double maxR = Math.Max(a.Radius, b.Radius);
+                    if (d > segStep && DistanceSegmentToSegment(a.Position, b.Position, p0, p1) <= eraserRadius + maxR)
+                    {
+                        int steps = Math.Min(96, Math.Max(2, (int)Math.Ceiling(d / segStep)));
+                        for (int s = 1; s < steps; s++)
+                        {
+                            double t = (double)s / steps;
+                            densePts.Add(new InkSamplePoint(
+                                new Point(a.Position.X + (b.Position.X - a.Position.X) * t,
+                                          a.Position.Y + (b.Position.Y - a.Position.Y) * t),
+                                a.TimestampMs + (b.TimestampMs - a.TimestampMs) * t,
+                                a.Pressure + (b.Pressure - a.Pressure) * t,
+                                a.Radius + (b.Radius - a.Radius) * t));
+                        }
+                    }
+                }
+                densePts.Add(pts[^1]);
+            }
+
             bool hitAny = false;
             var segments = new List<List<InkSamplePoint>>();
             var run = new List<InkSamplePoint>();
 
-            foreach (var pt in pts)
+            foreach (var pt in densePts)
             {
-                double hitR = eraserRadius + pt.Radius * 0.45;
+                double hitR = eraserRadius + pt.Radius * 0.85;
                 if (DistancePointToSegment(pt.Position, p0, p1) <= hitR)
                 {
                     hitAny = true;
@@ -1902,6 +1957,50 @@ public static class SeewoStrokeAlgorithm
         }
 
         return changed;
+    }
+
+    public static bool HitTestStrokeSegment(InkStrokeData stroke, Point p0, Point p1, double eraserRadius)
+    {
+        if (stroke.Bounds.IsEmpty)
+            return false;
+
+        double segMinX = Math.Min(p0.X, p1.X) - eraserRadius;
+        double segMaxX = Math.Max(p0.X, p1.X) + eraserRadius;
+        double segMinY = Math.Min(p0.Y, p1.Y) - eraserRadius;
+        double segMaxY = Math.Max(p0.Y, p1.Y) + eraserRadius;
+        if (stroke.Bounds.Right < segMinX || stroke.Bounds.Left > segMaxX ||
+            stroke.Bounds.Bottom < segMinY || stroke.Bounds.Top > segMaxY)
+            return false;
+
+        if (stroke.IsShape && stroke.CachedGeometry != null)
+        {
+            var hitPen = new Pen(Brushes.Black, stroke.BaseThickness + eraserRadius * 2.0);
+            double dist = Distance(p0, p1);
+            int samples = Math.Max(1, (int)Math.Ceiling(dist / Math.Max(4.0, eraserRadius * 0.5)));
+            samples = Math.Min(samples, 48);
+            for (int s = 0; s <= samples; s++)
+            {
+                double t = (double)s / samples;
+                Point pt = new(p0.X + (p1.X - p0.X) * t, p0.Y + (p1.Y - p0.Y) * t);
+                if (stroke.CachedGeometry.StrokeContains(hitPen, pt))
+                    return true;
+            }
+            return false;
+        }
+
+        var pts = stroke.SmoothedPoints.Count > 0 ? stroke.SmoothedPoints : stroke.RawPoints;
+        if (pts.Count == 0)
+            return false;
+        if (pts.Count == 1)
+            return DistancePointToSegment(pts[0].Position, p0, p1) <= pts[0].Radius + eraserRadius;
+
+        for (int i = 0; i < pts.Count - 1; i++)
+        {
+            double threshold = Math.Max(pts[i].Radius, pts[i + 1].Radius) + eraserRadius;
+            if (DistanceSegmentToSegment(pts[i].Position, pts[i + 1].Position, p0, p1) <= threshold)
+                return true;
+        }
+        return false;
     }
 
     public static bool HitTestStroke(InkStrokeData stroke, Point eraserPos, double eraserRadius)
@@ -2096,11 +2195,9 @@ public static class SeewoStrokeAlgorithm
         if (stroke.CachedGeometry != null)
         {
             var cloned = stroke.CachedGeometry.Clone();
-            var grp = new TransformGroup();
-            if (cloned.Transform != null && !cloned.Transform.Value.IsIdentity)
-                grp.Children.Add(cloned.Transform);
-            grp.Children.Add(new TranslateTransform(delta.X, delta.Y));
-            cloned.Transform = grp;
+            Matrix existing = cloned.Transform?.Value ?? Matrix.Identity;
+            existing.Translate(delta.X, delta.Y);
+            cloned.Transform = new MatrixTransform(existing);
             cloned.Freeze();
             stroke.CachedGeometry = cloned;
             stroke.Bounds = cloned.Bounds;
@@ -3008,5 +3105,17 @@ public static class SeewoStrokeAlgorithm
         double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0.0, 1.0);
         Point proj = new(a.X + t * dx, a.Y + t * dy);
         return Distance(p, proj);
+    }
+
+    private static double DistanceSegmentToSegment(Point a0, Point a1, Point b0, Point b1)
+    {
+        if (SegmentsProperlyIntersect(a0, a1, b0, b1))
+            return 0.0;
+
+        double d1 = DistancePointToSegment(a0, b0, b1);
+        double d2 = DistancePointToSegment(a1, b0, b1);
+        double d3 = DistancePointToSegment(b0, a0, a1);
+        double d4 = DistancePointToSegment(b1, a0, a1);
+        return Math.Min(Math.Min(d1, d2), Math.Min(d3, d4));
     }
 }

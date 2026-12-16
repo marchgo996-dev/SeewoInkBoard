@@ -58,7 +58,7 @@
                                HorizontalAlignment="Stretch"
                                VerticalAlignment="Stretch"
                                Visibility="Collapsed"
-                               RenderOptions.BitmapScalingMode="Linear">
+                               RenderOptions.BitmapScalingMode="HighQuality">
                             <Image.LayoutTransform>
                                 <TransformGroup>
                                     <ScaleTransform x:Name="CameraMirrorTransform" ScaleX="1" ScaleY="1"/>
@@ -237,6 +237,9 @@
                         <SolidColorBrush x:Name="MiniBoardBgDotBrush" Color="#FF1D3C34"/>
                     </Button.Background>
                 </Button>
+                <Button Width="20" Height="20" Margin="8,0,0,0" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnCloseMiniBoard_Click" ToolTip="收起板中板">
+                    <ic:SymbolIcon Symbol="Dismiss" FontSize="10"/>
+                </Button>
             </StackPanel>
         </Border>
 
@@ -320,33 +323,39 @@
             </StackPanel>
         </Border>
 
-        <!-- Layer 4: PPT 放映联动左右边缘翻页悬浮按钮 -->
+        <!-- Layer 4: PPT 放映联动左下角 / 右下角翻页悬浮按钮 -->
         <Button x:Name="PptLeftFlipBtn"
                 Visibility="Collapsed"
                 HorizontalAlignment="Left"
-                VerticalAlignment="Center"
-                Margin="14,0,0,0"
+                VerticalAlignment="Bottom"
+                Margin="22,0,0,22"
                 Style="{StaticResource PptEdgeButtonStyle}"
                 Click="BtnPptPrev_Click"
                 ToolTip="PPT 上一页（自动保存本页笔迹）">
             <Button.RenderTransform>
                 <TranslateTransform x:Name="PptLeftFlipOffset" Y="0"/>
             </Button.RenderTransform>
-            <ic:SymbolIcon Symbol="ChevronLeft" FontSize="22"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <ic:SymbolIcon Symbol="ChevronLeft" FontSize="19" VerticalAlignment="Center"/>
+                <TextBlock Text="上页" FontSize="11.5" FontWeight="SemiBold" Margin="2,0,2,0" VerticalAlignment="Center"/>
+            </StackPanel>
         </Button>
 
         <Button x:Name="PptRightFlipBtn"
                 Visibility="Collapsed"
                 HorizontalAlignment="Right"
-                VerticalAlignment="Center"
-                Margin="0,0,14,0"
+                VerticalAlignment="Bottom"
+                Margin="0,0,22,22"
                 Style="{StaticResource PptEdgeButtonStyle}"
                 Click="BtnPptNext_Click"
                 ToolTip="PPT 下一页（自动保存本页笔迹）">
             <Button.RenderTransform>
                 <TranslateTransform x:Name="PptRightFlipOffset" Y="0"/>
             </Button.RenderTransform>
-            <ic:SymbolIcon Symbol="ChevronRight" FontSize="22"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                <TextBlock Text="下页" FontSize="11.5" FontWeight="SemiBold" Margin="2,0,2,0" VerticalAlignment="Center"/>
+                <ic:SymbolIcon Symbol="ChevronRight" FontSize="19" VerticalAlignment="Center"/>
+            </StackPanel>
         </Button>
 
         <!-- Layer 4.5: 大屏左右双侧触控随手翼栏已移入 UiOverlayCanvas，与 PDF/展台侧栏单列上下排布并支持防重叠上下拖动 -->
@@ -516,6 +525,13 @@
             </Grid>
         </Border>
 
+        <!-- 二级菜单外部点击自动收起透明捕获层 -->
+        <Border x:Name="PopoverDismissBackdrop"
+                Visibility="Collapsed"
+                Background="#01000000"
+                PreviewMouseDown="PopoverDismissBackdrop_Down"
+                PreviewTouchDown="PopoverDismissBackdrop_Down"/>
+
         <!-- Layer 5: 底部悬浮工具栏与弹出面板 -->
         <Canvas x:Name="UiOverlayCanvas">
             <StackPanel x:Name="DockContainer" Canvas.Left="200" Canvas.Bottom="22" HorizontalAlignment="Center" RenderTransformOrigin="0.5,1">
@@ -545,8 +561,13 @@
                     </Border.Effect>
                     <ScrollViewer x:Name="PenPopoverScroll" MaxHeight="392" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
                         <StackPanel Width="370" Margin="0,0,6,0">
-                            <!-- 顶部当前笔型标题 + 实时笔迹曲线预览 -->
-                            <TextBlock x:Name="PenPopoverTitleText" Text="钢笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" Margin="2,0,0,6"/>
+                            <!-- 顶部当前笔型标题 + 关闭按钮 + 实时笔迹曲线预览 -->
+                            <DockPanel Margin="2,0,0,6">
+                                <Button DockPanel.Dock="Right" Width="26" Height="26" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭画笔面板">
+                                    <ic:SymbolIcon Symbol="Dismiss" FontSize="12"/>
+                                </Button>
+                                <TextBlock x:Name="PenPopoverTitleText" Text="钢笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </DockPanel>
                             <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Height="66" Margin="0,0,0,10" ClipToBounds="True">
                                 <Canvas x:Name="PenPopoverPreviewCanvas" Width="340" Height="64" HorizontalAlignment="Center" VerticalAlignment="Center">
                                     <TextBlock x:Name="PenPopoverPreviewSampleText" Text="Aa  示例文字预览  123" Foreground="{DynamicResource TextMutedBrush}" Opacity="0.45" FontSize="15" FontWeight="Medium" Canvas.Left="88" Canvas.Top="21" Visibility="Collapsed"/>
@@ -704,6 +725,12 @@
                     </Border.Effect>
                     <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
                         <StackPanel Width="356" Margin="0,0,6,0">
+                            <DockPanel Margin="2,0,0,6">
+                                <Button DockPanel.Dock="Right" Width="24" Height="24" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭图形面板">
+                                    <ic:SymbolIcon Symbol="Dismiss" FontSize="11"/>
+                                </Button>
+                                <TextBlock Text="图形与函数绘图" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </DockPanel>
                             <UniformGrid Columns="2" Margin="0,0,0,10">
                             <Button Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Padding="10,8" Tag="AutoShape" Click="ShapeSelect_Click">
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
@@ -883,7 +910,12 @@
                     </Border.Effect>
                     <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
                         <StackPanel Width="370" Margin="0,0,6,0">
-                        <TextBlock Text="白板底色（支持自定义任意颜色）与辅助网格" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
+                        <DockPanel Margin="2,0,0,6">
+                            <Button DockPanel.Dock="Right" Width="24" Height="24" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭背景面板">
+                                <ic:SymbolIcon Symbol="Dismiss" FontSize="11"/>
+                            </Button>
+                            <TextBlock Text="白板底色（支持自定义任意颜色）与辅助网格" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <UniformGrid Columns="4" Margin="0,0,0,6">
                             <Button Content="黑板绿" Style="{StaticResource PillButtonStyle}" Background="#FF1D3C34" Foreground="White" Click="BgPreset_Click" Tag="#FF1D3C34"/>
                             <Button Content="经典墨绿" Style="{StaticResource PillButtonStyle}" Background="#FF143326" Foreground="White" Click="BgPreset_Click" Tag="#FF143326"/>
@@ -964,7 +996,12 @@
                     </Border.Effect>
                     <ScrollViewer MaxHeight="420" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PanningMode="VerticalOnly">
                         <StackPanel Width="356" Margin="0,0,6,0">
-                            <TextBlock Text="课堂演示" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,0,0,4"/>
+                            <DockPanel Margin="4,0,0,4">
+                                <Button DockPanel.Dock="Right" Width="24" Height="24" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭工具箱">
+                                    <ic:SymbolIcon Symbol="Dismiss" FontSize="11"/>
+                                </Button>
+                                <TextBlock Text="课堂演示" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </DockPanel>
                         <UniformGrid Columns="4">
                             <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenMiniBoard_Click" ToolTip="从屏幕上方拉下全屏板中板（共用底部工具栏）">
                                 <StackPanel HorizontalAlignment="Center">
@@ -1129,6 +1166,9 @@
                             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                 <Button x:Name="BtnStickerEditDone" Content="完成" Visibility="Collapsed" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentBrush}" Foreground="White" Padding="10,3" FontSize="11" Margin="0,0,4,0" Click="BtnStickerEditDone_Click"/>
                                 <Button Content="清空画布贴纸" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Click="BtnClearCanvasStickers_Click"/>
+                                <Button Width="24" Height="24" Padding="0" Margin="4,0,0,0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭贴纸库">
+                                    <ic:SymbolIcon Symbol="Dismiss" FontSize="11"/>
+                                </Button>
                             </StackPanel>
                             <TextBlock Text="贴纸库（长按贴纸夹改名/删除 · 长按贴纸删除）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center"/>
                         </DockPanel>
@@ -1205,7 +1245,12 @@
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
                     <StackPanel Width="340">
-                        <TextBlock x:Name="AddPagePromptTitle" Text="选择新页面纸张底色与模板" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="4,0,0,8"/>
+                        <DockPanel Margin="4,0,0,8">
+                            <Button DockPanel.Dock="Right" Width="24" Height="24" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭新建页面面板">
+                                <ic:SymbolIcon Symbol="Dismiss" FontSize="11"/>
+                            </Button>
+                            <TextBlock x:Name="AddPagePromptTitle" Text="选择新页面纸张底色与模板" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center"/>
+                        </DockPanel>
                         <StackPanel Orientation="Horizontal" Margin="2,0,2,10" VerticalAlignment="Center">
                             <TextBlock Text="纸张底色：" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="2,0,6,0"/>
                             <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="PaperBgColor_Click" ToolTip="纯净白"/>

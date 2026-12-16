@@ -15,6 +15,7 @@ public static class SettingsPersistence
     private static readonly string ConfigDir =
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SeewoInkBoard");
     private static readonly string ConfigFile = Path.Combine(ConfigDir, "settings.json");
+    private static readonly object _fileIoLock = new();
 
     public static string GetConfigDirectory()
     {
@@ -43,6 +44,7 @@ public static class SettingsPersistence
         public bool ConfirmBeforeDeleteSticker { get; set; } = true;
         public bool EnableDualSideTouchWings { get; set; } = false;
         public bool EnableEndpointSnap { get; set; } = true;
+        public bool EnablePenEndpointSnap { get; set; } = false;
         public double EndpointSnapDistancePx { get; set; } = 12.0;
         public bool EnableClearConfirm { get; set; } = true;
         public int ClearConfirmMinStrokes { get; set; } = 12;
@@ -64,8 +66,11 @@ public static class SettingsPersistence
         public bool EnablePalmEraser { get; set; } = true;
         public double PalmThresholdPx { get; set; } = 56.0;
         public double PalmEraserSensitivity { get; set; } = 1.0;
+        public bool EnablePalmGroupDetection { get; set; } = true;
         public bool EnablePptSync { get; set; } = true;
         public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
+        public bool AutoReplaceSeewoWhiteboard { get; set; } = true;
+        public bool AutoReplaceSeewoCamera { get; set; } = true;
         public bool EnableMultiUserInk { get; set; } = true;
         public bool PreferCloseTwoFingerPanZoom { get; set; } = true;
         public WhiteboardPanMode WhiteboardPanMode { get; set; } = WhiteboardPanMode.TwoFingerPan;
@@ -84,6 +89,12 @@ public static class SettingsPersistence
         public StartupMode StartupMode { get; set; } = StartupMode.ScreenAnnotation;
         public double HighlighterOpacity { get; set; } = 0.42;
         public double DockScaleFactor { get; set; } = 1.0;
+        public double UiFontSize { get; set; } = 12.0;
+        public double UiIconSize { get; set; } = 18.0;
+        public IconPackStyle IconPack { get; set; } = IconPackStyle.FluentRegular;
+        public bool ShowDockQuickColors { get; set; } = true;
+        public List<string>? DockQuickColors { get; set; }
+        public List<string>? CustomPaletteColors { get; set; }
         public double DockOpacity { get; set; } = 1.0;
         public bool ShowStatusBadge { get; set; } = false;
         public bool ShowPerfMonitor { get; set; } = false;
@@ -141,6 +152,7 @@ public static class SettingsPersistence
         settings.ConfirmBeforeDeleteSticker = dto.ConfirmBeforeDeleteSticker;
         settings.EnableDualSideTouchWings = dto.EnableDualSideTouchWings;
         settings.EnableEndpointSnap = dto.EnableEndpointSnap;
+        settings.EnablePenEndpointSnap = dto.EnablePenEndpointSnap;
         settings.EndpointSnapDistancePx = Math.Clamp(dto.EndpointSnapDistancePx, 4.0, 22.0);
         settings.EnableClearConfirm = dto.EnableClearConfirm;
         settings.ClearConfirmMinStrokes = Math.Clamp(dto.ClearConfirmMinStrokes, 1, 100);
@@ -162,8 +174,11 @@ public static class SettingsPersistence
         settings.EnablePalmEraser = dto.EnablePalmEraser;
         settings.PalmThresholdPx = dto.PalmThresholdPx;
         settings.PalmEraserSensitivity = Math.Clamp(dto.PalmEraserSensitivity > 0 ? dto.PalmEraserSensitivity : 1.0, 0.50, 2.40);
+        settings.EnablePalmGroupDetection = dto.EnablePalmGroupDetection;
         settings.EnablePptSync = dto.EnablePptSync;
         settings.AutoCloseSeewoPincoAnnotation = dto.AutoCloseSeewoPincoAnnotation;
+        settings.AutoReplaceSeewoWhiteboard = dto.AutoReplaceSeewoWhiteboard;
+        settings.AutoReplaceSeewoCamera = dto.AutoReplaceSeewoCamera;
         settings.EnableMultiUserInk = dto.EnableMultiUserInk;
         settings.PreferCloseTwoFingerPanZoom = dto.PreferCloseTwoFingerPanZoom;
         settings.WhiteboardPanMode = dto.WhiteboardPanMode;
@@ -182,7 +197,15 @@ public static class SettingsPersistence
         settings.EnableDualSideTouchWings = settings.TouchWingMode != TouchWingPlacementMode.None;
         settings.StartupMode = dto.StartupMode;
         settings.HighlighterOpacity = Math.Clamp(dto.HighlighterOpacity, 0.18, 0.85);
-        settings.DockScaleFactor = Math.Clamp(dto.DockScaleFactor, 0.80, 1.25);
+        settings.DockScaleFactor = Math.Clamp(dto.DockScaleFactor, 0.75, 1.45);
+        settings.UiFontSize = Math.Clamp(dto.UiFontSize > 0 ? dto.UiFontSize : 12.0, 9.0, 18.0);
+        settings.UiIconSize = Math.Clamp(dto.UiIconSize > 0 ? dto.UiIconSize : 18.0, 13.0, 28.0);
+        settings.IconPack = Enum.IsDefined(dto.IconPack) ? dto.IconPack : IconPackStyle.FluentRegular;
+        settings.ShowDockQuickColors = dto.ShowDockQuickColors;
+        if (dto.DockQuickColors is { Count: > 0 })
+            settings.DockQuickColors = new List<string>(dto.DockQuickColors);
+        if (dto.CustomPaletteColors != null)
+            settings.CustomPaletteColors = new List<string>(dto.CustomPaletteColors);
         settings.DockOpacity = Math.Clamp(dto.DockOpacity, 0.65, 1.0);
         settings.ShowStatusBadge = dto.ShowStatusBadge;
         settings.ShowPerfMonitor = dto.ShowPerfMonitor;
@@ -196,7 +219,7 @@ public static class SettingsPersistence
 
     public static void Save(AppSettings settings) => ExportToFile(settings, ConfigFile);
 
-    public static void ExportToFile(AppSettings settings, string filePath)
+    public static bool ExportToFile(AppSettings settings, string filePath)
     {
         try
         {
@@ -225,6 +248,7 @@ public static class SettingsPersistence
                 ConfirmBeforeDeleteSticker = settings.ConfirmBeforeDeleteSticker,
                 EnableDualSideTouchWings = settings.EnableDualSideTouchWings,
                 EnableEndpointSnap = settings.EnableEndpointSnap,
+                EnablePenEndpointSnap = settings.EnablePenEndpointSnap,
                 EndpointSnapDistancePx = settings.EndpointSnapDistancePx,
                 EnableClearConfirm = settings.EnableClearConfirm,
                 ClearConfirmMinStrokes = settings.ClearConfirmMinStrokes,
@@ -246,8 +270,11 @@ public static class SettingsPersistence
                 EnablePalmEraser = settings.EnablePalmEraser,
                 PalmThresholdPx = settings.PalmThresholdPx,
                 PalmEraserSensitivity = settings.PalmEraserSensitivity,
+                EnablePalmGroupDetection = settings.EnablePalmGroupDetection,
                 EnablePptSync = settings.EnablePptSync,
                 AutoCloseSeewoPincoAnnotation = settings.AutoCloseSeewoPincoAnnotation,
+                AutoReplaceSeewoWhiteboard = settings.AutoReplaceSeewoWhiteboard,
+                AutoReplaceSeewoCamera = settings.AutoReplaceSeewoCamera,
                 EnableMultiUserInk = settings.EnableMultiUserInk,
                 PreferCloseTwoFingerPanZoom = settings.PreferCloseTwoFingerPanZoom,
                 WhiteboardPanMode = settings.WhiteboardPanMode,
@@ -266,6 +293,12 @@ public static class SettingsPersistence
                 StartupMode = settings.StartupMode,
                 HighlighterOpacity = settings.HighlighterOpacity,
                 DockScaleFactor = settings.DockScaleFactor,
+                UiFontSize = settings.UiFontSize,
+                UiIconSize = settings.UiIconSize,
+                IconPack = settings.IconPack,
+                ShowDockQuickColors = settings.ShowDockQuickColors,
+                DockQuickColors = settings.DockQuickColors,
+                CustomPaletteColors = settings.CustomPaletteColors,
                 DockOpacity = settings.DockOpacity,
                 ShowStatusBadge = settings.ShowStatusBadge,
                 ShowPerfMonitor = settings.ShowPerfMonitor,
@@ -278,11 +311,17 @@ public static class SettingsPersistence
             };
 
             string json = JsonSerializer.Serialize(dto, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(filePath, json);
+            string tmpPath = filePath + ".tmp";
+            lock (_fileIoLock)
+            {
+                File.WriteAllText(tmpPath, json);
+                File.Move(tmpPath, filePath, overwrite: true);
+            }
+            return true;
         }
         catch
         {
-            // Non-fatal
+            return false;
         }
     }
 

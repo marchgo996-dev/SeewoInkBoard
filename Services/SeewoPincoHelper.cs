@@ -39,11 +39,19 @@ public sealed class SeewoPincoHelper : IDisposable
     private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
 
     private readonly DispatcherTimer _timer;
+    private readonly Dictionary<int, DateTime> _handledProcessCooldowns = new();
     private DateTime _lastTakeoverUtc = DateTime.MinValue;
+    private DateTime _lastWhiteboardTakeoverUtc = DateTime.MinValue;
+    private DateTime _lastCameraTakeoverUtc = DateTime.MinValue;
     private int _isChecking;
 
     public bool IsEnabled { get; set; }
+    public bool AutoReplaceWhiteboard { get; set; } = true;
+    public bool AutoReplaceCamera { get; set; } = true;
+
     public event EventHandler<int>? PincoAnnotationIntercepted;
+    public event EventHandler<int>? SeewoWhiteboardIntercepted;
+    public event EventHandler<int>? SeewoCameraIntercepted;
 
     public SeewoPincoHelper()
     {
@@ -60,24 +68,140 @@ public sealed class SeewoPincoHelper : IDisposable
 
     public void Stop() => _timer.Stop();
 
+    private readonly record struct PollResult(int PincoCount, int WhiteboardCount, int CameraCount);
+
     private async Task PollOnceAsync()
     {
-        if (!IsEnabled) return;
+        if (!IsEnabled && !AutoReplaceWhiteboard && !AutoReplaceCamera) return;
         if (Interlocked.Exchange(ref _isChecking, 1) == 1) return;
+
+        bool checkPinco = IsEnabled;
+        bool checkWb = AutoReplaceWhiteboard;
+        bool checkCam = AutoReplaceCamera;
 
         try
         {
-            int count = await Task.Run(HideOrClosePincoAnnotations);
-            if (count > 0 && (DateTime.UtcNow - _lastTakeoverUtc).TotalMilliseconds > 1200)
+            var res = await Task.Run(() => PollAll(checkPinco, checkWb, checkCam));
+            if (res.PincoCount > 0 && (DateTime.UtcNow - _lastTakeoverUtc).TotalMilliseconds > 1200)
             {
                 _lastTakeoverUtc = DateTime.UtcNow;
-                PincoAnnotationIntercepted?.Invoke(this, count);
+                PincoAnnotationIntercepted?.Invoke(this, res.PincoCount);
+            }
+            if (res.CameraCount > 0 && (DateTime.UtcNow - _lastCameraTakeoverUtc).TotalMilliseconds > 1800)
+            {
+                _lastCameraTakeoverUtc = DateTime.UtcNow;
+                SeewoCameraIntercepted?.Invoke(this, res.CameraCount);
+            }
+            else if (res.WhiteboardCount > 0 && (DateTime.UtcNow - _lastWhiteboardTakeoverUtc).TotalMilliseconds > 1800)
+            {
+                _lastWhiteboardTakeoverUtc = DateTime.UtcNow;
+                SeewoWhiteboardIntercepted?.Invoke(this, res.WhiteboardCount);
             }
         }
         finally
         {
             Interlocked.Exchange(ref _isChecking, 0);
         }
+    }
+
+    private PollResult PollAll(bool checkPinco, bool checkWb, bool checkCam)
+    {
+        int pinco = checkPinco ? HideOrClosePincoAnnotations() : 0;
+        int wb = 0;
+        int cam = 0;
+
+        if (!checkWb && !checkCam)
+            return new PollResult(pinco, 0, 0);
+
+        uint selfPid = (uint)Environment.ProcessId;
+        var now = DateTime.UtcNow;
+        var wbProcs = new List<Process>();
+        var camProcs = new List<Process>();
+
+        try
+        {
+            foreach (var proc in Process.GetProcesses())
+            {
+                try
+                {
+                    if ((uint)proc.Id == selfPid) continue;
+                    string name = proc.ProcessName;
+
+                    bool isCam = checkCam && (
+                        name.Contains("EasiCamera", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("SeewoCamera", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("SeewoVisualPresenter", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("SeewoVisualizer", StringComparison.OrdinalIgnoreCase));
+
+                    bool isWb = checkWb && !isCam && (
+                        name.Equals("EasiNote", StringComparison.OrdinalIgnoreCase) ||
+                        name.StartsWith("EasiNote5", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("SeewoNote", StringComparison.OrdinalIgnoreCase) ||
+                        name.Contains("SeewoWhiteboard", StringComparison.OrdinalIgnoreCase));
+
+                    if (!isCam && !isWb)
+                        continue;
+
+                    if (_handledProcessCooldowns.TryGetValue(proc.Id, out var until) && until > now)
+                        continue;
+
+                    if (isCam) camProcs.Add(proc);
+                    else if (isWb) wbProcs.Add(proc);
+                }
+                catch { }
+            }
+        }
+        catch { }
+
+        cam = InterceptTargetProcesses(camProcs, now);
+        wb = InterceptTargetProcesses(wbProcs, now);
+
+        return new PollResult(pinco, wb, cam);
+    }
+
+    private int InterceptTargetProcesses(List<Process> procs, DateTime now)
+    {
+        if (procs.Count == 0) return 0;
+        int count = 0;
+        var targetPids = new HashSet<uint>();
+        foreach (var p in procs)
+        {
+            try
+            {
+                targetPids.Add((uint)p.Id);
+                _handledProcessCooldowns[p.Id] = now.AddSeconds(3);
+                try { p.CloseMainWindow(); } catch { }
+            }
+            catch { }
+        }
+
+        EnumWindows((hWnd, _) =>
+        {
+            if (!IsWindowVisible(hWnd)) return true;
+            GetWindowThreadProcessId(hWnd, out uint pid);
+            if (!targetPids.Contains(pid)) return true;
+            PostMessage(hWnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+            ShowWindow(hWnd, SW_HIDE);
+            return true;
+        }, IntPtr.Zero);
+
+        foreach (var p in procs)
+        {
+            try
+            {
+                if (!p.HasExited)
+                {
+                    if (!p.WaitForExit(180))
+                        p.Kill(entireProcessTree: true);
+                }
+                count++;
+            }
+            catch
+            {
+                count++;
+            }
+        }
+        return count;
     }
 
     /// <summary>

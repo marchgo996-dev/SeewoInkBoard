@@ -48,6 +48,7 @@ public static class TouchNumericDrag
 
     private static readonly ConditionalWeakTable<Window, Dictionary<int, TouchTapState>> WindowTouchTapStates = new();
     private static readonly ConditionalWeakTable<ButtonBase, StrongBox<long>> ButtonTouchDedupTicks = new();
+    private static readonly ConditionalWeakTable<Slider, object> BoundSwipeSliders = new();
 
     private static void AttachDirectTouchButtonTap(Window window)
     {
@@ -91,7 +92,8 @@ public static class TouchNumericDrag
 
             Point upWin = e.GetTouchPoint(window).Position;
             Vector move = upWin - state.DownScreenPos;
-            if (move.Length > 28.0)
+            double maxMove = IsInsideScrollViewer(btn) ? 12.0 : 28.0;
+            if (move.Length > maxMove)
                 return;
 
             Point ptInBtn = e.GetTouchPoint(btn).Position;
@@ -126,6 +128,19 @@ public static class TouchNumericDrag
                     e.Handled = true;
             }
         };
+    }
+
+    private static bool IsInsideScrollViewer(DependencyObject? current)
+    {
+        while (current != null)
+        {
+            if (current is ScrollViewer)
+                return true;
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return false;
     }
 
     private static ButtonBase? FindTapTargetButton(DependencyObject? current)
@@ -363,10 +378,12 @@ public static class TouchNumericDrag
 
     private static void AttachVerticalSwipeToSlider(Slider slider)
     {
-        if (slider.Tag is string tag && tag.Contains("__touch_swipe_bound"))
+        if (BoundSwipeSliders.TryGetValue(slider, out _))
             return;
+        BoundSwipeSliders.Add(slider, new object());
 
         Stylus.SetIsPressAndHoldEnabled(slider, false);
+        Stylus.SetIsTapFeedbackEnabled(slider, false);
 
         // 在滑块上支持上下滑动同步调值（上滑增、下滑减），同时保留原本左右拖动
         bool isVerticalSwiping = false;

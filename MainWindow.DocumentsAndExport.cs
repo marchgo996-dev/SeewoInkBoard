@@ -692,7 +692,7 @@ public partial class MainWindow
 
     private void BtnPdfZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Min(2.8, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
+        InkCanvas.SetZoom(Math.Min(5.6, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnPdfZoomOut_Click(object sender, RoutedEventArgs e)
@@ -845,7 +845,7 @@ public partial class MainWindow
             Size sz = GetScrollPageCardSize(_a4SheetBitmaps[i], 1.0, fitByHeight: true);
             y += sz.Height + 18.0;
         }
-        double z = Math.Clamp(_a4ScrollInkPage.ZoomFactor, 0.40, 3.50);
+        double z = Math.Clamp(_a4ScrollInkPage.ZoomFactor, 0.40, SeewoInkCanvas.MaxZoomFactor);
         _a4CurrentPageIndex = targetIndex;
         _a4ScrollInkPage.PanOffset = new Vector(_a4ScrollInkPage.PanOffset.X, -y * z);
         InkCanvas.SetPage(_a4ScrollInkPage);
@@ -897,7 +897,7 @@ public partial class MainWindow
 
     private void BtnA4ZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Min(2.8, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
+        InkCanvas.SetZoom(Math.Min(5.6, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnA4ZoomOut_Click(object sender, RoutedEventArgs e)

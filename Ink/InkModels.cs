@@ -356,7 +356,7 @@ public sealed class AppSettings
     /// <summary>几何图形/直线端点靠近已有图形顶点时自动磁吸闭合</summary>
     public bool EnableEndpointSnap { get; set; } = true;
     /// <summary>平常书写时起笔/收笔靠近已有笔迹/图形端点时自动吸附连接</summary>
-    public bool EnablePenEndpointSnap { get; set; } = true;
+    public bool EnablePenEndpointSnap { get; set; } = false;
     public double EndpointSnapDistancePx { get; set; } = 12.0;
     /// <summary>画布笔迹较多时点击清屏弹窗二次确认防误触</summary>
     public bool EnableClearConfirm { get; set; } = true;
@@ -399,6 +399,10 @@ public sealed class AppSettings
     public bool EnablePalmGroupDetection { get; set; } = true;
     public bool EnablePptSync { get; set; } = true;
     public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
+    /// <summary>检测到希沃白板 (EasiNote) 打开时自动接管并切换至本白板</summary>
+    public bool AutoReplaceSeewoWhiteboard { get; set; } = true;
+    /// <summary>检测到希沃展台 (EasiCamera) 打开时自动接管并开启本展台</summary>
+    public bool AutoReplaceSeewoCamera { get; set; } = true;
     public bool EnableMultiUserInk { get; set; } = true;
     /// <summary>两指靠近（≤ 240px）优先执行拖动/缩放，两指较远（&gt; 240px）切换为多人书写</summary>
     public bool PreferCloseTwoFingerPanZoom { get; set; } = true;
@@ -469,6 +473,8 @@ public sealed class InkStrokeData
     public List<InkSamplePoint> SmoothedPoints { get; set; } = new();
 
     public double FilteredVelocity { get; set; } = 0.25;
+    /// <summary>收笔前在终点处停顿的时长 ms，停顿越长笔锋急剧缩短</summary>
+    public double EndDwellMs { get; set; }
 
     /// <summary>For geometric shapes</summary>
     public Point ShapeStart { get; set; }

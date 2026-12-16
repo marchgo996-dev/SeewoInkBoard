@@ -49,7 +49,10 @@ public sealed class MathExpressionEvaluator
              .Replace("｜", "|")
              .Replace("。", ".")
              .Replace("π", "pi")
+             .Replace("φ", "phi")
+             .Replace("τ", "tau")
              .Replace("√", "sqrt")
+             .Replace("°", "deg")
              .Replace("⁻¹", "^(-1)")
              .Replace("²", "^2")
              .Replace("³", "^3")
@@ -68,25 +71,36 @@ public sealed class MathExpressionEvaluator
              .Replace("正割", "sec")
              .Replace("余割", "csc")
              .Replace("自然对数", "ln")
+             .Replace("常用对数", "lg")
              .Replace("对数", "lg")
+             .Replace("取整", "floor")
+             .Replace("向下取整", "floor")
+             .Replace("向上取整", "ceil")
+             .Replace("四舍五入", "round")
+             .Replace("符号函数", "sgn")
+             .Replace("阶乘", "gamma(1+)")
              .Replace("根号", "sqrt")
              .Replace("立方根", "cbrt")
              .Replace("绝对值", "abs");
 
-        // 任意底对数：log_2(expr) / log2(expr) -> (ln(expr)/ln(2))
+        // 任意底对数简写：log_2(expr) / log_1.5(expr) -> (ln(expr)/ln(2))；保留 log2(...)、log10(...) 自身函数名
         s = System.Text.RegularExpressions.Regex.Replace(
             s,
-            @"log_?(\d+(?:\.\d+)?)\(([^()]+)\)",
+            @"log_(\d+(?:\.\d+)?)\(([^()]+)\)",
             "(ln($2)/ln($1))");
 
-        // 将 |expr| 转换为 abs(expr)（支持单层绝对值）
+        // 将 |expr| 转换为 abs(expr)（从最内层开始，支持多层嵌套 |x - |x-1||）
         while (s.Contains('|'))
         {
-            int first = s.IndexOf('|');
-            int second = s.IndexOf('|', first + 1);
-            if (second < 0) break;
-            s = s[..first] + "abs(" + s[(first + 1)..second] + ")" + s[(second + 1)..];
+            string next = System.Text.RegularExpressions.Regex.Replace(s, @"\|([^|]+)\|", "abs($1)");
+            if (next == s) break;
+            s = next;
         }
+
+        // 将 postfix deg 替换为 *pi/180 形式前，先把数字/表达式后的度记号统一成后缀运算符 '°'
+        s = s.Replace("deg(", "__DEG_FN__(");
+        s = s.Replace("deg", "°");
+        s = s.Replace("__DEG_FN__(", "deg(");
 
         // 快速语法校验（用非特殊点避免 log(0)/tan(pi/2) 误报）
         var eval = new MathExpressionEvaluator(s);
@@ -125,6 +139,12 @@ public sealed class MathExpressionEvaluator
             char c = _expr[_pos];
             if (c == '*') { _pos++; left *= ParseUnary(); }
             else if (c == '/') { _pos++; left /= ParseUnary(); }
+            else if (c == '%')
+            {
+                _pos++;
+                double right = ParseUnary();
+                left = Math.Abs(right) < 1e-12 ? double.NaN : left - right * Math.Floor(left / right);
+            }
             else if (c == '(' || char.IsLetter(c))
             {
                 // 隐式乘法：2x, 3sin(x), (x+1)(x-1)
@@ -152,7 +172,7 @@ public sealed class MathExpressionEvaluator
 
     private double ParsePower()
     {
-        double baseVal = ParsePrimary();
+        double baseVal = ParsePostfix();
         if (_pos < _expr.Length && _expr[_pos] == '^')
         {
             _pos++;
@@ -170,14 +190,62 @@ public sealed class MathExpressionEvaluator
         return baseVal;
     }
 
-    // 按长度降序排列的函数名表，确保最长前缀优先匹配（支持 tanx、cosx、sin2x、sin^2(x) 等简写）
+    private double ParsePostfix()
+    {
+        double val = ParsePrimary();
+        while (_pos < _expr.Length)
+        {
+            char c = _expr[_pos];
+            if (c == '!')
+            {
+                _pos++;
+                val = Gamma(val + 1.0);
+            }
+            else if (c == '°')
+            {
+                _pos++;
+                val *= Math.PI / 180.0;
+            }
+            else break;
+        }
+        return val;
+    }
+
+    private static double Gamma(double z)
+    {
+        if (double.IsNaN(z) || double.IsInfinity(z)) return double.NaN;
+        if (z <= 0 && Math.Abs(z - Math.Round(z)) < 1e-9) return double.NaN;
+        if (z > 171.5) return double.PositiveInfinity;
+        if (z < 0.5)
+            return Math.PI / (Math.Sin(Math.PI * z) * Gamma(1.0 - z));
+
+        double[] p =
+        [
+            676.5203681218851, -1259.1392167224028, 771.32342877765313,
+            -176.61502916214059, 12.507343278686905, -0.13857109526572012,
+            9.9843695780195716e-6, 1.5056327351493116e-7
+        ];
+        z -= 1.0;
+        double x = 0.99999999999980993;
+        for (int i = 0; i < p.Length; i++)
+            x += p[i] / (z + i + 1.0);
+        double t = z + p.Length - 0.5;
+        return Math.Sqrt(2.0 * Math.PI) * Math.Pow(t, z + 0.5) * Math.Exp(-t) * x;
+    }
+
+    // 按长度降序排列的函数名表，确保最长前缀优先匹配（全面对齐 GeoGebra 常用数学符号）
     private static readonly string[] KnownFunctions =
     {
-        "arcsin", "arccos", "arctan", "arccot",
-        "log10", "floor", "round",
-        "asin", "acos", "atan", "acot",
-        "sinh", "cosh", "tanh", "sqrt", "cbrt", "ceil", "sign",
-        "sin", "cos", "tan", "cot", "sec", "csc", "abs", "log", "exp",
+        "heaviside",
+        "arcsinh", "arccosh", "arctanh", "arccoth", "arcsech", "arccsch",
+        "arcsin", "arccos", "arctan", "arccot", "arcsec", "arccsc",
+        "asinh", "acosh", "atanh", "acoth", "asech", "acsch",
+        "log10", "floor", "round", "gamma", "trunc", "clamp", "nroot", "atan2",
+        "asin", "acos", "atan", "acot", "asec", "acsc",
+        "sinh", "cosh", "tanh", "coth", "sech", "csch",
+        "sqrt", "cbrt", "ceil", "sign", "frac", "log2", "sinc", "step", "root",
+        "sin", "cos", "tan", "cot", "sec", "csc", "abs", "log", "exp", "sgn",
+        "mod", "min", "max", "ncr", "npr", "gcd", "lcm", "deg", "rad",
         "tg", "ctg", "ln", "lg", "sh", "ch", "th"
     };
 
@@ -193,22 +261,100 @@ public sealed class MathExpressionEvaluator
         "acos" or "arccos" => Math.Acos(arg),
         "atan" or "arctan" => Math.Atan(arg),
         "acot" or "arccot" => Math.PI * 0.5 - Math.Atan(arg),
+        "asec" or "arcsec" => Math.Acos(1.0 / arg),
+        "acsc" or "arccsc" => Math.Asin(1.0 / arg),
         "sinh" or "sh" => Math.Sinh(arg),
         "cosh" or "ch" => Math.Cosh(arg),
         "tanh" or "th" => Math.Tanh(arg),
+        "coth" => 1.0 / Math.Tanh(arg),
+        "sech" => 1.0 / Math.Cosh(arg),
+        "csch" => 1.0 / Math.Sinh(arg),
+        "asinh" or "arcsinh" => Math.Asinh(arg),
+        "acosh" or "arccosh" => Math.Acosh(arg),
+        "atanh" or "arctanh" => Math.Atanh(arg),
+        "acoth" or "arccoth" => 0.5 * Math.Log((arg + 1.0) / (arg - 1.0)),
+        "asech" or "arcsech" => Math.Acosh(1.0 / arg),
+        "acsch" or "arccsch" => Math.Asinh(1.0 / arg),
         "sqrt" => Math.Sqrt(arg),
         "cbrt" => Math.Cbrt(arg),
         "abs" => Math.Abs(arg),
         "ln" => Math.Log(arg),
         "lg" or "log" or "log10" => Math.Log10(arg),
+        "log2" => Math.Log2(arg),
         "exp" => Math.Exp(arg),
         "floor" => Math.Floor(arg),
         "ceil" => Math.Ceiling(arg),
         "round" => Math.Round(arg),
-        // Preserve undefined regions during sampling instead of turning them into a parse error.
-        "sign" => double.IsNaN(arg) ? double.NaN : Math.Sign(arg),
+        "trunc" => Math.Truncate(arg),
+        "frac" => double.IsNaN(arg) ? double.NaN : arg - Math.Floor(arg),
+        "sign" or "sgn" => double.IsNaN(arg) ? double.NaN : Math.Sign(arg),
+        "gamma" => Gamma(arg),
+        "sinc" => Math.Abs(arg) < 1e-9 ? 1.0 : Math.Sin(arg) / arg,
+        "deg" => arg * 180.0 / Math.PI,
+        "rad" => arg * Math.PI / 180.0,
+        "step" or "heaviside" => double.IsNaN(arg) ? double.NaN : (arg >= 0.0 ? 1.0 : 0.0),
         _ => throw new FormatException($"未知函数: {fn}")
     };
+
+    private static double EvalMultiArgFunction(string fn, List<double> args)
+    {
+        switch (fn)
+        {
+            case "log":
+                if (args.Count == 2)
+                    return Math.Log(args[1]) / Math.Log(args[0]); // GeoGebra: log(b, x)
+                throw new FormatException("log 需要 1 个参数 log(x) 或 2 个参数 log(底数, 真数)");
+            case "mod":
+                if (args.Count != 2) throw new FormatException("mod(a, b) 需要 2 个参数");
+                return Math.Abs(args[1]) < 1e-12 ? double.NaN : args[0] - args[1] * Math.Floor(args[0] / args[1]);
+            case "min":
+                return args.Min();
+            case "max":
+                return args.Max();
+            case "atan2":
+                if (args.Count != 2) throw new FormatException("atan2(y, x) 需要 2 个参数");
+                return Math.Atan2(args[0], args[1]);
+            case "nroot" or "root":
+                if (args.Count != 2) throw new FormatException($"{fn}(x, n) 需要 2 个参数");
+                if (Math.Abs(args[1]) < 1e-12) return double.NaN;
+                if (args[0] < 0)
+                {
+                    double rn = Math.Round(args[1]);
+                    if (Math.Abs(args[1] - rn) < 1e-6 && ((long)rn & 1L) != 0)
+                        return -Math.Pow(-args[0], 1.0 / args[1]);
+                }
+                return Math.Pow(args[0], 1.0 / args[1]);
+            case "clamp":
+                if (args.Count != 3) throw new FormatException("clamp(x, min, max) 需要 3 个参数");
+                return Math.Clamp(args[0], Math.Min(args[1], args[2]), Math.Max(args[1], args[2]));
+            case "ncr":
+                if (args.Count != 2) throw new FormatException("nCr(n, r) 需要 2 个参数");
+                return Gamma(args[0] + 1.0) / (Gamma(args[1] + 1.0) * Gamma(args[0] - args[1] + 1.0));
+            case "npr":
+                if (args.Count != 2) throw new FormatException("nPr(n, r) 需要 2 个参数");
+                return Gamma(args[0] + 1.0) / Gamma(args[0] - args[1] + 1.0);
+            case "gcd":
+            {
+                if (args.Count != 2) throw new FormatException("gcd(a, b) 需要 2 个参数");
+                long a = Math.Abs((long)Math.Round(args[0]));
+                long b = Math.Abs((long)Math.Round(args[1]));
+                while (b != 0) { long t = a % b; a = b; b = t; }
+                return a;
+            }
+            case "lcm":
+            {
+                if (args.Count != 2) throw new FormatException("lcm(a, b) 需要 2 个参数");
+                long a = Math.Abs((long)Math.Round(args[0]));
+                long b = Math.Abs((long)Math.Round(args[1]));
+                if (a == 0 || b == 0) return 0;
+                long x = a, y = b;
+                while (y != 0) { long t = x % y; x = y; y = t; }
+                return (double)(a / x) * b;
+            }
+            default:
+                throw new FormatException($"函数 {fn} 不支持 {args.Count} 个参数");
+        }
+    }
 
     private double ParsePrimary()
     {
@@ -232,6 +378,19 @@ public sealed class MathExpressionEvaluator
             int start = _pos;
             while (_pos < _expr.Length && (char.IsDigit(_expr[_pos]) || _expr[_pos] == '.'))
                 _pos++;
+            // 科学计数法（仅当 e 后面紧跟数字或符号+数字时吸收，避免破坏 2ex 隐式乘法）
+            if (_pos < _expr.Length && _expr[_pos] == 'e')
+            {
+                int expPos = _pos + 1;
+                if (expPos < _expr.Length && (_expr[expPos] == '+' || _expr[expPos] == '-'))
+                    expPos++;
+                if (expPos < _expr.Length && char.IsDigit(_expr[expPos]))
+                {
+                    _pos = expPos;
+                    while (_pos < _expr.Length && char.IsDigit(_expr[_pos]))
+                        _pos++;
+                }
+            }
             string numStr = _expr[start.._pos];
             if (!double.TryParse(numStr, NumberStyles.Float, CultureInfo.InvariantCulture, out double num))
                 throw new FormatException($"无效数字: {numStr}");
@@ -240,47 +399,62 @@ public sealed class MathExpressionEvaluator
 
         if (char.IsLetter(c))
         {
-            // 1. 优先按最长前缀匹配已知函数（支持 tanx、cosx、sin2x、sin^2(x)、tan^2x、lnx 等教学常见简写）
+            // 1. 优先按最长前缀匹配已知函数（支持 sin^2(x)、log(b,x)、mod(x,2)、min/max 及省略括号简写）
             foreach (string fn in KnownFunctions)
             {
                 if (_pos + fn.Length <= _expr.Length &&
                     string.Compare(_expr, _pos, fn, 0, fn.Length, StringComparison.Ordinal) == 0)
                 {
                     int afterFn = _pos + fn.Length;
-                    // 避免把 "pi" 或普通变量误匹配；函数后可以是 '('、'^'、数字、字母(如 x)、'+'/'-'
                     if (afterFn < _expr.Length)
                     {
                         _pos = afterFn;
                         double? fnPower = null;
-                        // 支持 sin^2(x) / cos^2x / tan^3(2x) 写法
                         if (_pos < _expr.Length && _expr[_pos] == '^')
                         {
                             _pos++;
                             fnPower = ParseUnary();
                         }
 
-                        double arg;
+                        double res;
                         if (_pos < _expr.Length && _expr[_pos] == '(')
                         {
                             _pos++;
-                            arg = ParseAddSub();
+                            var args = new List<double> { ParseAddSub() };
+                            while (_pos < _expr.Length && _expr[_pos] == ',')
+                            {
+                                _pos++;
+                                args.Add(ParseAddSub());
+                            }
                             if (_pos >= _expr.Length || _expr[_pos] != ')')
                                 throw new FormatException($"函数 {fn} 缺少右括号 ')'");
                             _pos++;
+                            res = args.Count == 1
+                                ? EvalNamedFunction(fn, args[0])
+                                : EvalMultiArgFunction(fn, args);
                         }
                         else
                         {
-                            // 省略括号简写：如 tanx、cos2x、sin(x) 外的 sin2x / ln2x
-                            arg = ParseFunctionImplicitArg();
+                            double arg = ParseFunctionImplicitArg();
+                            res = EvalNamedFunction(fn, arg);
                         }
 
-                        double res = EvalNamedFunction(fn, arg);
                         return fnPower.HasValue ? Math.Pow(res, fnPower.Value) : res;
                     }
                 }
             }
 
-            // 2. 匹配常量与自变量（按前缀支持 pix、ex 等隐式乘法）
+            // 2. 匹配常量与自变量（按前缀支持 pix、phix、taux、ex 等隐式乘法）
+            if (_pos + 3 <= _expr.Length && string.Compare(_expr, _pos, "phi", 0, 3, StringComparison.Ordinal) == 0)
+            {
+                _pos += 3;
+                return (1.0 + Math.Sqrt(5.0)) * 0.5;
+            }
+            if (_pos + 3 <= _expr.Length && string.Compare(_expr, _pos, "tau", 0, 3, StringComparison.Ordinal) == 0)
+            {
+                _pos += 3;
+                return Math.PI * 2.0;
+            }
             if (_pos + 2 <= _expr.Length && string.Compare(_expr, _pos, "pi", 0, 2, StringComparison.Ordinal) == 0)
             {
                 _pos += 2;

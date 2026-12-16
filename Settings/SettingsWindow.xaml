@@ -127,7 +127,7 @@
                         </DockPanel>
                     </Border>
 
-                    <!-- 底部退出与关于项 -->
+                    <!-- 底部退出、快捷导入导出与关于项 -->
                     <Button DockPanel.Dock="Bottom"
                             Margin="0,6,0,0"
                             Padding="12,9"
@@ -141,6 +141,16 @@
                             <TextBlock Text="退出程序" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+
+                    <Grid DockPanel.Dock="Bottom" Margin="0,4,0,2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="6"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Button Grid.Column="0" Content="导出配置" Padding="8,7" FontSize="12" Style="{StaticResource PillButtonStyle}" Click="BtnExportConfig_Click" ToolTip="导出当前所有设置至 JSON 文件"/>
+                        <Button Grid.Column="2" Content="导入配置" Padding="8,7" FontSize="12" Style="{StaticResource PillButtonStyle}" Click="BtnImportConfig_Click" ToolTip="从 JSON 配置文件导入并立即生效"/>
+                    </Grid>
 
                     <ToggleButton x:Name="NavAbout" DockPanel.Dock="Bottom" Style="{StaticResource IccNavItemStyle}" Click="NavTab_Click" Tag="About">
                         <StackPanel Orientation="Horizontal">
@@ -1229,7 +1239,7 @@
                                         <Slider x:Name="PptFlipOffsetSlider" Minimum="-260" Maximum="260" IsSnapToTickEnabled="True" TickFrequency="10" Margin="0,0,10,0" ValueChanged="AutomationSlider_Changed"/>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,2,0,10"/>
-                                    <DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
                                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
                                             <Button Content="立即接管" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11.5" Margin="0,0,10,0" Click="BtnClosePincoNow_Click"/>
                                             <CheckBox x:Name="ChkAutoClosePinco" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
@@ -1237,6 +1247,20 @@
                                         <StackPanel>
                                             <TextBlock Text="每次启动将希沃品课批注接管为本工具" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="开启后每次启动自动后台监听：在希沃品课点开批注时，自动隐藏品课自带批注并切换为本工具批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkAutoReplaceSeewoWb" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="打开希沃白板时自动替换为本白板" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="检测到打开希沃白板 (EasiNote) 时自动关闭并切入 InkFlow 交互白板" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkAutoReplaceSeewoCam" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="打开希沃展台时自动替换为本展台" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="检测到打开希沃视频展台 (EasiCamera) 时自动关闭并开启 InkFlow 高清展台" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

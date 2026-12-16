@@ -252,7 +252,12 @@ public partial class MainWindow
             {
                 _phoneCastWindow = new PhoneCastWindow(_phoneCastServer) { Owner = this };
                 _phoneCastWindow.StopServiceRequested += (_, _) => StopPhoneCast();
-                _phoneCastWindow.Closed += (_, _) => _phoneCastWindow = null;
+                _phoneCastWindow.Closed += (_, _) =>
+                {
+                    _phoneCastWindow = null;
+                    if (_hasPhoneCastActive && !_phoneCastFirstFrameReceived)
+                        StopPhoneCast();
+                };
                 _phoneCastWindow.Show();
             }
             else
@@ -281,9 +286,11 @@ public partial class MainWindow
         }
 
         _phonePhotoIndex = Math.Clamp(_phonePhotoIndex, 0, _phonePhotos.Count - 1);
+        string albumLabel = _hasCameraActive ? "📷 展台相册" : "📱 手机相册";
         CameraNameText.Text = _isMultiPhotoGridMode && _phonePhotos.Count > 1
-            ? $"📱 同屏对比 ({_phonePhotos.Count}张)"
-            : "📱 手机相册";
+            ? $"🖼 同屏对比 ({_phonePhotos.Count}张)"
+            : albumLabel;
+        CameraNameTextRight.Text = CameraNameText.Text;
         PhonePhotoNavPanel.Visibility = Visibility.Visible;
         PhonePhotoIndexText.Text = $"{_phonePhotoIndex + 1}/{_phonePhotos.Count}";
         BtnMultiPhotoToggle.IsChecked = _isMultiPhotoGridMode;
@@ -456,6 +463,11 @@ public partial class MainWindow
         }
         BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
         BtnCameraSwitch.Visibility = Visibility.Visible;
+        if (_phoneCastWindow != null)
+        {
+            try { _phoneCastWindow.Close(); } catch { }
+            _phoneCastWindow = null;
+        }
         UpdateStatusBadge();
     }
 
@@ -468,6 +480,17 @@ public partial class MainWindow
             StopAndClearVideo();
             BgImage.Source = null;
             BgImage.Visibility = Visibility.Collapsed;
+            _isViewingCapturedPhoto = false;
+            _isMultiPhotoGridMode = false;
+            _isScanEnhanced = false;
+            BtnScanEnhance.IsChecked = false;
+            _lastRawLiveFrame = null;
+            _phonePhotoOriginals.Clear();
+            _phonePhotos.Clear();
+            _phonePhotoIndex = -1;
+            MultiPhotoGrid.Children.Clear();
+            MultiPhotoGrid.Visibility = Visibility.Collapsed;
+            PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
 
             bool ok = await _cameraService.StartAsync(deviceIndex);
             if (!ok)
@@ -511,6 +534,17 @@ public partial class MainWindow
         InkCanvas.IsPanAllowed = _hasPhoneCastActive;
         CameraPanTransform.X = 0;
         CameraPanTransform.Y = 0;
+        _isViewingCapturedPhoto = false;
+        _isMultiPhotoGridMode = false;
+        _isScanEnhanced = false;
+        BtnScanEnhance.IsChecked = false;
+        _lastRawLiveFrame = null;
+        _phonePhotoOriginals.Clear();
+        _phonePhotos.Clear();
+        _phonePhotoIndex = -1;
+        MultiPhotoGrid.Children.Clear();
+        MultiPhotoGrid.Visibility = Visibility.Collapsed;
+        PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
         BtnVisualizerDock.IsChecked = false;
         await _cameraService.StopAsync();
         CameraFeedImage.Visibility = Visibility.Collapsed;
@@ -591,12 +625,13 @@ public partial class MainWindow
             return;
         }
 
+        string srcTitle = _hasCameraActive ? "展台" : "手机同传";
         bool applyScan = _isScanEnhanced;
         if (!applyScan)
         {
             var res = ThemedMessageBox.Show(
                 this,
-                $"是否对导出的 {currentPages.Count} 页手机同传画面应用「文档扫描增强」（自动漂白纸底、去除阴影并锐化字迹）？",
+                $"是否对导出的 {currentPages.Count} 页{srcTitle}画面应用「文档扫描增强」（自动漂白纸底、去除阴影并锐化字迹）？",
                 "PDF 扫描增强导出",
                 MessageBoxButton.YesNoCancel,
                 MessageBoxImage.Question);
@@ -610,8 +645,8 @@ public partial class MainWindow
             Title = "导出手机同传 / 展台为 PDF",
             Filter = "PDF 文档 (*.pdf)|*.pdf",
             FileName = applyScan
-                ? $"手机同传_扫描增强_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
-                : $"手机同传_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
+                ? $"{srcTitle}_扫描增强_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
+                : $"{srcTitle}_{DateTime.Now:yyyyMMdd_HHmmss}.pdf"
         };
         if (dlg.ShowDialog(this) != true)
             return;
@@ -778,10 +813,13 @@ public partial class MainWindow
     {
         _isViewingCapturedPhoto = false;
         _isMultiPhotoGridMode = false;
+        PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
         CameraFeedImage.Visibility = Visibility.Visible;
+        CameraNameText.Text = _hasCameraActive ? _cameraService.ActiveCameraName : _phoneCastServer.ActiveSourceLabel;
+        CameraNameTextRight.Text = CameraNameText.Text;
         if (_lastRawLiveFrame != null)
-            CameraFeedImage.Source = _lastRawLiveFrame;
+            CameraFeedImage.Source = _isScanEnhanced ? DocumentScanEnhancer.Enhance(_lastRawLiveFrame) : _lastRawLiveFrame;
         RebuildCameraPhotoSidebar();
         ShowToast("已返回实时画面");
     }
@@ -1096,7 +1134,7 @@ public partial class MainWindow
 
     private void BtnCameraZoomIn_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Min(3.5, Math.Round(InkCanvas.ZoomFactor + 0.25, 2)));
+        InkCanvas.SetZoom(Math.Min(SeewoInkCanvas.MaxZoomFactor, Math.Round(InkCanvas.ZoomFactor + 0.25, 2)));
     }
 
     private void BtnCameraZoomOut_Click(object sender, RoutedEventArgs e)

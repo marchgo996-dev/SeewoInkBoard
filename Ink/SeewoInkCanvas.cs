@@ -94,10 +94,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Height = 125.0,
         Tolerance = 1.0
     };
-    private const double CloseTwoFingerThresholdPx = 240.0;
+    private const double CloseTwoFingerThresholdPx = 720.0;
+    public const double MaxZoomFactor = 7.0;
     private bool _isTwoFingerPanning;
     private Point _lastTwoFingerMid;
     private double _lastTwoFingerDist;
+    private int? _twoFingerAbsorbedTouchId;
+    private bool _isCursorPanning;
+    private Point _lastCursorPanPos;
+    private int? _cursorPanTouchId;
     private bool _isSideButtonPanning;
     private Point _lastSidePanPos;
     private int? _activeStylusId;
@@ -164,6 +169,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private bool _isLassoSelecting;
     private bool _isDraggingSelection;
     private bool _selectionMovedOnce;
+    private bool _isLassoGpuDragActive;
+    private Vector _lassoDragTotalDelta;
     private bool _isLassoBubbleVisible;
     private bool _isLassoEditBoxActive;
     private bool _lassoTapCandidate;
@@ -308,6 +315,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
         RenderCommittedLayer();
         StateChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    public int ClearStickerStrokes()
+    {
+        int removed = CurrentPage.Strokes.Count(s => s.ShapeMode == ToolMode.StickerImage);
+        if (removed == 0)
+            return 0;
+
+        CurrentPage.SaveUndoSnapshot();
+        CurrentPage.Strokes.RemoveAll(s => s.ShapeMode == ToolMode.StickerImage);
+        ClearSelection();
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        return removed;
+    }
     public bool IsSingleCircleSelected => SingleSelectedShape?.ShapeMode == ToolMode.ShapeEllipse;
     public bool IsSingleAxesSelected => SingleSelectedShape?.ShapeMode == ToolMode.ShapeAxes;
     public bool IsSingleOriginTargetSelected => SingleSelectedShape?.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes;
@@ -385,7 +406,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (selBox.IsEmpty || selBox.Width < 4 || selBox.Height < 4)
             return;
 
-        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         double safeLeft = (56.0 - CurrentPage.PanOffset.X) / z;
         double safeTop = (44.0 - CurrentPage.PanOffset.Y) / z;
         double safeRight = (screenW - 56.0 - CurrentPage.PanOffset.X) / z;
@@ -426,7 +447,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             Rect logical = !_lastLassoRect.IsEmpty ? _lastLassoRect : _selectionBounds;
             if (logical.IsEmpty) return Rect.Empty;
-            double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+            double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
             return new Rect(
                 logical.X * z + CurrentPage.PanOffset.X,
                 logical.Y * z + CurrentPage.PanOffset.Y,
@@ -494,7 +515,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     protected override HitTestResult HitTestCore(PointHitTestParameters hitTestParameters)
     {
-        if (ToolMode == ToolMode.Cursor)
+        if (ToolMode == ToolMode.Cursor && !IsWhiteboardMode && !IsPanAllowed && !IsScrollDocumentActive)
             return null!;
         return new PointHitTestResult(this, hitTestParameters.HitPoint);
     }
@@ -515,6 +536,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _touchHoldStrokeId = null;
         _touchEraserId = null;
         _isTwoFingerPanning = false;
+        _twoFingerAbsorbedTouchId = null;
+        _isCursorPanning = false;
+        _cursorPanTouchId = null;
+        _isLassoGpuDragActive = false;
+        _lassoDragTotalDelta = default;
         _isDrawing = false;
         _isLaserDotActive = false;
         _isErasing = false;
@@ -541,31 +567,56 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void SetZoom(double newZoom, Point? anchorScreen = null)
     {
-        double oldZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-        double clamped = Math.Clamp(newZoom, 0.40, 3.50);
-        if (Math.Abs(clamped - oldZoom) < 0.001)
-            return;
+        ApplyZoomAndPan(newZoom, anchorScreen, default);
+    }
 
-        Point anchor = anchorScreen ?? new Point(
-            (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth) * 0.5,
-            (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) * 0.5);
+    private void ApplyZoomAndPan(double newZoom, Point? anchorScreen, Vector extraPanDelta, bool forceFreePan = true)
+    {
+        double oldZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        double clamped = Math.Clamp(newZoom, 0.40, MaxZoomFactor);
+        bool zoomChanged = Math.Abs(clamped - oldZoom) >= 0.0005;
 
-        // 保持锚点处的逻辑坐标在屏幕上位置不变
-        Point logicalAtAnchor = new(
-            (anchor.X - CurrentPage.PanOffset.X) / oldZoom,
-            (anchor.Y - CurrentPage.PanOffset.Y) / oldZoom);
+        if (zoomChanged)
+        {
+            Point anchor = anchorScreen ?? new Point(
+                (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth) * 0.5,
+                (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) * 0.5);
 
-        CurrentPage.ZoomFactor = clamped;
-        CurrentPage.PanOffset = new Vector(
-            anchor.X - logicalAtAnchor.X * clamped,
-            anchor.Y - logicalAtAnchor.Y * clamped);
+            Point logicalAtAnchor = new(
+                (anchor.X - CurrentPage.PanOffset.X) / oldZoom,
+                (anchor.Y - CurrentPage.PanOffset.Y) / oldZoom);
 
-        ApplyPanTransform();
+            CurrentPage.ZoomFactor = clamped;
+            CurrentPage.PanOffset = new Vector(
+                anchor.X - logicalAtAnchor.X * clamped,
+                anchor.Y - logicalAtAnchor.Y * clamped);
+        }
+
+        if (extraPanDelta.LengthSquared > 1e-4)
+        {
+            if (IsScrollDocumentActive && CurrentPage.ZoomFactor <= 1.02)
+            {
+                double newY = Math.Min(0, CurrentPage.PanOffset.Y + extraPanDelta.Y);
+                CurrentPage.PanOffset = new Vector(0, newY);
+            }
+            else if (!forceFreePan && !IsPanAllowed && Settings.WhiteboardPanMode == WhiteboardPanMode.ScrollDownOnly)
+            {
+                double newY = Math.Min(0, CurrentPage.PanOffset.Y + extraPanDelta.Y);
+                CurrentPage.PanOffset = new Vector(0, newY);
+            }
+            else if (forceFreePan || IsPanAllowed || IsScrollDocumentActive || Settings.WhiteboardPanMode == WhiteboardPanMode.TwoFingerPan)
+            {
+                CurrentPage.PanOffset += extraPanDelta;
+            }
+        }
+
+        if (zoomChanged || extraPanDelta.LengthSquared > 1e-4)
+            ApplyPanTransform();
     }
 
     private void ApplyPanTransform()
     {
-        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         CurrentPage.ZoomFactor = z;
         _zoomTransform.ScaleX = z;
         _zoomTransform.ScaleY = z;
@@ -577,7 +628,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private Point ToLogical(Point screenPos)
     {
-        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         return new Point((screenPos.X - CurrentPage.PanOffset.X) / z, (screenPos.Y - CurrentPage.PanOffset.Y) / z);
     }
 
@@ -735,8 +786,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isLassoBubbleVisible = false;
         _isLassoEditBoxActive = false;
         _lassoTapCandidate = false;
-        bool wasTransformingLasso = _activeLassoHandle != LassoHandle.None;
+        bool wasTransformingLasso = _activeLassoHandle != LassoHandle.None || _isLassoGpuDragActive;
         _activeLassoHandle = LassoHandle.None;
+        _isLassoGpuDragActive = false;
+        _lassoDragTotalDelta = default;
         _activeShapeControlIndex = -1;
         _lassoTransformInitialBounds = Rect.Empty;
         _lassoTransformCurrentMatrix = Matrix.Identity;
@@ -871,7 +924,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        if (Distance(_lastMovePosForHold, pos) > 4.5)
+        if (!_holdShapeTimer.IsEnabled || Distance(_lastMovePosForHold, pos) > 4.5)
         {
             _lastMovePosForHold = pos;
             _holdShapeTimer.Stop();
@@ -932,8 +985,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnTouchDown(TouchEventArgs e)
     {
         base.OnTouchDown(e);
-        if (ToolMode == ToolMode.Cursor)
-            return;
 
         var tp = e.GetTouchPoint(this);
         Point screenPos = tp.Position;
@@ -943,6 +994,34 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _activeTouchPoints[id] = screenPos;
         _touchDownTicks[id] = nowMs;
+
+        if (ToolMode == ToolMode.Cursor)
+        {
+            if (!(IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive))
+                return;
+
+            if (_activeTouchPoints.Count >= 2 &&
+                (IsPanAllowed || IsScrollDocumentActive || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled))
+            {
+                var pts = _activeTouchPoints.Values.Take(2).ToList();
+                _isTwoFingerPanning = true;
+                _cursorPanTouchId = null;
+                _lastTwoFingerMid = new Point((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
+                _lastTwoFingerDist = Math.Max(8.0, Distance(pts[0], pts[1]));
+                e.TouchDevice.Capture(this);
+                e.Handled = true;
+                return;
+            }
+
+            if (_cursorPanTouchId == null)
+            {
+                _cursorPanTouchId = id;
+                _lastCursorPanPos = screenPos;
+                e.TouchDevice.Capture(this);
+                e.Handled = true;
+            }
+            return;
+        }
 
         if (_isPalmErasing)
         {
@@ -991,7 +1070,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _isErasing = true;
                 _touchEraserId = id;
                 _eraserDidRemoveAny = false;
-                _activeEraserRadius = CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0);
+                double zEra = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+                _activeEraserRadius = CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius / zEra, 185.0);
                 _lastEraserPos = logicalPos;
                 RenderEraserCursor(logicalPos, true, isPalm: false);
                 TryEraseSegment(logicalPos, logicalPos, _activeEraserRadius);
@@ -1012,6 +1092,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (dist <= CloseTwoFingerThresholdPx && allowCloseGesture)
             {
                 _isTwoFingerPanning = true;
+                _twoFingerAbsorbedTouchId = null;
                 _lastTwoFingerMid = new Point((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
                 _lastTwoFingerDist = Math.Max(8.0, dist);
                 _holdShapeTimer.Stop();
@@ -1025,6 +1106,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 e.Handled = true;
                 return;
             }
+        }
+
+        if (_twoFingerAbsorbedTouchId == id)
+        {
+            e.Handled = true;
+            return;
         }
 
         // 多人同时书写（每个触控 ID 独立维护 InkStrokeData，彻底消除多指横跳）
@@ -1051,6 +1138,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (_multiTouchStrokes.Count == 1)
             {
                 _touchHoldStrokeId = id;
+                _lastMovePosForHold = startPos;
                 ResetHoldTimer(startPos);
             }
             else
@@ -1081,8 +1169,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnTouchMove(TouchEventArgs e)
     {
         base.OnTouchMove(e);
-        if (ToolMode == ToolMode.Cursor)
-            return;
 
         var tp = e.GetTouchPoint(this);
         Point screenPos = tp.Position;
@@ -1091,6 +1177,45 @@ public sealed class SeewoInkCanvas : FrameworkElement
         long nowMs = Environment.TickCount64;
 
         _activeTouchPoints[id] = screenPos;
+
+        if (ToolMode == ToolMode.Cursor)
+        {
+            if (_isTwoFingerPanning && _activeTouchPoints.Count >= 2)
+            {
+                var pts = _activeTouchPoints.Values.Take(2).ToList();
+                Point mid = new((pts[0].X + pts[1].X) * 0.5, (pts[0].Y + pts[1].Y) * 0.5);
+                double dist = Math.Max(8.0, Distance(pts[0], pts[1]));
+                double zoomSens = Math.Clamp(Settings.TwoFingerZoomSensitivity, 0.30, 2.50);
+                double panSens = Math.Clamp(Settings.TwoFingerPanSensitivity, 0.30, 2.50);
+
+                double targetZoom = CurrentPage.ZoomFactor;
+                if (_lastTwoFingerDist > 8.0)
+                {
+                    double scaleDelta = Math.Pow(dist / _lastTwoFingerDist, zoomSens);
+                    if (Math.Abs(scaleDelta - 1.0) > 0.0025)
+                        targetZoom = CurrentPage.ZoomFactor * scaleDelta;
+                }
+                _lastTwoFingerDist = dist;
+
+                Vector delta = mid - _lastTwoFingerMid;
+                _lastTwoFingerMid = mid;
+                Vector panDelta = delta.Length > 0.15 ? delta * panSens : default;
+                ApplyZoomAndPan(targetZoom, mid, panDelta, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed || !IsScrollDocumentActive);
+                e.Handled = true;
+                return;
+            }
+
+            if (_cursorPanTouchId == id && (IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive))
+            {
+                double panSens = Math.Clamp(Settings.TwoFingerPanSensitivity, 0.30, 2.50);
+                Vector delta = (screenPos - _lastCursorPanPos) * panSens;
+                _lastCursorPanPos = screenPos;
+                if (delta.Length > 0.15)
+                    ApplyPanDelta(delta, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed || !IsScrollDocumentActive);
+                e.Handled = true;
+            }
+            return;
+        }
 
         if (_isPalmErasing && _palmTouchId == id)
         {
@@ -1129,11 +1254,28 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_isErasing && _touchEraserId == id)
         {
+            double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
             UpdateMonotonicEraserRadius(
-                CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius, 185.0));
-            RenderEraserCursor(logicalPos, true, isPalm: false);
-            TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
-            _lastEraserPos = logicalPos;
+                CalculateAreaDrivenRadius(tp.Bounds.Width, tp.Bounds.Height, Settings.EraserRadius / zoom, 185.0));
+            var intermediates = e.GetIntermediateTouchPoints(this);
+            if (intermediates.Count > 0)
+            {
+                Point lastLog = _lastEraserPos;
+                for (int i = 0; i < intermediates.Count; i++)
+                {
+                    Point pLog = ToLogical(intermediates[i].Position);
+                    TryEraseSegment(lastLog, pLog, _activeEraserRadius);
+                    lastLog = pLog;
+                }
+                RenderEraserCursor(lastLog, true, isPalm: false);
+                _lastEraserPos = lastLog;
+            }
+            else
+            {
+                RenderEraserCursor(logicalPos, true, isPalm: false);
+                TryEraseSegment(_lastEraserPos, logicalPos, _activeEraserRadius);
+                _lastEraserPos = logicalPos;
+            }
             e.Handled = true;
             return;
         }
@@ -1178,28 +1320,44 @@ public sealed class SeewoInkCanvas : FrameworkElement
             double zoomSens = Math.Clamp(Settings.TwoFingerZoomSensitivity, 0.30, 2.50);
             double panSens = Math.Clamp(Settings.TwoFingerPanSensitivity, 0.30, 2.50);
 
-            // 双指捏合放大/缩小（以双指中点为锚点，背景与笔迹同步缩放，灵敏度可调）
+            // 双指捏合放大/缩小 + 平移一次原子提交（消除双重重排抖动，提升跟手度）
+            double targetZoom = CurrentPage.ZoomFactor;
             if (_lastTwoFingerDist > 8.0)
             {
                 double rawRatio = dist / _lastTwoFingerDist;
                 double scaleDelta = Math.Pow(rawRatio, zoomSens);
-                if (Math.Abs(scaleDelta - 1.0) > 0.004)
-                {
-                    SetZoom(CurrentPage.ZoomFactor * scaleDelta, mid);
-                    _lastTwoFingerDist = dist;
-                }
+                if (Math.Abs(scaleDelta - 1.0) > 0.0025)
+                    targetZoom = CurrentPage.ZoomFactor * scaleDelta;
             }
+            _lastTwoFingerDist = dist;
 
             Vector delta = mid - _lastTwoFingerMid;
             _lastTwoFingerMid = mid;
-            if (delta.Length > 0.2)
-                ApplyPanDelta(delta * panSens, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed);
+            Vector panDelta = delta.Length > 0.15 ? delta * panSens : default;
+            ApplyZoomAndPan(targetZoom, mid, panDelta, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed);
+            e.Handled = true;
+            return;
+        }
+
+        if (_twoFingerAbsorbedTouchId == id)
+        {
             e.Handled = true;
             return;
         }
 
         if (_multiTouchStrokes.TryGetValue(id, out var stroke))
         {
+            // 修复：长按识别成图形后，在多指笔迹分支也直接联动图形尺寸与角度调整
+            if (stroke.IsShape && stroke.IsRecognizedByHold)
+            {
+                Point snapped = SnapToExistingShapeVertex(logicalPos, stroke, out bool didSnap);
+                SeewoStrokeAlgorithm.UpdateRecognizedShapeDrag(stroke, snapped, Settings.ShapeRecognition.SnapAxis);
+                RenderEndpointSnapIndicator(snapped, didSnap);
+                RenderActiveLayer();
+                e.Handled = true;
+                return;
+            }
+
             var intermediates = e.GetIntermediateTouchPoints(this);
             bool appendedAny = false;
             Point lastPos = logicalPos;
@@ -1233,8 +1391,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             if (appendedAny)
             {
+                stroke.EndDwellMs = 0;
                 SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
                 RenderActiveLayer();
+            }
+            else if (stroke.RawPoints.Count >= 3 && !stroke.IsShape &&
+                     stroke.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.Laser)
+            {
+                double dwell = Math.Max(0, strokeNowMs - stroke.RawPoints[^1].TimestampMs);
+                if (dwell > 55.0 && Math.Abs(dwell - stroke.EndDwellMs) >= 35.0)
+                {
+                    stroke.EndDwellMs = dwell;
+                    SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
+                    RenderActiveLayer();
+                }
             }
 
             if (_touchHoldStrokeId == id && _multiTouchStrokes.Count == 1)
@@ -1316,10 +1486,39 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
+        if (_twoFingerAbsorbedTouchId == id)
+        {
+            _twoFingerAbsorbedTouchId = null;
+            ReleaseTouchCapture(device);
+            return;
+        }
+
+        if (_cursorPanTouchId == id)
+        {
+            _cursorPanTouchId = null;
+            ReleaseTouchCapture(device);
+            return;
+        }
+
         if (_isTwoFingerPanning)
         {
             if (_activeTouchPoints.Count < 2)
+            {
                 _isTwoFingerPanning = false;
+                if (_activeTouchPoints.Count == 1)
+                {
+                    int remId = _activeTouchPoints.Keys.First();
+                    if (ToolMode == ToolMode.Cursor)
+                    {
+                        _cursorPanTouchId = remId;
+                        _lastCursorPanPos = _activeTouchPoints[remId];
+                    }
+                    else
+                    {
+                        _twoFingerAbsorbedTouchId = remId;
+                    }
+                }
+            }
             ReleaseTouchCapture(device);
             return;
         }
@@ -1334,6 +1533,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             if (!canceled && finished.RawPoints.Count > 0)
             {
+                if (!finished.IsShape)
+                    finished.EndDwellMs = Math.Max(0, _clock.Elapsed.TotalMilliseconds - finished.RawPoints[^1].TimestampMs);
                 if (Settings.EnablePenEndpointSnap &&
                     !finished.IsShape &&
                     finished.PenStyle != PenStyle.Highlighter &&
@@ -1372,10 +1573,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private double ComputePalmRadiusFromSize(double width, double height)
     {
-        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         double maxR = Math.Clamp(185.0 * Settings.PalmEraserSensitivity, 120.0, 340.0);
         double r = (Math.Max(width, height) * 0.5) / zoom;
-        return Math.Clamp(r, Math.Max(Settings.EraserRadius, 28.0), maxR);
+        return Math.Clamp(r, Math.Max(Settings.EraserRadius / zoom, 24.0 / zoom), maxR);
     }
 
     private void UpdateMonotonicEraserRadius(double targetRadius)
@@ -1494,12 +1695,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private double CalculateAreaDrivenRadius(double contactW, double contactH, double minRadius, double maxRadius, double sensitivity = 1.0)
     {
-        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         double sens = Math.Clamp(sensitivity, 0.50, 2.40);
         double areaR = Math.Sqrt(Math.Max(0, contactW * contactH) / Math.PI) * 0.95 * sens;
         double maxR = Math.Max(contactW, contactH) * 0.50 * sens;
         double logicalR = Math.Max(areaR, maxR) / zoom;
-        double scaledMax = Math.Clamp(maxRadius * sens, 120.0, 340.0);
+        double scaledMax = Math.Clamp(maxRadius * sens, 120.0, 340.0) / zoom;
         return Math.Clamp(logicalR, minRadius, scaledMax);
     }
 
@@ -1716,8 +1917,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
-        if (e.StylusDevice != null || ToolMode == ToolMode.Cursor || _isPalmErasing || _isSideButtonPanning)
+        if (e.StylusDevice != null || _isPalmErasing || _isSideButtonPanning)
             return;
+
+        if (ToolMode == ToolMode.Cursor)
+        {
+            if (IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive)
+            {
+                _isCursorPanning = true;
+                _lastCursorPanPos = e.GetPosition(this);
+                CaptureMouse();
+                e.Handled = true;
+            }
+            return;
+        }
 
         BeginInput(SnapAndToLogical(e.GetPosition(this), true), 0.5);
         CaptureMouse();
@@ -1752,6 +1965,21 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
+        if (_isCursorPanning)
+        {
+            Point screenPos = e.GetPosition(this);
+            double panSens = Math.Clamp(Settings.TwoFingerPanSensitivity, 0.30, 2.50);
+            Vector delta = (screenPos - _lastCursorPanPos) * panSens;
+            _lastCursorPanPos = screenPos;
+            if (delta.Length > 0.15)
+                ApplyPanDelta(delta, forceFreePan: CurrentPage.ZoomFactor > 1.02 || IsPanAllowed || !IsScrollDocumentActive);
+            e.Handled = true;
+            return;
+        }
+
+        if (ToolMode == ToolMode.Cursor)
+            return;
+
         Point rawScreen = e.GetPosition(this);
         Point pos = ToLogical(rawScreen);
 
@@ -1779,7 +2007,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonUp(e);
-        if (e.StylusDevice != null || !IsAnyInputActive || _isRightButtonErasing)
+        if (e.StylusDevice != null || _isRightButtonErasing)
+            return;
+
+        if (_isCursorPanning)
+        {
+            _isCursorPanning = false;
+            ReleaseMouseCapture();
+            e.Handled = true;
+            return;
+        }
+
+        if (!IsAnyInputActive)
             return;
 
         EndInput();
@@ -1821,7 +2060,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (!enabled || CurrentPage.Strokes.Count == 0)
             return pos;
 
-        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         double threshold = Math.Clamp(Settings.EndpointSnapDistancePx, 4.0, 22.0) / Math.Max(zoom, 1.0);
         Point best = pos;
         double bestDist = threshold;
@@ -1865,7 +2104,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         using var dc = _overlayLayer.RenderOpen();
         if (!show) return;
-        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         dc.DrawEllipse(_lassoSelectFillBrush, _lassoHandlePen, snappedPt, 9.5 * invZoom, 9.5 * invZoom);
         dc.DrawEllipse(_lassoAccentBrush, null, snappedPt, 2.8 * invZoom, 2.8 * invZoom);
     }
@@ -1878,7 +2117,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         // 若处于「画函数点选已有坐标系原点 O 合并」模式，点击任意坐标系原点 O 直接合并绘入
         if (_pendingFunctionMergeBuilder != null)
         {
-            double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+            double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
             double hitR = 42.0 / z;
             InkStrokeData? hitAxes = null;
             double bestDist = hitR;
@@ -1920,7 +2159,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (ToolMode == ToolMode.Lasso)
         {
-            double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+            double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
             double shapeHitR = 18.0 / zoom;
 
             // 0. 若当前选中的是坐标系或函数曲线，点击画布上另一个坐标系的原点 O 直接对齐合并坐标系！
@@ -2025,7 +2264,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             _isErasing = true;
             _eraserDidRemoveAny = false;
-            _activeEraserRadius = Settings.EraserRadius;
+            double zEra = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+            _activeEraserRadius = Settings.EraserRadius / zEra;
             _lastEraserPos = pos;
             RenderEraserCursor(pos, true, isPalm: false);
             TryEraseSegment(pos, pos, _activeEraserRadius);
@@ -2189,30 +2429,34 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             _lassoTapCandidate = false;
             Vector delta = pos - _lastSelectionDragPos;
-            if (delta.Length > 0.5)
+            if (delta.Length > 0.4)
             {
+                if (!_isLassoGpuDragActive)
+                {
+                    _isLassoGpuDragActive = true;
+                    _lassoDragTotalDelta = default;
+                    _activeLassoGpuTransform.Matrix = Matrix.Identity;
+                    if (_selectedStrokes.Count > 0)
+                    {
+                        RenderCommittedLayerExcluding(new HashSet<InkStrokeData>(_selectedStrokes));
+                        RenderSelectedStrokesToActiveLayer();
+                    }
+                }
+
+                _selectionMovedOnce = true;
+                _lassoDragTotalDelta += delta;
                 if (_selectedStrokes.Count > 0)
                 {
-                    if (!_selectionMovedOnce)
-                    {
-                        CurrentPage.SaveUndoSnapshot();
-                        _selectionMovedOnce = true;
-                    }
-                    foreach (var s in _selectedStrokes)
-                        SeewoStrokeAlgorithm.TranslateStroke(s, delta);
-                    RenderCommittedLayer();
-                }
-                else
-                {
-                    _selectionMovedOnce = true;
+                    _activeLassoGpuTransform.Matrix = new Matrix(1, 0, 0, 1, _lassoDragTotalDelta.X, _lassoDragTotalDelta.Y);
                 }
 
                 for (int i = 0; i < _committedLassoLoop.Count; i++)
                     _committedLassoLoop[i] += delta;
                 if (!_lastLassoRect.IsEmpty)
                     _lastLassoRect.Offset(delta);
+                if (!_selectionBounds.IsEmpty)
+                    _selectionBounds.Offset(delta);
                 _lastSelectionDragPos = pos;
-                RecomputeSelectionBounds();
                 RenderLassoOverlay();
                 if (_isLassoBubbleVisible)
                     SelectionChanged?.Invoke(this, HasSelection);
@@ -2286,7 +2530,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             Point effectivePos = pos;
             if (Settings.EnablePenEndpointSnap && _activeStroke.PenStyle != PenStyle.Laser && _activeStroke.RawPoints.Count >= 14)
             {
-                double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+                double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
                 double snapR = Math.Clamp(Settings.EndpointSnapDistancePx, 4.0, 22.0) / Math.Max(zoom, 1.0);
                 Point startPt = _activeStroke.RawPoints[0].Position;
                 if (Distance(pos, startPt) <= snapR)
@@ -2306,6 +2550,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             double nowMs = _clock.Elapsed.TotalMilliseconds;
             if (SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, effectivePos, nowMs, pressure))
             {
+                _activeStroke.EndDwellMs = 0;
                 if (_activeStroke.PenStyle == PenStyle.Laser)
                 {
                     // O(1) 分段烘焙渲染：只重算末尾 ≤36 个点的笔尾，画再长也不卡顿
@@ -2319,6 +2564,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 {
                     SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
                     RenderActiveLayer();
+                }
+            }
+            else if (_activeStroke.RawPoints.Count >= 3 &&
+                     _activeStroke.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.Laser)
+            {
+                double dwell = Math.Max(0, nowMs - _activeStroke.RawPoints[^1].TimestampMs);
+                if (dwell > 55.0 && Math.Abs(dwell - _activeStroke.EndDwellMs) >= 35.0)
+                {
+                    _activeStroke.EndDwellMs = dwell;
+                    if (_activeStroke.PenStyle != PenStyle.Laser)
+                    {
+                        SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+                        RenderActiveLayer();
+                    }
                 }
             }
         }
@@ -2371,6 +2630,27 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isDraggingSelection)
         {
             _isDraggingSelection = false;
+            bool wasGpuDragging = _isLassoGpuDragActive;
+            Vector totalDelta = _lassoDragTotalDelta;
+            _isLassoGpuDragActive = false;
+            _lassoDragTotalDelta = default;
+            _activeLassoGpuTransform.Matrix = Matrix.Identity;
+
+            if (wasGpuDragging)
+            {
+                ClearVisual(_activeLayer);
+                if (_selectedStrokes.Count > 0 && totalDelta.Length > 0.1)
+                {
+                    CurrentPage.SaveUndoSnapshot();
+                    foreach (var s in _selectedStrokes)
+                        SeewoStrokeAlgorithm.TranslateStroke(s, totalDelta);
+                    _selectionMovedOnce = true;
+                }
+                RecomputeSelectionBounds();
+                RenderCommittedLayer();
+                RenderLassoOverlay();
+            }
+
             if (_lassoTapCandidate && !_selectionMovedOnce)
             {
                 _lassoTapCandidate = false;
@@ -2456,6 +2736,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isDrawing = false;
         var finished = _activeStroke;
         _activeStroke = null;
+        if (!finished.IsShape && finished.RawPoints.Count > 0)
+            finished.EndDwellMs = Math.Max(0, _clock.Elapsed.TotalMilliseconds - finished.RawPoints[^1].TimestampMs);
         if (finished.PenStyle != PenStyle.Laser)
             ClearVisual(_activeLayer);
 
@@ -2614,7 +2896,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void TryEraseSegment(Point p0, Point p1, double radius)
     {
         bool changed = false;
-        double effectiveRadius = Math.Max(4.0, radius * 0.84);
+        double effectiveRadius = Math.Max(3.0, radius);
 
         if (Settings.EraserMode == EraserMode.VectorSplit)
         {
@@ -2635,7 +2917,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             for (int i = CurrentPage.Strokes.Count - 1; i >= 0; i--)
             {
-                if (SeewoStrokeAlgorithm.HitTestStroke(CurrentPage.Strokes[i], p1, effectiveRadius))
+                if (SeewoStrokeAlgorithm.HitTestStrokeSegment(CurrentPage.Strokes[i], p0, p1, effectiveRadius))
                 {
                     if (!_eraserDidRemoveAny)
                     {
@@ -3214,14 +3496,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return p;
     }
 
+    private (Brush Accent, int InvZoomKey) _cachedLassoPenKey;
+    private Pen? _cachedSelectPen;
+    private Pen? _cachedDashedBoxPen;
+    private Pen? _cachedSolidEditPen;
+    private Pen? _cachedHandlePen;
+
     private void RenderLassoOverlay()
     {
         using var dc = _overlayLayer.RenderOpen();
-        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
-        Pen selectPen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, LassoSilkyDash, roundCaps: true);
-        Pen dashedBoxPen = CreateFrozenPen(_lassoAccentBrush, 1.4 * invZoom, LassoSilkyDash, roundCaps: true);
-        Pen solidEditPen = CreateFrozenPen(_lassoAccentBrush, 1.35 * invZoom, null, roundCaps: true);
-        Pen handlePen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, null, roundCaps: true);
+        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        int invKey = (int)Math.Round(invZoom * 1000.0);
+        if (_cachedSelectPen == null || !Equals(_cachedLassoPenKey.Accent, _lassoAccentBrush) || _cachedLassoPenKey.InvZoomKey != invKey)
+        {
+            _cachedLassoPenKey = (_lassoAccentBrush, invKey);
+            _cachedSelectPen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, LassoSilkyDash, roundCaps: true);
+            _cachedDashedBoxPen = CreateFrozenPen(_lassoAccentBrush, 1.4 * invZoom, LassoSilkyDash, roundCaps: true);
+            _cachedSolidEditPen = CreateFrozenPen(_lassoAccentBrush, 1.35 * invZoom, null, roundCaps: true);
+            _cachedHandlePen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, null, roundCaps: true);
+        }
+        Pen selectPen = _cachedSelectPen;
+        Pen dashedBoxPen = _cachedDashedBoxPen!;
+        Pen solidEditPen = _cachedSolidEditPen!;
+        Pen handlePen = _cachedHandlePen!;
 
         if (_isLassoSelecting)
         {
@@ -3704,7 +4001,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void RenderPickAxesOriginOverlay()
     {
         using var dc = _overlayLayer.RenderOpen();
-        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, 3.50);
+        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
         foreach (var s in CurrentPage.Strokes)
         {
             if (s.ShapeMode != ToolMode.ShapeAxes)
@@ -3727,21 +4024,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private void RenderEraserCursor(Point pos, bool active, bool isPalm)
     {
         using var dc = _overlayLayer.RenderOpen();
-        double r = (active || isPalm) ? _activeEraserRadius : Settings.EraserRadius;
+        double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        double r = Math.Max(3.0, (active || isPalm) ? _activeEraserRadius : (Settings.EraserRadius / z));
 
-        // 竖向方形板擦形状（随触控接触面积实时等比缩放，透明磨砂本体 + 主题色边框 + 竖向握持线）
-        double w = r * 1.32;
-        double h = r * 2.08;
-        double corner = Math.Clamp(r * 0.22, 4.0, 14.0);
-        Rect rect = new(pos.X - w * 0.5, pos.Y - h * 0.5, w, h);
-
-        dc.DrawRoundedRectangle(active ? EraserActiveFillBrush : EraserIdleFillBrush, active ? _eraserOuterPen : _eraserIdleOuterPen, rect, corner, corner);
-        if (w > 14.0 && h > 18.0)
+        // 精准圆形擦除边界与实际命中半径 r 1:1 完全一致，内部叠加小巧居中板擦准星，指哪擦哪
+        dc.DrawEllipse(active ? EraserActiveFillBrush : EraserIdleFillBrush, active ? _eraserOuterPen : _eraserIdleOuterPen, pos, r, r);
+        if (r > 7.0)
         {
-            Rect inner = new(rect.Left + 2.0, rect.Top + 2.0, rect.Width - 4.0, rect.Height - 4.0);
-            dc.DrawRoundedRectangle(null, EraserInnerRimPen, inner, Math.Max(2.0, corner - 1.5), Math.Max(2.0, corner - 1.5));
-            double bandX = rect.Left + w * 0.34;
-            dc.DrawLine(EraserInnerRimPen, new Point(bandX, rect.Top + 4.0), new Point(bandX, rect.Bottom - 4.0));
+            dc.DrawEllipse(null, EraserInnerRimPen, pos, r - 2.0, r - 2.0);
+            double cross = Math.Clamp(r * 0.28, 3.0, 8.0);
+            dc.DrawLine(EraserInnerRimPen, new Point(pos.X - cross, pos.Y), new Point(pos.X + cross, pos.Y));
+            dc.DrawLine(EraserInnerRimPen, new Point(pos.X, pos.Y - cross), new Point(pos.X, pos.Y + cross));
         }
     }
 
