@@ -781,6 +781,12 @@ public partial class MainWindow : Window
 
         if (_settings.AutoCheckUpdateOnStartup)
             _ = CheckForUpdateOnStartupAsync();
+
+        var dfEnv = AppDataPaths.GetEnvironmentInfo();
+        if (dfEnv.WasAutoRecoveredFromVault)
+            ShowToast($"已从 {dfEnv.DataDriveRoot} 自动恢复全部设置与教学数据（抗 C 盘还原）");
+        else if (dfEnv.IsDeepFreezeDetected && dfEnv.IsDataOnSystemDrive)
+            ShowToast("检测到 C 盘还原保护，建议在「设置 → 系统」一键迁移至 D 盘");
     }
 
     private async Task CheckForUpdateOnStartupAsync()
@@ -1854,10 +1860,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            string dir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
-                "SeewoInkBoard",
-                "AutoSave");
+            string dir = AppDataPaths.AutoSnapshotsDir;
             Directory.CreateDirectory(dir);
             string file = System.IO.Path.Combine(dir, $"Board_{DateTime.Now:yyyyMMdd_HHmmss}.png");
 

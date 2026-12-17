@@ -15,12 +15,9 @@ namespace SeewoInkBoard.Services;
 /// </summary>
 public static class InkArchiveService
 {
-    public static readonly string AutosaveDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SeewoInkBoard",
-        "Autosave");
+    public static string AutosaveDir => AppDataPaths.AutosaveDir;
 
-    private static readonly string LatestSessionFile = Path.Combine(AutosaveDir, "session_latest.seewoink");
+    private static string LatestSessionFile => Path.Combine(AutosaveDir, "session_latest.seewoink");
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {

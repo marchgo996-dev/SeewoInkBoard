@@ -16,10 +16,7 @@ public sealed class StickerItem
 /// </summary>
 public static class StickerLibraryService
 {
-    private static readonly string RootDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SeewoInkBoard",
-        "Stickers");
+    private static string RootDir => AppDataPaths.StickersDir;
 
     private static readonly string[] DefaultFolders = ["常用贴纸", "学科图表", "课堂印章"];
 

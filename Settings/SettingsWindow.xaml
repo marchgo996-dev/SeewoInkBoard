@@ -1474,13 +1474,19 @@
                                         </StackPanel>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,12"/>
-                                    <TextBlock Text="配置文件迁移、备份与冰点还原适配" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                                    <TextBlock x:Name="PortableConfigStatusText" Text="当前配置保存位置：C 盘用户目录（若机房装有冰点还原 C 盘保护，请切换为绿色便携配置并把本软件放在非还原盘如 D 盘）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                    <TextBlock Text="C 盘冰点还原深度适配与全量数据迁移" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="PortableConfigStatusText" Text="正在检测磁盘与还原保护状态..." Foreground="{DynamicResource TextMutedBrush}" FontSize="11" TextWrapping="Wrap" LineHeight="16" Margin="0,0,0,4"/>
+                                    <TextBlock x:Name="DeepFreezeStartupStatusText" Text="开机自启状态：检测中..." Foreground="{DynamicResource AccentBrush}" FontSize="11" TextWrapping="Wrap" Margin="0,0,0,8"/>
                                     <UniformGrid Columns="4">
                                         <Button Content="导出配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnExportConfig_Click"/>
                                         <Button Content="导入配置 (.json)" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnImportConfig_Click"/>
-                                        <Button x:Name="BtnPortableConfigToggle" Content="便携配置 (存D盘)" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnTogglePortableConfig_Click"/>
-                                        <Button Content="打开配置目录" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnOpenConfigDir_Click"/>
+                                        <Button x:Name="BtnPortableConfigToggle" Content="便携模式 (程序目录)" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnTogglePortableConfig_Click"/>
+                                        <Button Content="打开数据目录" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnOpenConfigDir_Click"/>
+                                    </UniformGrid>
+                                    <UniformGrid Columns="3" Margin="0,6,0,0">
+                                        <Button x:Name="BtnMigrateAppToNonC" Content="🚀 迁移程序+数据到非C盘" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" FontWeight="SemiBold" Padding="8,8" Click="BtnMigrateAppToNonC_Click"/>
+                                        <Button x:Name="BtnMigrateDataToVault" Content="🛡 仅迁移数据到非C盘" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnMigrateDataToVault_Click"/>
+                                        <Button x:Name="BtnExportStartupScript" Content="📜 导出解冻自启脚本" Style="{StaticResource PillButtonStyle}" Padding="8,8" Click="BtnExportStartupScript_Click"/>
                                     </UniformGrid>
                                 </StackPanel>
                             </Border>

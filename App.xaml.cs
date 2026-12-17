@@ -10,10 +10,7 @@ namespace SeewoInkBoard;
 
 public partial class App : Application
 {
-    private static readonly string ForceSwFlagPath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SeewoInkBoard",
-        "force_sw.flag");
+    private static string ForceSwFlagPath => Services.AppDataPaths.ForceSwFlagFile;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -68,12 +65,16 @@ public partial class App : Application
     private static void LogCrash(Exception ex)
     {
         string entry = $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {ex}\n\n";
+        string? routedDir = null;
+        try { routedDir = Services.AppDataPaths.DataRoot; } catch { }
         foreach (string dir in new[]
         {
+            routedDir ?? string.Empty,
             AppContext.BaseDirectory,
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SeewoInkBoard")
         })
         {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
             try
             {
                 Directory.CreateDirectory(dir);

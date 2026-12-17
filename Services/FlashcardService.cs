@@ -25,10 +25,7 @@ public sealed class FlashcardDeck
 /// </summary>
 public static class FlashcardService
 {
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SeewoInkBoard",
-        "flashcards.json");
+    private static string StorePath => AppDataPaths.FlashcardsFile;
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -58,10 +55,7 @@ public static class FlashcardService
     {
         try
         {
-            string? dir = Path.GetDirectoryName(StorePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-            File.WriteAllText(StorePath, JsonSerializer.Serialize(decks, JsonOpts));
+            AppDataPaths.WriteAllTextAtomic(StorePath, JsonSerializer.Serialize(decks, JsonOpts));
         }
         catch { }
     }

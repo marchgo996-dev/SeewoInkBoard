@@ -881,10 +881,7 @@ public partial class SettingsWindow : Window
     {
         try
         {
-            string dir = System.IO.Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.MyPictures),
-                "SeewoInkBoard",
-                "AutoSave");
+            string dir = Services.AppDataPaths.AutoSnapshotsDir;
             System.IO.Directory.CreateDirectory(dir);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true });
         }
@@ -899,6 +896,16 @@ public partial class SettingsWindow : Window
         {
             _settings.RunAtWindowsStartup = want;
             NotifyChanged();
+            SyncPortableConfigStatus();
+            var env = Services.AppDataPaths.GetEnvironmentInfo();
+            if (want && env.IsDeepFreezeDetected)
+            {
+                ThemedMessageBox.Show(this,
+                    $"已写入开机自启项。由于检测到「{env.DetectedProtectionName}」，若当前处于冻结状态，C 盘重启后注册表将被还原。\n\n请在机房管理员【解冻期】运行一次「📜 导出解冻自启脚本」或在解冻后重新打开此开关，即可永久开机自启。",
+                    "冰点还原开机自启提示",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Information);
+            }
         }
         else
         {
@@ -966,11 +973,42 @@ public partial class SettingsWindow : Window
 
     private void SyncPortableConfigStatus()
     {
-        bool portable = Services.SettingsPersistence.IsUsingPortableConfig;
-        BtnPortableConfigToggle.Content = portable ? "切回默认 (C盘)" : "便携配置 (存程序目录)";
-        PortableConfigStatusText.Text = portable
-            ? $"当前已启用绿色便携配置：{Services.SettingsPersistence.PortableConfigFile}（若软件放在 D 盘等非冰点盘，重启/还原后配置永不丢失）"
-            : "当前配置保存位置：C 盘用户目录（若机房装有冰点还原 C 盘保护，请切换为便携配置并把本软件放到 D 盘等未还原分区）";
+        var env = Services.AppDataPaths.GetEnvironmentInfo();
+        BtnPortableConfigToggle.Content = env.IsPortableMode ? "切回默认目录" : "启用程序目录便携";
+
+        string protText = env.IsDeepFreezeDetected
+            ? $"已检测到还原环境：{env.DetectedProtectionName}"
+            : "未检测到活跃还原驱动";
+        string modeDesc = env.IsPortableMode
+            ? (env.IsAppOnSystemDrive
+                ? "绿色便携模式（程序与全部数据在 C 盘同目录，建议一键迁移至 D 盘彻底抗还原）"
+                : $"非系统盘绿色便携（程序与数据均在 {env.AppDriveRoot}，完全免疫 C 盘冰点还原）")
+            : (env.IsAutoRedirectedToVault
+                ? $"非 C 盘保险库模式（程序在 {env.AppDriveRoot}，全部配置/贴纸/闪卡/笔迹自动保存在 {env.DataRoot}，免疫 C 盘还原）"
+                : $"默认 C 盘模式（全部数据当前保存在 {env.DataRoot}；若开启 C 盘还原，重启将会丢失）");
+
+        string drivesHint = env.AvailableNonSystemDrives.Count > 0
+            ? $"可用非系统盘：{string.Join("、", env.AvailableNonSystemDrives)}"
+            : "未检测到其它可写本地磁盘（可使用 U 盘或仅迁移配置导出）";
+
+        PortableConfigStatusText.Text = $"{protText} · {modeDesc}\n包含设置、贴纸库、闪卡、自动保存、计分板与自选色板 · {drivesHint}";
+
+        bool regOn = Services.SettingsPersistence.IsWindowsStartupRegistered(out string? regCmd);
+        if (regOn)
+        {
+            DeepFreezeStartupStatusText.Text = env.IsDeepFreezeDetected
+                ? $"开机自启：已写入注册表（{regCmd}）— 注意：若当前为冰点冻结状态，重启会失效，需在解冻期执行自启脚本"
+                : $"开机自启：已启用（{regCmd}）";
+        }
+        else
+        {
+            DeepFreezeStartupStatusText.Text = env.IsDeepFreezeDetected
+                ? "开机自启：未生效（若因 C 盘还原失效，迁移至非 C 盘后可在冰点解冻期运行「导出解冻自启脚本」永久恢复）"
+                : "开机自启：未启用";
+        }
+
+        BtnMigrateAppToNonC.IsEnabled = env.AvailableNonSystemDrives.Count > 0;
+        BtnMigrateDataToVault.IsEnabled = env.AvailableNonSystemDrives.Count > 0;
     }
 
     private void BtnTogglePortableConfig_Click(object sender, RoutedEventArgs e)
@@ -979,16 +1017,142 @@ public partial class SettingsWindow : Window
         {
             Services.SettingsPersistence.DisablePortableConfig(_settings);
             SyncPortableConfigStatus();
-            ThemedMessageBox.Show(this, "已切回系统用户目录配置。", "配置存储位置", MessageBoxButton.OK, MessageBoxImage.Information);
+            ThemedMessageBox.Show(this, $"已关闭程序目录便携模式。\n当前数据目录：{Services.AppDataPaths.DataRoot}", "配置存储位置", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         else if (Services.SettingsPersistence.EnablePortableConfig(_settings))
         {
             SyncPortableConfigStatus();
-            ThemedMessageBox.Show(this, $"已启用程序目录便携配置：\n{Services.SettingsPersistence.PortableConfigFile}\n把软件放在 D 盘等未还原盘即可抵抗 C 盘冰点还原！", "便携配置已开启", MessageBoxButton.OK, MessageBoxImage.Information);
+            var env = Services.AppDataPaths.GetEnvironmentInfo();
+            string tip = env.IsAppOnSystemDrive
+                ? "注意：当前程序仍在 C 盘，建议再点击「🚀 迁移程序+数据到非C盘」以彻底免疫 C 盘冰点还原。"
+                : "当前程序已在非还原盘运行，重启后全部数据与设置永不丢失！";
+            ThemedMessageBox.Show(this, $"已启用程序目录便携模式：\n配置：{Services.SettingsPersistence.PortableConfigFile}\n数据：{Services.AppDataPaths.DataRoot}\n\n{tip}", "便携模式已开启", MessageBoxButton.OK, MessageBoxImage.Information);
         }
         else
         {
-            ThemedMessageBox.Show(this, "当前程序目录没有写入权限（如在 C:\\Program Files 下），请将 InkFlow 绿色版放在 D 盘目录后再开启便携配置。", "写入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+            ThemedMessageBox.Show(this, "当前程序目录没有写入权限（如在 C:\\Program Files 下），请点击「🚀 迁移程序+数据到非C盘」将软件整体迁至 D 盘。", "写入失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void BtnMigrateAppToNonC_Click(object sender, RoutedEventArgs e)
+    {
+        string defaultRoot = Services.AppDataPaths.GetFirstRecommendedNonSystemRoot()
+            ?? System.IO.Path.GetPathRoot(Environment.SystemDirectory)
+            ?? @"C:\";
+        var dlg = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "选择非 C 盘目标位置（将自动建立 InkFlow 便携文件夹）",
+            InitialDirectory = defaultRoot
+        };
+        if (dlg.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dlg.FolderName))
+            return;
+
+        string chosen = dlg.FolderName.TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+        string folderName = System.IO.Path.GetFileName(chosen);
+        string targetAppDir = string.Equals(folderName, "InkFlow", StringComparison.OrdinalIgnoreCase)
+            || System.IO.File.Exists(System.IO.Path.Combine(chosen, "InkFlow.exe"))
+            ? chosen
+            : System.IO.Path.Combine(chosen + (chosen.EndsWith(':') ? "\\" : ""), "InkFlow");
+
+        if (!Services.AppDataPaths.MigrateAppAndDataToFolder(targetAppDir, _settings, updateDesktopShortcut: true, out string targetExePath, out string error))
+        {
+            ThemedMessageBox.Show(this, $"迁移失败：{error}", "迁移程序到非 C 盘", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var choice = ThemedMessageBox.Show(this,
+            $"已成功将 InkFlow 主程序与全部数据（设置、贴纸库、闪卡、自动保存、计分板、自选色板）迁移至：\n{targetAppDir}\n桌面快捷方式已同步指向新位置。\n\n是否立即启动新位置的 InkFlow 并关闭当前实例？",
+            "一键迁移完成",
+            MessageBoxButton.YesNo,
+            MessageBoxImage.Question);
+
+        if (choice == MessageBoxResult.Yes && System.IO.File.Exists(targetExePath))
+        {
+            try
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+                {
+                    FileName = targetExePath,
+                    WorkingDirectory = targetAppDir,
+                    UseShellExecute = true
+                });
+                Application.Current.Shutdown();
+            }
+            catch (Exception ex)
+            {
+                ThemedMessageBox.Show(this, $"未能自动启动新程序，请手动双击运行：\n{targetExePath}\n原因：{ex.Message}", "启动提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+        }
+    }
+
+    private void BtnMigrateDataToVault_Click(object sender, RoutedEventArgs e)
+    {
+        string defaultRoot = Services.AppDataPaths.GetFirstRecommendedNonSystemRoot()
+            ?? System.IO.Path.GetPathRoot(Environment.SystemDirectory)
+            ?? @"C:\";
+        var dlg = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "选择非 C 盘位置用于保存全部教学数据（自动创建 InkFlowData 保险库）",
+            InitialDirectory = defaultRoot
+        };
+        if (dlg.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dlg.FolderName))
+            return;
+
+        if (!Services.AppDataPaths.MigrateDataOnlyToVault(dlg.FolderName, _settings, out string resolvedVaultDir, out string error))
+        {
+            ThemedMessageBox.Show(this, $"数据迁移失败：{error}", "迁移数据到非 C 盘", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        SyncPortableConfigStatus();
+        ThemedMessageBox.Show(this,
+            $"已启用非 C 盘数据保险库：\n{resolvedVaultDir}\n\n即使机房 C 盘冰点还原重置桌面或重装回当前版本，下次打开软件时仍会自动从该目录无感恢复您的全部配置、贴纸、闪卡与笔迹！",
+            "数据保险库已就绪",
+            MessageBoxButton.OK,
+            MessageBoxImage.Information);
+    }
+
+    private void BtnExportStartupScript_Click(object sender, RoutedEventArgs e)
+    {
+        var env = Services.AppDataPaths.GetEnvironmentInfo();
+        string recommendedExe = System.Diagnostics.Process.GetCurrentProcess().MainModule?.FileName
+            ?? System.IO.Path.Combine(AppContext.BaseDirectory, "InkFlow.exe");
+
+        // 若当前程序在 C 盘，优先探测是否已存在迁移到非 C 盘的 InkFlow.exe
+        if (env.IsAppOnSystemDrive)
+        {
+            foreach (string drive in env.AvailableNonSystemDrives)
+            {
+                string cand1 = System.IO.Path.Combine(drive, "InkFlow", "InkFlow.exe");
+                string cand2 = System.IO.Path.Combine(drive, "Programs", "InkFlow", "InkFlow.exe");
+                if (System.IO.File.Exists(cand1)) { recommendedExe = cand1; break; }
+                if (System.IO.File.Exists(cand2)) { recommendedExe = cand2; break; }
+            }
+        }
+
+        string? initialDir = env.AvailableNonSystemDrives.Count > 0 ? env.AvailableNonSystemDrives[0] : null;
+        var dlg = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出冰点还原解冻期开机自启配置脚本",
+            Filter = "Windows 批处理脚本 (*.bat)|*.bat",
+            FileName = "InkFlow_解冻期配置开机自启.bat",
+            InitialDirectory = initialDir ?? AppContext.BaseDirectory
+        };
+        if (dlg.ShowDialog(this) != true)
+            return;
+
+        try
+        {
+            Services.AppDataPaths.GenerateThawedStartupScript(dlg.FileName, recommendedExe);
+            ThemedMessageBox.Show(this,
+                $"已生成脚本：{dlg.FileName}\n\n目标自启程序：{recommendedExe}\n\n使用说明：\n1. 请老师或机房管理员将电脑切换至「冰点解冻 (Thawed)」状态；\n2. 双击运行此脚本（自动写入永久自启注册表）；\n3. 重新开启冰点保护 (Frozen) 后，此后每次开机即可自动运行且不受 C 盘还原影响。",
+                "解冻自启脚本已生成",
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            ThemedMessageBox.Show(this, $"生成脚本失败：{ex.Message}", "生成失败", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

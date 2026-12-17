@@ -170,10 +170,7 @@ public partial class ColorPickerWindow : Window
         }
     }
 
-    private static readonly string CustomColorsFilePath = System.IO.Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SeewoInkBoard",
-        "custom_colors.json");
+    private static string CustomColorsFilePath => Services.AppDataPaths.CustomColorsFile;
 
     private static List<string> LoadCustomColors()
     {
@@ -200,11 +197,8 @@ public partial class ColorPickerWindow : Window
     {
         try
         {
-            string? dir = System.IO.Path.GetDirectoryName(CustomColorsFilePath);
-            if (!string.IsNullOrEmpty(dir))
-                System.IO.Directory.CreateDirectory(dir);
             string json = System.Text.Json.JsonSerializer.Serialize(list);
-            System.IO.File.WriteAllText(CustomColorsFilePath, json);
+            Services.AppDataPaths.WriteAllTextAtomic(CustomColorsFilePath, json);
         }
         catch { }
     }

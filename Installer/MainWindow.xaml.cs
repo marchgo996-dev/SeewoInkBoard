@@ -17,7 +17,29 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        InstallPathBox.Text = Path.Combine(
+        InstallPathBox.Text = ResolveDefaultInstallPath();
+    }
+
+    private static string ResolveDefaultInstallPath()
+    {
+        try
+        {
+            string sysRoot = (Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\").TrimEnd('\\');
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                if (!drive.IsReady || drive.DriveType != DriveType.Fixed)
+                    continue;
+                string root = drive.RootDirectory.FullName.TrimEnd('\\');
+                if (string.Equals(root, sysRoot, StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (drive.AvailableFreeSpace < 200L * 1024 * 1024)
+                    continue;
+                return Path.Combine(drive.RootDirectory.FullName, "InkFlow");
+            }
+        }
+        catch { }
+
+        return Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "Programs",
             "InkFlow");
@@ -96,6 +118,19 @@ public partial class MainWindow : Window
             {
                 Dispatcher.Invoke(() => InstallProgress.Value = 10 + pct * 75);
             }));
+
+            try
+            {
+                string sysRoot = (Path.GetPathRoot(Environment.SystemDirectory) ?? @"C:\").TrimEnd('\\');
+                string dstRoot = (Path.GetPathRoot(Path.GetFullPath(targetDir)) ?? sysRoot).TrimEnd('\\');
+                if (!string.Equals(dstRoot, sysRoot, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.WriteAllText(
+                        Path.Combine(targetDir, "portable.flag"),
+                        $"portable=1\ninstalled={DateTime.Now:O}\n");
+                }
+            }
+            catch { }
 
             _installedExePath = Path.Combine(targetDir, "InkFlow.exe");
 

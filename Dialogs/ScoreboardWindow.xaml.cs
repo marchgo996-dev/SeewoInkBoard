@@ -28,10 +28,7 @@ public partial class ScoreboardWindow : Window
         Color.FromRgb(20, 184, 166)   // Teal
     };
 
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "SeewoInkBoard",
-        "scoreboard.json");
+    private static string StorePath => AppDataPaths.ScoreboardFile;
 
     private List<ScoreGroupItem> _groups = new();
 
@@ -90,11 +87,8 @@ public partial class ScoreboardWindow : Window
     {
         try
         {
-            string? dir = Path.GetDirectoryName(StorePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
             string json = JsonSerializer.Serialize(_groups, new JsonSerializerOptions { WriteIndented = true });
-            File.WriteAllText(StorePath, json);
+            AppDataPaths.WriteAllTextAtomic(StorePath, json);
         }
         catch { }
     }

@@ -12,38 +12,20 @@ namespace SeewoInkBoard.Services;
 /// </summary>
 public static class SettingsPersistence
 {
-    private static readonly string ConfigDir =
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SeewoInkBoard");
-    private static readonly string LocalConfigFile = Path.Combine(ConfigDir, "settings.json");
-    public static string PortableConfigFile => Path.Combine(AppContext.BaseDirectory, "settings.json");
-    public static bool IsUsingPortableConfig => File.Exists(PortableConfigFile);
-    private static string ActiveConfigFile => IsUsingPortableConfig ? PortableConfigFile : LocalConfigFile;
-    private static readonly object _fileIoLock = new();
+    public static string PortableConfigFile => AppDataPaths.PortableSettingsFile;
+    public static bool IsUsingPortableConfig => AppDataPaths.IsPortableMode;
+    private static string ActiveConfigFile => AppDataPaths.SettingsFile;
 
     public static string GetConfigDirectory()
     {
-        if (IsUsingPortableConfig)
-            return AppContext.BaseDirectory;
-        Directory.CreateDirectory(ConfigDir);
-        return ConfigDir;
+        string dir = AppDataPaths.DataRoot;
+        Directory.CreateDirectory(dir);
+        return dir;
     }
 
-    public static bool EnablePortableConfig(AppSettings settings)
-    {
-        bool ok = ExportToFile(settings, PortableConfigFile);
-        return ok;
-    }
+    public static bool EnablePortableConfig(AppSettings settings) => AppDataPaths.EnablePortableMode(settings);
 
-    public static void DisablePortableConfig(AppSettings settings)
-    {
-        try
-        {
-            if (File.Exists(PortableConfigFile))
-                File.Delete(PortableConfigFile);
-        }
-        catch { }
-        ExportToFile(settings, LocalConfigFile);
-    }
+    public static void DisablePortableConfig(AppSettings settings) => AppDataPaths.DisablePortableMode(settings);
 
     private sealed class SettingsDto
     {
@@ -373,12 +355,7 @@ public static class SettingsPersistence
             };
 
             string json = JsonSerializer.Serialize(dto, new JsonSerializerOptions { WriteIndented = true });
-            string tmpPath = filePath + ".tmp";
-            lock (_fileIoLock)
-            {
-                File.WriteAllText(tmpPath, json);
-                File.Move(tmpPath, filePath, overwrite: true);
-            }
+            AppDataPaths.WriteAllTextAtomic(filePath, json);
             return true;
         }
         catch
@@ -397,6 +374,22 @@ public static class SettingsPersistence
             ApplyDto(dto, target);
             Save(target);
             return true;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static bool IsWindowsStartupRegistered(out string? registeredCommand)
+    {
+        registeredCommand = null;
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: false);
+            if (key == null) return false;
+            registeredCommand = key.GetValue("SeewoInkBoard") as string;
+            return !string.IsNullOrWhiteSpace(registeredCommand);
         }
         catch
         {

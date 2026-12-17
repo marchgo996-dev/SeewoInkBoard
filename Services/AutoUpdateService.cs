@@ -248,7 +248,7 @@ public static partial class AutoUpdateService
             }
         }
 
-        string tempRoot = Path.Combine(Path.GetTempPath(), $"InkFlow_Update_{info.VersionText}_{Guid.NewGuid():N}"[..32]);
+        string tempRoot = Path.Combine(AppDataPaths.UpdateTempRoot, $"InkFlow_Update_{info.VersionText}_{Guid.NewGuid():N}"[..32]);
         Directory.CreateDirectory(tempRoot);
         string zipPath = Path.Combine(tempRoot, "update.zip");
         string extractDir = Path.Combine(tempRoot, "extracted");
@@ -293,7 +293,7 @@ if not errorlevel 1 (
     timeout /t 1 /nobreak >nul
     goto wait_pid
 )
-robocopy "%SRC%" "%DST%" /E /R:4 /W:1 /NFL /NDL /NJH /NJS /XF settings.json custom_colors.json >nul
+robocopy "%SRC%" "%DST%" /E /R:4 /W:1 /NFL /NDL /NJH /NJS /XD Data _update_tmp /XF settings.json custom_colors.json portable.flag inkflow_vault.flag >nul
 if exist "%EXE%" (
     start "" "%EXE%"
 )
