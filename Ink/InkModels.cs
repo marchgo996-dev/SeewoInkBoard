@@ -41,8 +41,7 @@ public enum PenStyle
     Ballpoint,
     Highlighter,
     Tape,
-    Laser,
-    SeewoFlatNib
+    Laser
 }
 
 public enum EraserMode
@@ -214,15 +213,6 @@ public sealed class BrushCurveConfig
     /// <summary>收笔笔锋占比长度 (0.10 ~ 0.45)</summary>
     public double EndTaperLengthRatio { get; set; } = 0.28;
 
-    /// <summary>平头顿笔笔锋角度 (0° ~ 85°，默认 35° 右手斜切平头)</summary>
-    public double FlatNibAngleDeg { get; set; } = 35.0;
-
-    /// <summary>平头顿笔扁平度（短轴/长轴比 0.18 ~ 0.85，越小棱角越分明）</summary>
-    public double FlatNibAspectRatio { get; set; } = 0.42;
-
-    /// <summary>平头顿笔起笔/转折/收笔顿挫加重系数 (0.0 ~ 0.60)</summary>
-    public double FlatNibPauseBoost { get; set; } = 0.28;
-
     public BrushCurveConfig Clone() => new()
     {
         EnableVelocityPressure = EnableVelocityPressure,
@@ -235,29 +225,7 @@ public sealed class BrushCurveConfig
         VelocitySensitivity = VelocitySensitivity,
         CurveGamma = CurveGamma,
         EndTaperStrength = EndTaperStrength,
-        EndTaperLengthRatio = EndTaperLengthRatio,
-        FlatNibAngleDeg = FlatNibAngleDeg,
-        FlatNibAspectRatio = FlatNibAspectRatio,
-        FlatNibPauseBoost = FlatNibPauseBoost
-    };
-
-    /// <summary>希沃平头顿笔：斜切平头起笔、转折与收笔顿挫饱满有力</summary>
-    public static BrushCurveConfig SeewoFlatBoard() => new()
-    {
-        EnableVelocityPressure = true,
-        StabilityPercent = 34.0,
-        DebouncePasses = 2,
-        MinSampleDistance = 3.0,
-        OutlineSmoothPasses = 2,
-        MinWidthRatio = 0.56,
-        MaxWidthRatio = 1.18,
-        VelocitySensitivity = 1.10,
-        CurveGamma = 1.05,
-        EndTaperStrength = 0.62,
-        EndTaperLengthRatio = 0.20,
-        FlatNibAngleDeg = 35.0,
-        FlatNibAspectRatio = 0.42,
-        FlatNibPauseBoost = 0.28
+        EndTaperLengthRatio = EndTaperLengthRatio
     };
 
     /// <summary>日常板书：粗细变化克制、收笔短促利落、清晰易读</summary>
@@ -598,6 +566,8 @@ public sealed class InkStrokeData
     public Rect RecognizedBaseRect { get; set; } = Rect.Empty;
 
     public Geometry? CachedGeometry { get; set; }
+    public Geometry? CachedLaserOuterHaloGeometry { get; set; }
+    public Geometry? CachedLaserInnerHaloGeometry { get; set; }
     public Geometry? CachedLaserCoreGeometry { get; set; }
     public int CachedLaserCorePointCount { get; set; }
     public Rect Bounds { get; set; } = Rect.Empty;

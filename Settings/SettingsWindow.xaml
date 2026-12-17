@@ -374,10 +374,7 @@
                             <!-- 实时笔锋与去抖预览 -->
                             <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="16" Height="82" Margin="0,0,0,12" ClipToBounds="True">
                                 <Grid>
-                                    <DockPanel Margin="14,8,12,0" VerticalAlignment="Top">
-                                        <ToggleButton x:Name="BtnPreviewFlatNib" DockPanel.Dock="Right" Content="预览平头顿笔" Style="{StaticResource ToolToggleStyle}" Padding="8,2" FontSize="10.5" Checked="PreviewFlatNibToggle_Changed" Unchecked="PreviewFlatNibToggle_Changed"/>
-                                        <TextBlock Text="实时笔锋与去抖预览（含模拟手抖采样）" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" VerticalAlignment="Center"/>
-                                    </DockPanel>
+                                    <TextBlock Text="实时笔锋与去抖预览（含模拟手抖采样）" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="14,8,0,0" VerticalAlignment="Top"/>
                                     <Canvas Width="620" Height="78">
                                         <Path x:Name="PreviewPath" Fill="#FFEF4444"/>
                                     </Canvas>
@@ -385,10 +382,9 @@
                             </Border>
 
                             <!-- 预设方案 -->
-                            <UniformGrid Columns="6" Margin="0,0,0,12">
+                            <UniformGrid Columns="5" Margin="0,0,0,12">
                                 <Button Content="日常板书" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" Tag="Balanced" Click="Preset_Click" ToolTip="粗细变化克制、收笔短促利落"/>
                                 <Button Content="希沃经典" Style="{StaticResource PillButtonStyle}" Tag="Classic" Click="Preset_Click"/>
-                                <Button Content="希沃平头" Style="{StaticResource PillButtonStyle}" Tag="SeewoFlat" Click="Preset_Click" ToolTip="希沃同款平头顿笔参数方案"/>
                                 <Button Content="凌厉行书" Style="{StaticResource PillButtonStyle}" Tag="Sharp" Click="Preset_Click"/>
                                 <Button Content="极速出锋" Style="{StaticResource PillButtonStyle}" Tag="FastFlick" Click="Preset_Click"/>
                                 <Button Content="强力去抖" Style="{StaticResource PillButtonStyle}" Tag="AntiShake" Click="Preset_Click"/>
@@ -537,50 +533,6 @@
                             </Border>
 
                             <!-- 希沃同款平头顿笔卡片 -->
-                            <Border Style="{StaticResource IccSettingsCardStyle}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <Border Style="{StaticResource CardIconTileStyle}">
-                                            <ic:SymbolIcon Symbol="InkingTool" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
-                                        </Border>
-                                        <StackPanel>
-                                            <TextBlock Text="平头顿笔（希沃同款斜切硬笔）" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5"/>
-                                            <TextBlock Text="斜切扁平笔头生成横细竖粗、转折顿挫与干净方头切面" Foreground="{DynamicResource TextMutedBrush}" FontSize="11"/>
-                                        </StackPanel>
-                                    </StackPanel>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="120"/>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="74"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="30"/>
-                                            <RowDefinition Height="30"/>
-                                            <RowDefinition Height="30"/>
-                                        </Grid.RowDefinitions>
-
-                                        <TextBlock Grid.Row="0" Grid.Column="0" Text="平头倾斜角度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="FlatNibAngleSlider" Grid.Row="0" Grid.Column="1" Minimum="0" Maximum="85" IsSnapToTickEnabled="True" TickFrequency="1" ValueChanged="FlatNibSlider_Changed"/>
-                                        <Border Grid.Row="0" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
-                                            <TextBlock x:Name="FlatNibAngleText" Text="35°" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                        </Border>
-
-                                        <TextBlock Grid.Row="1" Grid.Column="0" Text="平头扁平度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="FlatNibAspectSlider" Grid.Row="1" Grid.Column="1" Minimum="0.18" Maximum="0.85" ValueChanged="FlatNibSlider_Changed"/>
-                                        <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
-                                            <TextBlock x:Name="FlatNibAspectText" Text="42%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                        </Border>
-
-                                        <TextBlock Grid.Row="2" Grid.Column="0" Text="起止转折顿笔" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                                        <Slider x:Name="FlatNibPauseSlider" Grid.Row="2" Grid.Column="1" Minimum="0" Maximum="0.60" ValueChanged="FlatNibSlider_Changed"/>
-                                        <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
-                                            <TextBlock x:Name="FlatNibPauseText" Text="28%" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
-                                        </Border>
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
                             <!-- 橡皮擦卡片 -->
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <StackPanel>

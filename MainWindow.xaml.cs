@@ -747,7 +747,6 @@ public partial class MainWindow : Window
             : PenStyle.SeewoCalligraphy;
         InkCanvas.PenStyle = startupPenStyle;
         BtnStyleCalligraphy.IsChecked = startupPenStyle == PenStyle.SeewoCalligraphy;
-        BtnStyleFlatNib.IsChecked = startupPenStyle == PenStyle.SeewoFlatNib;
         BtnStyleBallpoint.IsChecked = startupPenStyle == PenStyle.Ballpoint;
         BtnStyleHighlighter.IsChecked = startupPenStyle == PenStyle.Highlighter;
         BtnStyleTape.IsChecked = startupPenStyle == PenStyle.Tape;
@@ -1487,7 +1486,6 @@ public partial class MainWindow : Window
             {
                 InkCanvas.PenStyle = _settings.LastPenStyle;
                 BtnStyleCalligraphy.IsChecked = _settings.LastPenStyle == PenStyle.SeewoCalligraphy;
-                BtnStyleFlatNib.IsChecked = _settings.LastPenStyle == PenStyle.SeewoFlatNib;
                 BtnStyleBallpoint.IsChecked = _settings.LastPenStyle == PenStyle.Ballpoint;
                 BtnStyleHighlighter.IsChecked = _settings.LastPenStyle == PenStyle.Highlighter;
                 BtnStyleTape.IsChecked = _settings.LastPenStyle == PenStyle.Tape;
@@ -1714,7 +1712,6 @@ public partial class MainWindow : Window
             _ => InkCanvas.PenStyle switch
             {
                 PenStyle.SeewoCalligraphy => $"希沃笔锋 · 去抖{_settings.Brush.DebouncePasses}",
-                PenStyle.SeewoFlatNib => $"平头顿笔 · {Math.Round(_settings.Brush.FlatNibAngleDeg)}°",
                 PenStyle.Ballpoint => "圆珠笔",
                 PenStyle.Highlighter => "荧光笔",
                 PenStyle.Laser => _settings.Laser.Mode == LaserMode.Dot ? "点状激光" : "拖尾激光",
@@ -2021,7 +2018,6 @@ public partial class MainWindow : Window
             _settings.LastPenStyle = style;
             SettingsPersistence.Save(_settings);
             BtnStyleCalligraphy.IsChecked = style == PenStyle.SeewoCalligraphy;
-            BtnStyleFlatNib.IsChecked = style == PenStyle.SeewoFlatNib;
             BtnStyleBallpoint.IsChecked = style == PenStyle.Ballpoint;
             BtnStyleHighlighter.IsChecked = style == PenStyle.Highlighter;
             BtnStyleTape.IsChecked = style == PenStyle.Tape;
@@ -2039,9 +2035,6 @@ public partial class MainWindow : Window
         PopTipSlider.Value = Math.Clamp(b.EndTaperStrength, 0, 0.97);
         PopPressureSlider.Value = Math.Clamp(b.VelocitySensitivity, 0.4, 2.4);
         PopStabilitySlider.Value = Math.Clamp(b.StabilityPercent, 0.0, 100.0);
-        PopFlatAngleSlider.Value = Math.Clamp(b.FlatNibAngleDeg, 0.0, 85.0);
-        PopFlatAspectSlider.Value = Math.Clamp(b.FlatNibAspectRatio, 0.18, 0.85);
-        PopFlatPauseSlider.Value = Math.Clamp(b.FlatNibPauseBoost, 0.0, 0.60);
         PopChkHoldShape.IsChecked = _settings.ShapeRecognition.Enabled;
         PopChkRecognizeLine.IsChecked = _settings.ShapeRecognition.RecognizeLine;
         PopChkRecognizeShapes.IsChecked = _settings.ShapeRecognition.RecognizeShapes;
@@ -2054,10 +2047,8 @@ public partial class MainWindow : Window
         PopScribbleValueText.Text = $"{Math.Clamp(_settings.ScribbleEraseReversals, 2, 10)} 次";
         _isUiReady = true;
 
-        FlatNibControlsPanel.Visibility = InkCanvas.PenStyle == PenStyle.SeewoFlatNib ? Visibility.Visible : Visibility.Collapsed;
         PenPopoverTitleText.Text = InkCanvas.PenStyle switch
         {
-            PenStyle.SeewoFlatNib => "希沃平头顿笔",
             PenStyle.Ballpoint => "圆珠笔",
             PenStyle.Highlighter => "荧光笔",
             PenStyle.Tape => "胶带（遮盖/轻点揭开）",
@@ -2068,9 +2059,6 @@ public partial class MainWindow : Window
         PopTipValueText.Text = $"{Math.Round(b.EndTaperStrength * 100)}%";
         PopPressureValueText.Text = $"{Math.Round(((b.VelocitySensitivity - 0.4) / 2.0) * 100)}%";
         PopStabilityValueText.Text = $"{Math.Round(b.StabilityPercent)}%";
-        PopFlatAngleValueText.Text = $"{Math.Round(b.FlatNibAngleDeg)}°";
-        PopFlatAspectValueText.Text = $"{Math.Round(b.FlatNibAspectRatio * 100)}%";
-        PopFlatPauseValueText.Text = $"{Math.Round(b.FlatNibPauseBoost * 100)}%";
         RefreshPenPopoverPreview();
     }
 
@@ -2153,49 +2141,39 @@ public partial class MainWindow : Window
             PenPopoverPreviewPath.StrokeDashArray = null;
         }
 
-        // 激光笔·拖尾模式：双层柔光外晕 + 主体 + 中心高亮白芯
+        // 激光笔·拖尾模式：GoodNotes 风格外晕/内晕/纯白高亮核心全程同源带笔锋
         if (style == PenStyle.Laser && previewStroke.SmoothedPoints.Count >= 3)
         {
             var pts = previewStroke.SmoothedPoints;
-            var centerGeo = new StreamGeometry();
-            using (var ctx = centerGeo.Open())
-            {
-                int endIdx = Math.Max(2, pts.Count - 1);
-                ctx.BeginFigure(pts[0].Position, false, false);
-                for (int i = 1; i < endIdx; i++)
-                    ctx.LineTo(pts[i].Position, true, true);
-            }
-            centerGeo.Freeze();
-
             double intensity = Math.Clamp(_settings.Laser.HaloIntensity, 0.0, 1.0);
             double spread = Math.Clamp(_settings.Laser.HaloSpread, 0.5, 4.0);
-            double baseW = Math.Max(3.0, previewThickness);
+            int outlinePasses = Math.Clamp((int)Math.Round(_settings.Brush.OutlineSmoothPasses * (0.45 + Math.Clamp(_settings.Brush.StabilityPercent, 0.0, 100.0) / 100.0 * 0.85)), 0, 5);
 
             if (intensity > 0.01)
             {
-                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(62 * intensity, 0, 255), c.R, c.G, c.B));
+                double outerScale = Math.Clamp(1.55 + spread * 0.32, 1.65, 2.75);
+                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(54 * intensity, 0, 255), c.R, c.G, c.B));
                 outerBrush.Freeze();
-                PenPopoverPreviewGlowOuter.Data = centerGeo;
-                PenPopoverPreviewGlowOuter.Stroke = outerBrush;
-                PenPopoverPreviewGlowOuter.StrokeThickness = baseW * (1.7 + spread * 0.75);
+                PenPopoverPreviewGlowOuter.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, outerScale, 0.18, outlinePasses);
+                PenPopoverPreviewGlowOuter.Stroke = null;
+                PenPopoverPreviewGlowOuter.Fill = outerBrush;
                 PenPopoverPreviewGlowOuter.Visibility = Visibility.Visible;
 
-                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(115 * intensity, 0, 255), c.R, c.G, c.B));
+                double innerScale = Math.Clamp(1.22 + spread * 0.16, 1.30, 1.85);
+                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(132 * intensity, 0, 255), c.R, c.G, c.B));
                 innerBrush.Freeze();
-                PenPopoverPreviewGlowInner.Data = centerGeo;
-                PenPopoverPreviewGlowInner.Stroke = innerBrush;
-                PenPopoverPreviewGlowInner.StrokeThickness = baseW * (1.1 + spread * 0.35);
+                PenPopoverPreviewGlowInner.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, innerScale, 0.12, outlinePasses);
+                PenPopoverPreviewGlowInner.Stroke = null;
+                PenPopoverPreviewGlowInner.Fill = innerBrush;
                 PenPopoverPreviewGlowInner.Visibility = Visibility.Visible;
             }
 
-            byte hr = (byte)Math.Clamp(c.R + (255 - c.R) * 0.82, 0, 255);
-            byte hg = (byte)Math.Clamp(c.G + (255 - c.G) * 0.82, 0, 255);
-            byte hb = (byte)Math.Clamp(c.B + (255 - c.B) * 0.82, 0, 255);
-            var coreBrush = new SolidColorBrush(Color.FromArgb(235, hr, hg, hb));
+            double coreScale = Math.Clamp(0.46 + (previewThickness - 3.0) * 0.008, 0.42, 0.56);
+            var coreBrush = new SolidColorBrush(Color.FromArgb(252, 255, 255, 255));
             coreBrush.Freeze();
-            PenPopoverPreviewCore.Data = centerGeo;
-            PenPopoverPreviewCore.Stroke = coreBrush;
-            PenPopoverPreviewCore.StrokeThickness = Math.Clamp(previewThickness * 0.24, 1.2, 3.0);
+            PenPopoverPreviewCore.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, coreScale, 0.06, outlinePasses);
+            PenPopoverPreviewCore.Stroke = null;
+            PenPopoverPreviewCore.Fill = coreBrush;
             PenPopoverPreviewCore.Visibility = Visibility.Visible;
         }
     }
@@ -2286,20 +2264,6 @@ public partial class MainWindow : Window
         PopPressureValueText.Text = $"{Math.Round(((_settings.Brush.VelocitySensitivity - 0.4) / 2.0) * 100)}%";
         PopStabilityValueText.Text = $"{Math.Round(_settings.Brush.StabilityPercent)}%";
         RefreshPenPopoverPreview();
-        ScheduleSettingsSave();
-    }
-
-    private void PopFlatNibSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (!_isUiReady) return;
-        _settings.Brush.FlatNibAngleDeg = Math.Round(PopFlatAngleSlider.Value);
-        _settings.Brush.FlatNibAspectRatio = Math.Round(PopFlatAspectSlider.Value, 2);
-        _settings.Brush.FlatNibPauseBoost = Math.Round(PopFlatPauseSlider.Value, 2);
-        PopFlatAngleValueText.Text = $"{Math.Round(_settings.Brush.FlatNibAngleDeg)}°";
-        PopFlatAspectValueText.Text = $"{Math.Round(_settings.Brush.FlatNibAspectRatio * 100)}%";
-        PopFlatPauseValueText.Text = $"{Math.Round(_settings.Brush.FlatNibPauseBoost * 100)}%";
-        RefreshPenPopoverPreview();
-        UpdateStatusBadge();
         ScheduleSettingsSave();
     }
 

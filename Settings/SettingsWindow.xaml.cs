@@ -57,10 +57,6 @@ public partial class SettingsWindow : Window
         MaxWidthRatioSlider.Value = b.MaxWidthRatio;
         ChkDwellTaperShorten.IsChecked = _settings.EnableDwellTaperShorten;
         DwellTaperSensSlider.Value = Math.Clamp(_settings.DwellTaperSensitivity, 0.40, 2.00);
-        FlatNibAngleSlider.Value = Math.Clamp(b.FlatNibAngleDeg, 0.0, 85.0);
-        FlatNibAspectSlider.Value = Math.Clamp(b.FlatNibAspectRatio, 0.18, 0.85);
-        FlatNibPauseSlider.Value = Math.Clamp(b.FlatNibPauseBoost, 0.0, 0.60);
-        BtnPreviewFlatNib.IsChecked = _settings.LastPenStyle == PenStyle.SeewoFlatNib;
 
         // Eraser
         BtnEraserVectorSplit.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
@@ -192,9 +188,6 @@ public partial class SettingsWindow : Window
         MinWidthRatioText.Text = $"{Math.Round(b.MinWidthRatio * 100)}%";
         MaxWidthRatioText.Text = $"{Math.Round(b.MaxWidthRatio * 100)}%";
         DwellTaperSensText.Text = $"{_settings.DwellTaperSensitivity:0.0}x";
-        FlatNibAngleText.Text = $"{Math.Round(b.FlatNibAngleDeg)}°";
-        FlatNibAspectText.Text = $"{Math.Round(b.FlatNibAspectRatio * 100)}%";
-        FlatNibPauseText.Text = $"{Math.Round(b.FlatNibPauseBoost * 100)}%";
 
         EraserRadiusText.Text = $"{Math.Round(_settings.EraserRadius)} px";
         HoldDelayText.Text = $"{_settings.ShapeRecognition.HoldDelayMs} ms";
@@ -262,14 +255,7 @@ public partial class SettingsWindow : Window
 
     private void RefreshPreview()
     {
-        var style = BtnPreviewFlatNib.IsChecked == true ? PenStyle.SeewoFlatNib : PenStyle.SeewoCalligraphy;
-        PreviewPath.Data = SeewoStrokeAlgorithm.BuildCurvePreviewGeometry(_settings.Brush, 620, 78, Math.Clamp(_settings.LastPenThickness * 1.15, 5.0, 14.0), style);
-    }
-
-    private void PreviewFlatNibToggle_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!_isReady) return;
-        RefreshPreview();
+        PreviewPath.Data = SeewoStrokeAlgorithm.BuildCurvePreviewGeometry(_settings.Brush, 620, 78, Math.Clamp(_settings.LastPenThickness * 1.15, 5.0, 14.0), PenStyle.SeewoCalligraphy);
     }
 
     private void NotifyChanged()
@@ -425,36 +411,15 @@ public partial class SettingsWindow : Window
         _settings.Brush = preset switch
         {
             "Balanced" => BrushCurveConfig.BalancedBoard(),
-            "SeewoFlat" => BrushCurveConfig.SeewoFlatBoard(),
             "Sharp" => BrushCurveConfig.SharpCalligraphy(),
             "FastFlick" => BrushCurveConfig.FastFlick(),
             "AntiShake" => BrushCurveConfig.AntiShakeSmooth(),
             _ => BrushCurveConfig.SeewoClassic()
         };
 
-        if (preset == "SeewoFlat")
-            _settings.LastPenStyle = PenStyle.SeewoFlatNib;
-
         _isReady = false;
         LoadFromSettings();
         _isReady = true;
-        RefreshPreview();
-        NotifyChanged();
-    }
-
-    private void FlatNibSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
-    {
-        if (!_isReady) return;
-        var b = _settings.Brush;
-        b.FlatNibAngleDeg = Math.Round(FlatNibAngleSlider.Value);
-        b.FlatNibAspectRatio = Math.Round(FlatNibAspectSlider.Value, 2);
-        b.FlatNibPauseBoost = Math.Round(FlatNibPauseSlider.Value, 2);
-        if (BtnPreviewFlatNib.IsChecked != true)
-        {
-            _isReady = false;
-            BtnPreviewFlatNib.IsChecked = true;
-            _isReady = true;
-        }
         RefreshPreview();
         NotifyChanged();
     }

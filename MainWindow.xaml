@@ -647,18 +647,12 @@
                                 </Canvas>
                             </Border>
 
-                            <!-- 6 种笔型方块卡片（钢笔/平头顿笔/圆珠笔/荧光笔/胶带/激光笔） -->
-                            <UniformGrid Columns="3" Margin="0,0,0,10">
+                            <!-- 5 种笔型方块卡片（钢笔/圆珠笔/荧光笔/胶带/激光笔） -->
+                            <UniformGrid Columns="5" Margin="0,0,0,10">
                                 <ToggleButton x:Name="BtnStyleCalligraphy" IsChecked="True" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoCalligraphy">
                                     <StackPanel HorizontalAlignment="Center">
                                         <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="18" HorizontalAlignment="Center"/>
                                         <TextBlock Text="钢笔" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
-                                    </StackPanel>
-                                </ToggleButton>
-                                <ToggleButton x:Name="BtnStyleFlatNib" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoFlatNib" ToolTip="希沃同款平头顿笔：斜切起笔、转折与收笔顿挫有锋芒">
-                                    <StackPanel HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="InkingTool" FontSize="18" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="平头顿笔" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </ToggleButton>
                                 <ToggleButton x:Name="BtnStyleBallpoint" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Ballpoint">
@@ -742,26 +736,6 @@
                                 <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             </DockPanel>
                             <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
-
-                            <StackPanel x:Name="FlatNibControlsPanel" Visibility="Collapsed" Margin="0,0,0,6">
-                                <DockPanel Margin="2,0,2,2">
-                                    <TextBlock Text="平头倾斜角度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                    <TextBlock x:Name="PopFlatAngleValueText" Text="35°" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                </DockPanel>
-                                <Slider x:Name="PopFlatAngleSlider" Minimum="0" Maximum="85" IsSnapToTickEnabled="True" TickFrequency="1" Value="35" Margin="0,0,0,6" ValueChanged="PopFlatNibSlider_ValueChanged"/>
-
-                                <DockPanel Margin="2,0,2,2">
-                                    <TextBlock Text="平头扁平度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                    <TextBlock x:Name="PopFlatAspectValueText" Text="42%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                </DockPanel>
-                                <Slider x:Name="PopFlatAspectSlider" Minimum="0.18" Maximum="0.85" Value="0.42" Margin="0,0,0,6" ValueChanged="PopFlatNibSlider_ValueChanged"/>
-
-                                <DockPanel Margin="2,0,2,2">
-                                    <TextBlock Text="起止转折顿笔力度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                    <TextBlock x:Name="PopFlatPauseValueText" Text="28%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
-                                </DockPanel>
-                                <Slider x:Name="PopFlatPauseSlider" Minimum="0" Maximum="0.60" Value="0.28" Margin="0,0,0,6" ValueChanged="PopFlatNibSlider_ValueChanged"/>
-                            </StackPanel>
 
                             <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
 
