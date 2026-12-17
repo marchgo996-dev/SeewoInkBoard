@@ -74,6 +74,41 @@ public partial class MainWindow
             SetWhiteboardMode(true);
             RedrawTeachingGrid();
         }
+        SyncBgPopoverGridButtons();
+    }
+
+    private void SyncBgPopoverGridButtons()
+    {
+        string current = _settings.WhiteboardGridStyle.ToString();
+        foreach (var child in BgGridStylePanel.Children)
+        {
+            if (child is System.Windows.Controls.Primitives.ToggleButton tb && tb.Tag is string tag)
+                tb.IsChecked = string.Equals(tag, current, StringComparison.Ordinal);
+        }
+    }
+
+    private void BgGridStyle_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.Primitives.ToggleButton btn &&
+            btn.Tag is string tag &&
+            Enum.TryParse<WhiteboardGridStyle>(tag, out var style))
+        {
+            _settings.WhiteboardGridStyle = style;
+            _isGridVisible = style != WhiteboardGridStyle.None;
+            BtnGridToggle.IsChecked = _isGridVisible;
+            SettingsPersistence.Save(_settings);
+            GridOverlay.Visibility = _isGridVisible ? Visibility.Visible : Visibility.Collapsed;
+            if (_isGridVisible)
+            {
+                SetWhiteboardMode(true);
+                RedrawTeachingGrid();
+            }
+            else
+            {
+                GridOverlay.Children.Clear();
+            }
+            SyncBgPopoverGridButtons();
+        }
     }
 
     private void RedrawTeachingGrid()
@@ -89,25 +124,61 @@ public partial class MainWindow
 
         Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
         double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
-        Color ink = luma > 155 ? Color.FromArgb(alpha, 30, 41, 59) : Color.FromArgb(alpha, 255, 255, 255);
+        bool isLight = luma > 155;
+        Color ink = isLight ? Color.FromArgb(alpha, 30, 41, 59) : Color.FromArgb(alpha, 255, 255, 255);
         var lineBrush = new SolidColorBrush(ink);
         lineBrush.Freeze();
+
+        static void AddSeg(StreamGeometryContext ctx, Point a, Point b)
+        {
+            ctx.BeginFigure(a, false, false);
+            ctx.LineTo(b, true, false);
+        }
+
+        void AddStrokePath(StreamGeometry geo, Brush brush, double thickness, DashStyle? dash = null)
+        {
+            geo.Freeze();
+            var path = new System.Windows.Shapes.Path
+            {
+                Data = geo,
+                Stroke = brush,
+                StrokeThickness = thickness
+            };
+            if (dash != null)
+                path.StrokeDashArray = dash.Dashes;
+            GridOverlay.Children.Add(path);
+        }
 
         switch (_settings.WhiteboardGridStyle)
         {
             case WhiteboardGridStyle.Grid:
-                for (double x = step; x < w; x += step)
-                    GridOverlay.Children.Add(new Line { X1 = x, Y1 = 0, X2 = x, Y2 = h, Stroke = lineBrush, StrokeThickness = 1 });
-                for (double y = step; y < h; y += step)
-                    GridOverlay.Children.Add(new Line { X1 = 0, Y1 = y, X2 = w, Y2 = y, Stroke = lineBrush, StrokeThickness = 1 });
+            {
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    for (double x = step; x < w; x += step)
+                        AddSeg(ctx, new Point(x, 0), new Point(x, h));
+                    for (double y = step; y < h; y += step)
+                        AddSeg(ctx, new Point(0, y), new Point(w, y));
+                }
+                AddStrokePath(geo, lineBrush, 1.0);
                 break;
+            }
 
             case WhiteboardGridStyle.Ruled:
-                for (double y = step; y < h; y += step)
-                    GridOverlay.Children.Add(new Line { X1 = 0, Y1 = y, X2 = w, Y2 = y, Stroke = lineBrush, StrokeThickness = 1 });
+            {
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    for (double y = step; y < h; y += step)
+                        AddSeg(ctx, new Point(0, y), new Point(w, y));
+                }
+                AddStrokePath(geo, lineBrush, 1.0);
                 break;
+            }
 
             case WhiteboardGridStyle.Dot:
+            {
                 var dotGeo = new StreamGeometry();
                 using (var ctx = dotGeo.Open())
                 {
@@ -124,19 +195,178 @@ public partial class MainWindow
                 dotGeo.Freeze();
                 GridOverlay.Children.Add(new System.Windows.Shapes.Path { Data = dotGeo, Fill = lineBrush });
                 break;
+            }
 
             case WhiteboardGridStyle.Cross:
+            {
                 double cx = w * 0.5;
                 double cy = h * 0.5;
-                var axisBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(230, alpha + 70), ink.R, ink.G, ink.B));
+                var axisBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(230, alpha + 75), ink.R, ink.G, ink.B));
                 axisBrush.Freeze();
-                for (double x = step; x < w; x += step)
-                    GridOverlay.Children.Add(new Line { X1 = x, Y1 = 0, X2 = x, Y2 = h, Stroke = lineBrush, StrokeThickness = 0.8 });
-                for (double y = step; y < h; y += step)
-                    GridOverlay.Children.Add(new Line { X1 = 0, Y1 = y, X2 = w, Y2 = y, Stroke = lineBrush, StrokeThickness = 0.8 });
-                GridOverlay.Children.Add(new Line { X1 = 0, Y1 = cy, X2 = w, Y2 = cy, Stroke = axisBrush, StrokeThickness = 1.8 });
-                GridOverlay.Children.Add(new Line { X1 = cx, Y1 = 0, X2 = cx, Y2 = h, Stroke = axisBrush, StrokeThickness = 1.8 });
+
+                var minorGeo = new StreamGeometry();
+                using (var ctx = minorGeo.Open())
+                {
+                    for (double x = cx % step; x < w; x += step)
+                        AddSeg(ctx, new Point(x, 0), new Point(x, h));
+                    for (double y = cy % step; y < h; y += step)
+                        AddSeg(ctx, new Point(0, y), new Point(w, y));
+                }
+                AddStrokePath(minorGeo, lineBrush, 0.8);
+
+                var axisGeo = new StreamGeometry();
+                using (var ctx = axisGeo.Open())
+                {
+                    AddSeg(ctx, new Point(0, cy), new Point(w, cy));
+                    AddSeg(ctx, new Point(w - 11, cy - 5.5), new Point(w - 2, cy));
+                    AddSeg(ctx, new Point(w - 11, cy + 5.5), new Point(w - 2, cy));
+
+                    AddSeg(ctx, new Point(cx, 0), new Point(cx, h));
+                    AddSeg(ctx, new Point(cx - 5.5, 11), new Point(cx, 2));
+                    AddSeg(ctx, new Point(cx + 5.5, 11), new Point(cx, 2));
+                }
+                AddStrokePath(axisGeo, axisBrush, 1.9);
                 break;
+            }
+
+            case WhiteboardGridStyle.TianZiGe:
+            case WhiteboardGridStyle.MiZiGe:
+            {
+                bool isMiZi = _settings.WhiteboardGridStyle == WhiteboardGridStyle.MiZiGe;
+                double cell = Math.Clamp(step * 2.25, 76.0, 176.0);
+                double rowGap = Math.Clamp(cell * 0.16, 12.0, 26.0);
+                double sideMargin = Math.Clamp(w * 0.04, 36.0, 84.0);
+                double topMargin = Math.Clamp(h * 0.06, 40.0, 80.0);
+
+                int cols = Math.Max(1, (int)Math.Floor((w - sideMargin * 2.0) / cell));
+                double usedW = cols * cell;
+                double startX = (w - usedW) * 0.5;
+
+                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(225, alpha + 45), ink.R, ink.G, ink.B));
+                outerBrush.Freeze();
+                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Max(20, (int)(alpha * 0.72)), ink.R, ink.G, ink.B));
+                innerBrush.Freeze();
+
+                var outerGeo = new StreamGeometry();
+                var innerGeo = new StreamGeometry();
+
+                using (var octx = outerGeo.Open())
+                using (var ictx = innerGeo.Open())
+                {
+                    for (double y = topMargin; y + cell <= h - 24.0; y += cell + rowGap)
+                    {
+                        octx.BeginFigure(new Point(startX, y), true, true);
+                        octx.LineTo(new Point(startX + usedW, y), true, false);
+                        octx.LineTo(new Point(startX + usedW, y + cell), true, false);
+                        octx.LineTo(new Point(startX, y + cell), true, false);
+
+                        for (int c = 1; c < cols; c++)
+                        {
+                            double vx = startX + c * cell;
+                            AddSeg(octx, new Point(vx, y), new Point(vx, y + cell));
+                        }
+
+                        double midY = y + cell * 0.5;
+                        AddSeg(ictx, new Point(startX, midY), new Point(startX + usedW, midY));
+                        for (int c = 0; c < cols; c++)
+                        {
+                            double cx0 = startX + c * cell;
+                            double midX = cx0 + cell * 0.5;
+                            AddSeg(ictx, new Point(midX, y), new Point(midX, y + cell));
+                            if (isMiZi)
+                            {
+                                AddSeg(ictx, new Point(cx0, y), new Point(cx0 + cell, y + cell));
+                                AddSeg(ictx, new Point(cx0 + cell, y), new Point(cx0, y + cell));
+                            }
+                        }
+                    }
+                }
+
+                AddStrokePath(outerGeo, outerBrush, 1.5);
+                AddStrokePath(innerGeo, innerBrush, 1.0, new DashStyle(new[] { 5.0, 4.0 }, 0));
+                break;
+            }
+
+            case WhiteboardGridStyle.FourLineThreeGrid:
+            {
+                double band = Math.Clamp(step * 0.42, 14.0, 32.0);
+                double staffH = band * 3.0;
+                double staffPitch = staffH + Math.Clamp(band * 1.6, 22.0, 56.0);
+                double left = Math.Clamp(w * 0.04, 36.0, 80.0);
+                double right = w - left;
+                double topMargin = Math.Clamp(h * 0.06, 42.0, 84.0);
+
+                var baseLineBrush = new SolidColorBrush(Color.FromArgb(
+                    (byte)Math.Min(230, alpha + 55),
+                    isLight ? (byte)220 : (byte)251,
+                    isLight ? (byte)38 : (byte)113,
+                    isLight ? (byte)38 : (byte)133));
+                baseLineBrush.Freeze();
+
+                var middleFill = new SolidColorBrush(Color.FromArgb(
+                    (byte)Math.Max(10, (int)(alpha * 0.16)),
+                    ink.R, ink.G, ink.B));
+                middleFill.Freeze();
+
+                var bandGeo = new StreamGeometry();
+                var mainGeo = new StreamGeometry();
+                var thirdGeo = new StreamGeometry();
+
+                using (var bctx = bandGeo.Open())
+                using (var mctx = mainGeo.Open())
+                using (var tctx = thirdGeo.Open())
+                {
+                    for (double y = topMargin; y + staffH <= h - 24.0; y += staffPitch)
+                    {
+                        bctx.BeginFigure(new Point(left, y + band), true, true);
+                        bctx.LineTo(new Point(right, y + band), true, false);
+                        bctx.LineTo(new Point(right, y + band * 2.0), true, false);
+                        bctx.LineTo(new Point(left, y + band * 2.0), true, false);
+
+                        AddSeg(mctx, new Point(left, y), new Point(right, y));
+                        AddSeg(mctx, new Point(left, y + band), new Point(right, y + band));
+                        AddSeg(tctx, new Point(left, y + band * 2.0), new Point(right, y + band * 2.0));
+                        AddSeg(mctx, new Point(left, y + band * 3.0), new Point(right, y + band * 3.0));
+                    }
+                }
+
+                bandGeo.Freeze();
+                GridOverlay.Children.Add(new System.Windows.Shapes.Path { Data = bandGeo, Fill = middleFill });
+                AddStrokePath(mainGeo, lineBrush, 1.05);
+                AddStrokePath(thirdGeo, baseLineBrush, 1.45);
+                break;
+            }
+
+            case WhiteboardGridStyle.MusicStaff:
+            {
+                double lineGap = Math.Clamp(step * 0.25, 8.0, 18.0);
+                double staffH = lineGap * 4.0;
+                double staffPitch = staffH + Math.Clamp(lineGap * 5.2, 46.0, 96.0);
+                double left = Math.Clamp(w * 0.04, 36.0, 84.0);
+                double right = w - left;
+                double topMargin = Math.Clamp(h * 0.07, 46.0, 88.0);
+                double barSpan = (right - left) / 4.0;
+
+                var geo = new StreamGeometry();
+                using (var ctx = geo.Open())
+                {
+                    for (double y = topMargin; y + staffH <= h - 28.0; y += staffPitch)
+                    {
+                        for (int i = 0; i < 5; i++)
+                        {
+                            double ly = y + i * lineGap;
+                            AddSeg(ctx, new Point(left, ly), new Point(right, ly));
+                        }
+                        for (int m = 0; m <= 4; m++)
+                        {
+                            double mx = left + m * barSpan;
+                            AddSeg(ctx, new Point(mx, y), new Point(mx, y + staffH));
+                        }
+                    }
+                }
+                AddStrokePath(geo, lineBrush, 1.15);
+                break;
+            }
         }
     }
 
@@ -306,8 +536,56 @@ public partial class MainWindow
         else
         {
             MultiPhotoGrid.Visibility = Visibility.Collapsed;
+            RenderOptions.SetBitmapScalingMode(CameraFeedImage, BitmapScalingMode.HighQuality);
             CameraFeedImage.Source = _phonePhotos[_phonePhotoIndex];
             CameraFeedImage.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void UpdateLiveCameraSurface(BitmapSource frame)
+    {
+        if (frame == null)
+            return;
+
+        BitmapSource src = frame;
+        if (src.Format != PixelFormats.Bgr32 &&
+            src.Format != PixelFormats.Bgra32 &&
+            src.Format != PixelFormats.Pbgra32)
+        {
+            var conv = new FormatConvertedBitmap(src, PixelFormats.Bgra32, null, 0);
+            conv.Freeze();
+            src = conv;
+        }
+
+        int w = src.PixelWidth;
+        int h = src.PixelHeight;
+        if (w <= 0 || h <= 0)
+            return;
+
+        RenderOptions.SetBitmapScalingMode(CameraFeedImage, BitmapScalingMode.Linear);
+
+        if (_liveCameraSurface == null ||
+            _liveCameraSurface.PixelWidth != w ||
+            _liveCameraSurface.PixelHeight != h ||
+            _liveCameraSurface.Format != src.Format)
+        {
+            _liveCameraSurface = new WriteableBitmap(w, h, 96, 96, src.Format, null);
+            CameraFeedImage.Source = _liveCameraSurface;
+        }
+        else if (!ReferenceEquals(CameraFeedImage.Source, _liveCameraSurface))
+        {
+            CameraFeedImage.Source = _liveCameraSurface;
+        }
+
+        _liveCameraSurface.Lock();
+        try
+        {
+            src.CopyPixels(new Int32Rect(0, 0, w, h), _liveCameraSurface.BackBuffer, h * _liveCameraSurface.BackBufferStride, _liveCameraSurface.BackBufferStride);
+            _liveCameraSurface.AddDirtyRect(new Int32Rect(0, 0, w, h));
+        }
+        finally
+        {
+            _liveCameraSurface.Unlock();
         }
     }
 
@@ -458,11 +736,14 @@ public partial class MainWindow
         {
             CameraFeedImage.Visibility = Visibility.Collapsed;
             CameraFeedImage.Source = null;
+            _liveCameraSurface = null;
             MediaBackdropBorder.Visibility = Visibility.Collapsed;
             UpdateMediaSplitLayout();
         }
         BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
         BtnCameraSwitch.Visibility = Visibility.Visible;
+        if (!_hasCameraActive)
+            ResetLiveFreezeUi();
         if (_phoneCastWindow != null)
         {
             try { _phoneCastWindow.Close(); } catch { }
@@ -518,6 +799,7 @@ public partial class MainWindow
             CameraNameText.Text = _cameraService.ActiveCameraName;
             CameraNameTextRight.Text = _cameraService.ActiveCameraName;
             BtnCameraFreeze.IsChecked = false;
+            ResetLiveFreezeUi();
             ApplyCameraTransform();
             SetWhiteboardMode(true);
             ShowToast($"实物展台已开启：{_cameraService.ActiveCameraName}");
@@ -546,9 +828,12 @@ public partial class MainWindow
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
         PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
         BtnVisualizerDock.IsChecked = false;
+        if (!_hasPhoneCastActive)
+            ResetLiveFreezeUi();
         await _cameraService.StopAsync();
         CameraFeedImage.Visibility = Visibility.Collapsed;
         CameraFeedImage.Source = null;
+        _liveCameraSurface = null;
         MediaBackdropBorder.Visibility = Visibility.Collapsed;
         UpdateMediaSplitLayout();
         UpdateStatusBadge();
@@ -813,13 +1098,31 @@ public partial class MainWindow
     {
         _isViewingCapturedPhoto = false;
         _isMultiPhotoGridMode = false;
+        ResetLiveFreezeUi();
         PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
         CameraFeedImage.Visibility = Visibility.Visible;
         CameraNameText.Text = _hasCameraActive ? _cameraService.ActiveCameraName : _phoneCastServer.ActiveSourceLabel;
         CameraNameTextRight.Text = CameraNameText.Text;
         if (_lastRawLiveFrame != null)
-            CameraFeedImage.Source = _isScanEnhanced ? DocumentScanEnhancer.Enhance(_lastRawLiveFrame) : _lastRawLiveFrame;
+        {
+            var rawLive = _lastRawLiveFrame;
+            UpdateLiveCameraSurface(rawLive);
+            if (_isScanEnhanced)
+            {
+                _ = Task.Run(() => DocumentScanEnhancer.EnhanceForLivePreview(rawLive)).ContinueWith(t =>
+                {
+                    if (t.IsCompletedSuccessfully && t.Result != null)
+                    {
+                        Dispatcher.BeginInvoke(() =>
+                        {
+                            if ((_hasCameraActive || _hasPhoneCastActive) && !_isViewingCapturedPhoto && _isScanEnhanced)
+                                UpdateLiveCameraSurface(t.Result);
+                        }, System.Windows.Threading.DispatcherPriority.Background);
+                    }
+                });
+            }
+        }
         RebuildCameraPhotoSidebar();
         ShowToast("已返回实时画面");
     }
@@ -960,14 +1263,39 @@ public partial class MainWindow
         }
     }
 
+    private void ResetLiveFreezeUi()
+    {
+        _cameraService.IsFrozen = false;
+        _phoneCastServer.IsFrozen = false;
+        BtnCameraFreeze.IsChecked = false;
+        BtnCameraLiveFreeze.IsChecked = false;
+        BtnCameraLiveFreezeRight.IsChecked = false;
+        CameraLiveFreezeLabel.Text = "定格";
+        CameraLiveFreezeLabelRight.Text = "定格";
+    }
+
+    private void BtnCameraLiveFreeze_Click(object sender, RoutedEventArgs e)
+    {
+        bool next = (sender as System.Windows.Controls.Primitives.ToggleButton)?.IsChecked == true;
+        ApplyFreezeState(next, fromPhone: false);
+        ShowToast(next ? "已定格展台画面（可随时点击恢复）" : "已恢复实时画面");
+    }
+
     private void BtnCameraFreeze_Click(object sender, RoutedEventArgs e)
     {
-        ApplyFreezeState(BtnCameraFreeze.IsChecked == true, fromPhone: false);
+        bool next = BtnCameraLiveFreeze.IsChecked != true;
+        ApplyFreezeState(next, fromPhone: false);
+        ShowToast(next ? "已定格展台画面（可随时点击恢复）" : "已恢复实时画面");
     }
 
     private void ApplyFreezeState(bool frozen, bool fromPhone)
     {
-        BtnCameraFreeze.IsChecked = frozen;
+        BtnCameraFreeze.IsChecked = false;
+        BtnCameraLiveFreeze.IsChecked = frozen;
+        BtnCameraLiveFreezeRight.IsChecked = frozen;
+        string liveTxt = frozen ? "恢复" : "定格";
+        CameraLiveFreezeLabel.Text = liveTxt;
+        CameraLiveFreezeLabelRight.Text = liveTxt;
         _cameraService.IsFrozen = frozen;
         _phoneCastServer.IsFrozen = frozen;
         string freezeTxt = "拍照";
@@ -979,11 +1307,25 @@ public partial class MainWindow
 
         if (frozen && _isScanEnhanced && _lastRawLiveFrame != null && _phonePhotoOriginals.Count == 0)
         {
-            CameraFeedImage.Source = DocumentScanEnhancer.Enhance(_lastRawLiveFrame);
+            var snapRaw = _lastRawLiveFrame;
+            _ = Task.Run(() => DocumentScanEnhancer.Enhance(snapRaw)).ContinueWith(t =>
+            {
+                if (t.IsCompletedSuccessfully && t.Result != null)
+                {
+                    Dispatcher.BeginInvoke(() =>
+                    {
+                        if ((_hasCameraActive || _hasPhoneCastActive) && _isScanEnhanced && _phonePhotoOriginals.Count == 0)
+                        {
+                            RenderOptions.SetBitmapScalingMode(CameraFeedImage, BitmapScalingMode.HighQuality);
+                            CameraFeedImage.Source = t.Result;
+                        }
+                    });
+                }
+            });
         }
         else if (!frozen && _lastRawLiveFrame != null && _phonePhotoOriginals.Count == 0)
         {
-            CameraFeedImage.Source = _lastRawLiveFrame;
+            UpdateLiveCameraSurface(_lastRawLiveFrame);
         }
 
         if (fromPhone)
@@ -1097,7 +1439,7 @@ public partial class MainWindow
             if (!enhanced)
             {
                 StopScanSweepAnimation();
-                CameraFeedImage.Source = rawLive;
+                UpdateLiveCameraSurface(rawLive);
                 ShowToast("已恢复原画");
                 return;
             }
@@ -1105,10 +1447,10 @@ public partial class MainWindow
             StartScanSweepAnimation();
             try
             {
-                var enhancedLive = await Task.Run(() => DocumentScanEnhancer.Enhance(rawLive), ct);
+                var enhancedLive = await Task.Run(() => DocumentScanEnhancer.EnhanceForLivePreview(rawLive), ct);
                 if (!ct.IsCancellationRequested)
                 {
-                    CameraFeedImage.Source = enhancedLive;
+                    UpdateLiveCameraSurface(enhancedLive);
                     ShowToast("已应用文档扫描增强");
                 }
             }
@@ -1122,8 +1464,9 @@ public partial class MainWindow
 
     private void BtnSplitCameraFreeze_Click(object sender, RoutedEventArgs e)
     {
-        bool next = BtnCameraFreeze.IsChecked != true;
+        bool next = !(_cameraService.IsFrozen || _phoneCastServer.IsFrozen);
         ApplyFreezeState(next, fromPhone: false);
+        ShowToast(next ? "已定格画面（可随时点击恢复）" : "已恢复实时画面");
     }
 
     private void BtnSplitScanEnhance_Click(object sender, RoutedEventArgs e)

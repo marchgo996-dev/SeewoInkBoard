@@ -55,7 +55,7 @@ public sealed class SeewoPincoHelper : IDisposable
 
     public SeewoPincoHelper()
     {
-        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(450) };
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
         _timer.Tick += async (_, _) => await PollOnceAsync();
     }
 
@@ -117,11 +117,14 @@ public sealed class SeewoPincoHelper : IDisposable
         var now = DateTime.UtcNow;
         var wbProcs = new List<Process>();
         var camProcs = new List<Process>();
+        Process[]? snapshot = null;
 
         try
         {
-            foreach (var proc in Process.GetProcesses())
+            snapshot = Process.GetProcesses();
+            foreach (var proc in snapshot)
             {
+                bool keepProc = false;
                 try
                 {
                     if ((uint)proc.Id == selfPid) continue;
@@ -145,16 +148,29 @@ public sealed class SeewoPincoHelper : IDisposable
                     if (_handledProcessCooldowns.TryGetValue(proc.Id, out var until) && until > now)
                         continue;
 
-                    if (isCam) camProcs.Add(proc);
-                    else if (isWb) wbProcs.Add(proc);
+                    if (isCam) { camProcs.Add(proc); keepProc = true; }
+                    else if (isWb) { wbProcs.Add(proc); keepProc = true; }
                 }
                 catch { }
+                finally
+                {
+                    if (!keepProc)
+                        try { proc.Dispose(); } catch { }
+                }
             }
         }
         catch { }
 
-        cam = InterceptTargetProcesses(camProcs, now);
-        wb = InterceptTargetProcesses(wbProcs, now);
+        try
+        {
+            cam = InterceptTargetProcesses(camProcs, now);
+            wb = InterceptTargetProcesses(wbProcs, now);
+        }
+        finally
+        {
+            foreach (var p in camProcs) try { p.Dispose(); } catch { }
+            foreach (var p in wbProcs) try { p.Dispose(); } catch { }
+        }
 
         return new PollResult(pinco, wb, cam);
     }

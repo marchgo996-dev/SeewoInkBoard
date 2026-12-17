@@ -26,7 +26,7 @@ public static class SeewoStrokeAlgorithm
             return Math.Max(baseSize * 1.4, 10.0);
         if (style == PenStyle.Ballpoint)
             return Math.Max(floorR, baseR);
-
+        // SeewoCalligraphy 与 SeewoFlatNib 均支持速度/压感调制；平头顿笔在轮廓阶段叠加方向性斜切扁头与起止转折顿笔
         // 细笔（<3px）适当增强粗细反差，让极细笔触依然能看出清晰笔锋变化
         double effectiveMaxRatio = baseSize < 3.0 ? Math.Max(cfg.MaxWidthRatio, 1.38) : cfg.MaxWidthRatio;
         double effectiveMinRatio = baseSize < 3.0 ? Math.Min(cfg.MinWidthRatio, 0.34) : cfg.MinWidthRatio;
@@ -272,8 +272,130 @@ public static class SeewoStrokeAlgorithm
         return fitted;
     }
 
+    /// <summary>
+    /// 希沃同款平头顿笔动力学：起笔重顿 + 转折处局部加粗顿挫 + 收笔停顿顿笔（慢收保留平切顿尾，快挑利落出锋）
+    /// </summary>
+    private static List<InkSamplePoint> ApplyFlatNibPauseDynamics(
+        List<InkSamplePoint> fitted,
+        double endVelocity,
+        double baseThickness,
+        BrushCurveConfig cfg,
+        double endDwellMs,
+        bool enableDwellShorten,
+        double dwellSensitivity)
+    {
+        int n = fitted.Count;
+        if (n < 2)
+            return fitted;
+
+        var cumLen = new double[n];
+        cumLen[0] = 0;
+        for (int i = 1; i < n; i++)
+            cumLen[i] = cumLen[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
+
+        double totalLen = cumLen[n - 1];
+        double pauseBoost = Math.Clamp(cfg.FlatNibPauseBoost, 0.0, 0.60);
+        var mul = new double[n];
+        Array.Fill(mul, 1.0);
+
+        if (totalLen >= 4.0 && pauseBoost > 0.005)
+        {
+            // 1. 起笔顿笔：笔尖压稳形成饱满斜切起笔
+            double startLen = Math.Min(totalLen * 0.22, Math.Max(baseThickness * 2.6, 14.0));
+            if (startLen >= 2.0)
+            {
+                for (int i = 0; i < n && cumLen[i] <= startLen; i++)
+                {
+                    double u = cumLen[i] / startLen; // 0(起点) -> 1
+                    double falloff = 0.5 + 0.5 * Math.Cos(Math.PI * u);
+                    mul[i] += pauseBoost * 0.95 * falloff;
+                }
+            }
+
+            // 2. 转折顿笔：横折/竖勾等转角 > 28° 时在拐点附近柔和加粗
+            double turnInfluence = Math.Max(baseThickness * 1.45, 10.0);
+            int win = Math.Clamp(n / 20, 2, 4);
+            for (int i = win; i < n - win; i++)
+            {
+                Vector v1 = fitted[i].Position - fitted[i - win].Position;
+                Vector v2 = fitted[i + win].Position - fitted[i].Position;
+                if (v1.Length < 1.8 || v2.Length < 1.8)
+                    continue;
+                v1.Normalize();
+                v2.Normalize();
+                double turnDeg = Math.Acos(Math.Clamp(Vector.Multiply(v1, v2), -1.0, 1.0)) * 180.0 / Math.PI;
+                if (turnDeg <= 28.0)
+                    continue;
+
+                double cornerStrength = pauseBoost * 0.90 * Math.Clamp((turnDeg - 28.0) / 62.0, 0.0, 1.0);
+                double centerLen = cumLen[i];
+                for (int j = i; j >= 0 && centerLen - cumLen[j] <= turnInfluence; j--)
+                {
+                    double w = 1.0 - (centerLen - cumLen[j]) / turnInfluence;
+                    mul[j] = Math.Max(mul[j], 1.0 + cornerStrength * w * w);
+                }
+                for (int j = i + 1; j < n && cumLen[j] - centerLen <= turnInfluence; j++)
+                {
+                    double w = 1.0 - (cumLen[j] - centerLen) / turnInfluence;
+                    mul[j] = Math.Max(mul[j], 1.0 + cornerStrength * w * w);
+                }
+            }
+        }
+
+        // 3. 收笔顿笔或快挑出锋
+        double sens = Math.Clamp(dwellSensitivity, 0.40, 2.00);
+        double dwellFactor = enableDwellShorten
+            ? Math.Clamp((endDwellMs - 30.0) * sens / 110.0, 0.0, 1.0)
+            : 0.0;
+        double slowFactor = Math.Clamp(1.0 - endVelocity * 0.85, 0.0, 1.0);
+        double pauseEnd = Math.Max(dwellFactor, slowFactor * 0.82);
+
+        if (totalLen >= 6.0)
+        {
+            if (pauseEnd >= 0.42)
+            {
+                // 收笔回锋停顿：略微加重平头末端，呈现干净利落的顿点切面
+                double endLen = Math.Min(totalLen * 0.20, Math.Max(baseThickness * 2.3, 12.0));
+                double startAt = totalLen - endLen;
+                for (int i = n - 1; i >= 0 && cumLen[i] >= startAt; i--)
+                {
+                    double u = (cumLen[i] - startAt) / Math.Max(1.0, endLen); // 0 -> 1(笔尾)
+                    double rise = 0.5 - 0.5 * Math.Cos(Math.PI * u);
+                    mul[i] += pauseBoost * 0.65 * pauseEnd * rise;
+                }
+            }
+            else if (cfg.EndTaperStrength > 0.05 && n >= 4)
+            {
+                // 快速撇捺轻挑：在末尾极短弧长内收敛为利落平头挑锋
+                double flickWeight = (0.42 - pauseEnd) / 0.42;
+                double taperLen = Math.Min(totalLen * Math.Clamp(cfg.EndTaperLengthRatio, 0.10, 0.35), Math.Max(10.0, baseThickness * 2.3));
+                if (taperLen >= 3.0)
+                {
+                    double startTaperAt = totalLen - taperLen;
+                    double minFactor = Math.Clamp(1.0 - Math.Min(0.72, cfg.EndTaperStrength * 0.78) * flickWeight, 0.24, 1.0);
+                    for (int i = n - 1; i >= 0 && cumLen[i] > startTaperAt; i--)
+                    {
+                        double u = (totalLen - cumLen[i]) / taperLen;
+                        double smoothU = u * u * (3.0 - 2.0 * u);
+                        mul[i] *= minFactor + (1.0 - minFactor) * smoothU;
+                    }
+                }
+            }
+        }
+
+        double maxRFloor = Math.Max(0.25, baseThickness * 0.15);
+        for (int i = 0; i < n; i++)
+        {
+            if (Math.Abs(mul[i] - 1.0) > 1e-4)
+                fitted[i] = fitted[i] with { Radius = Math.Max(maxRFloor, fitted[i].Radius * mul[i]) };
+        }
+
+        return fitted;
+    }
+
     public static void RebuildStrokeGeometry(InkStrokeData stroke, bool applyTailTaper = true)
     {
+        stroke.CachedIsAutoStar = null;
         if (stroke.IsShape)
         {
             RebuildShapeGeometry(stroke);
@@ -295,8 +417,12 @@ public static class SeewoStrokeAlgorithm
 
         double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
         var fitted = CatmullRomFit(stroke.RawPoints, continuousDebounce);
+        if (stroke.PenStyle == PenStyle.SeewoFlatNib && fitted.Count >= 2)
+        {
+            fitted = ApplyFlatNibPauseDynamics(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig, stroke.EndDwellMs, stroke.EnableDwellTaperShorten, stroke.DwellTaperSensitivity);
+        }
         // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，停顿越久笔锋急剧缩短）
-        if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
+        else if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
         {
             fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig, stroke.EndDwellMs, stroke.EnableDwellTaperShorten, stroke.DwellTaperSensitivity);
         }
@@ -394,9 +520,211 @@ public static class SeewoStrokeAlgorithm
         int outlinePasses = stab < 0.05
             ? 0
             : Math.Clamp((int)Math.Round(stroke.CurveConfig.OutlineSmoothPasses * (0.45 + stab * 0.85)), 0, 5);
-        var geo = BuildScaledCalligraphyGeometry(points, 1.0, 0.4, outlinePasses);
+        var geo = stroke.PenStyle == PenStyle.SeewoFlatNib
+            ? BuildFlatNibCalligraphyGeometry(points, stroke.CurveConfig, 1.0, 0.35, outlinePasses)
+            : BuildScaledCalligraphyGeometry(points, 1.0, 0.4, outlinePasses);
         stroke.CachedGeometry = geo;
         stroke.Bounds = geo?.Bounds ?? Rect.Empty;
+    }
+
+    /// <summary>
+    /// 希沃同款平头顿笔闭合矢量轮廓生成器：
+    /// 固定斜切椭圆笔头包络扫描（横细竖粗、撇捺撇尖、折角方正）+ 起止方头微倒角直线切面
+    /// </summary>
+    public static Geometry? BuildFlatNibCalligraphyGeometry(
+        List<InkSamplePoint> points,
+        BrushCurveConfig cfg,
+        double radiusScale = 1.0,
+        double minRadiusFloor = 0.25,
+        int outlinePasses = 2)
+    {
+        int n = points.Count;
+        if (n == 0)
+            return null;
+
+        double rad = Math.Clamp(cfg.FlatNibAngleDeg, 0.0, 85.0) * Math.PI / 180.0;
+        double ux = Math.Cos(rad);
+        double uy = -Math.Sin(rad);
+        double vx = Math.Sin(rad);
+        double vy = Math.Cos(rad);
+        double aspect = Math.Clamp(cfg.FlatNibAspectRatio > 0 ? cfg.FlatNibAspectRatio : 0.42, 0.18, 0.85);
+
+        static Point[] BuildBeveledNibPoly(Point c, double a, double b, double ux, double uy, double vx, double vy)
+        {
+            double cx2 = a;
+            double cy2 = b * 0.72;
+            double cx3 = a * 0.84;
+            double cy3 = b;
+            return
+            [
+                new Point(c.X + cx2 * ux + cy2 * vx, c.Y + cx2 * uy + cy2 * vy),
+                new Point(c.X + cx3 * ux + cy3 * vx, c.Y + cx3 * uy + cy3 * vy),
+                new Point(c.X - cx3 * ux + cy3 * vx, c.Y - cx3 * uy + cy3 * vy),
+                new Point(c.X - cx2 * ux + cy2 * vx, c.Y - cx2 * uy + cy2 * vy),
+                new Point(c.X - cx2 * ux - cy2 * vx, c.Y - cx2 * uy - cy2 * vy),
+                new Point(c.X - cx3 * ux - cy3 * vx, c.Y - cx3 * uy - cy3 * vy),
+                new Point(c.X + cx3 * ux - cy3 * vx, c.Y + cx3 * uy - cy3 * vy),
+                new Point(c.X + cx2 * ux - cy2 * vx, c.Y + cx2 * uy - cy2 * vy)
+            ];
+        }
+
+        if (n == 1)
+        {
+            double r0 = Math.Max(points[0].Radius * radiusScale, minRadiusFloor);
+            var poly0 = BuildBeveledNibPoly(points[0].Position, r0 * 1.18, Math.Max(minRadiusFloor * 0.8, r0 * aspect), ux, uy, vx, vy);
+            var g0 = new StreamGeometry { FillRule = FillRule.Nonzero };
+            using (var ctx = g0.Open())
+            {
+                ctx.BeginFigure(poly0[0], true, true);
+                for (int i = 1; i < poly0.Length; i++)
+                    ctx.LineTo(poly0[i], true, false);
+            }
+            g0.Freeze();
+            return g0;
+        }
+
+        var smoothR = new double[n];
+        for (int i = 0; i < n; i++) smoothR[i] = points[i].Radius;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var tmp = (double[])smoothR.Clone();
+            for (int i = 1; i < n - 1; i++)
+                tmp[i] = smoothR[i - 1] * 0.25 + smoothR[i] * 0.5 + smoothR[i + 1] * 0.25;
+            Array.Copy(tmp, smoothR, n);
+            smoothR[0] = Math.Max(smoothR[0], points[0].Radius);
+            smoothR[^1] = points[^1].Radius;
+        }
+
+        var leftPts = new List<Point>(n);
+        var rightPts = new List<Point>(n);
+
+        for (int i = 0; i < n; i++)
+        {
+            var prev = points[Math.Max(0, i - 2)].Position;
+            var next = points[Math.Min(n - 1, i + 2)].Position;
+            double tx = next.X - prev.X;
+            double ty = next.Y - prev.Y;
+            double len = Math.Sqrt(tx * tx + ty * ty);
+            if (len < 1e-4) continue;
+            tx /= len;
+            ty /= len;
+
+            double nx = -ty;
+            double ny = tx;
+            double r = Math.Max(smoothR[i] * radiusScale, minRadiusFloor);
+            double a = r * 1.18;
+            double b = Math.Max(minRadiusFloor * 0.75, r * aspect);
+
+            double nu = nx * ux + ny * uy;
+            double nv = nx * vx + ny * vy;
+            double denom = Math.Max(1e-4, Math.Sqrt(a * a * nu * nu + b * b * nv * nv));
+            double ox = (a * a * nu * ux + b * b * nv * vx) / denom;
+            double oy = (a * a * nu * uy + b * b * nv * vy) / denom;
+
+            var p = points[i].Position;
+            leftPts.Add(new Point(p.X + ox, p.Y + oy));
+            rightPts.Add(new Point(p.X - ox, p.Y - oy));
+        }
+
+        if (leftPts.Count < 2)
+        {
+            double r0 = Math.Max(smoothR[0] * radiusScale, minRadiusFloor);
+            var poly0 = BuildBeveledNibPoly(points[0].Position, r0 * 1.18, Math.Max(minRadiusFloor * 0.8, r0 * aspect), ux, uy, vx, vy);
+            var g0 = new StreamGeometry { FillRule = FillRule.Nonzero };
+            using (var ctx = g0.Open())
+            {
+                ctx.BeginFigure(poly0[0], true, true);
+                for (int i = 1; i < poly0.Length; i++)
+                    ctx.LineTo(poly0[i], true, false);
+            }
+            g0.Freeze();
+            return g0;
+        }
+
+        int clampedPasses = Math.Clamp(outlinePasses, 0, 2);
+        var smoothLeft = SmoothPointsOnly(leftPts, clampedPasses);
+        var smoothRight = SmoothPointsOnly(rightPts, clampedPasses);
+
+        static double WrapSignedAngle(double a)
+        {
+            while (a > Math.PI) a -= 2.0 * Math.PI;
+            while (a <= -Math.PI) a += 2.0 * Math.PI;
+            return a;
+        }
+
+        static List<Point> CollectOrderedCapCorners(Point center, double a, double b, double ux, double uy, double vx, double vy, double forwardAngle)
+        {
+            var corners = BuildBeveledNibPoly(center, a, b, ux, uy, vx, vy);
+            var selected = new List<(double rel, Point pt)>(8);
+            for (int i = 0; i < corners.Length; i++)
+            {
+                double ang = Math.Atan2(corners[i].Y - center.Y, corners[i].X - center.X);
+                double rel = WrapSignedAngle(ang - forwardAngle);
+                if (rel is <= Math.PI * 0.46 and >= -Math.PI * 0.46)
+                    selected.Add((rel, corners[i]));
+            }
+            selected.Sort((x, y) => y.rel.CompareTo(x.rel));
+            var res = new List<Point>(selected.Count);
+            foreach (var item in selected)
+                res.Add(item.pt);
+            return res;
+        }
+
+        Point startP = points[0].Position;
+        Point startNext = points[Math.Min(n - 1, 2)].Position;
+        double startR = Math.Max(smoothR[0] * radiusScale, minRadiusFloor);
+        double startAngle = Math.Atan2(startNext.Y - startP.Y, startNext.X - startP.X);
+        var startCap = CollectOrderedCapCorners(startP, startR * 1.18, Math.Max(minRadiusFloor * 0.75, startR * aspect), ux, uy, vx, vy, startAngle + Math.PI);
+
+        Point endP = points[n - 1].Position;
+        Point endPrev = points[Math.Max(0, n - 3)].Position;
+        double endR = Math.Max(smoothR[n - 1] * radiusScale, minRadiusFloor);
+        double endAngle = Math.Atan2(endP.Y - endPrev.Y, endP.X - endPrev.X);
+        var endCap = CollectOrderedCapCorners(endP, endR * 1.18, Math.Max(minRadiusFloor * 0.75, endR * aspect), ux, uy, vx, vy, endAngle);
+
+        var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
+        using (var ctx = geo.Open())
+        {
+            ctx.BeginFigure(smoothLeft[0], isFilled: true, isClosed: true);
+
+            // 左侧主轮廓（中点二次贝塞尔保光滑）
+            if (smoothLeft.Count >= 3)
+            {
+                ctx.LineTo(Midpoint(smoothLeft[0], smoothLeft[1]), true, true);
+                for (int i = 1; i < smoothLeft.Count - 1; i++)
+                    ctx.QuadraticBezierTo(smoothLeft[i], Midpoint(smoothLeft[i], smoothLeft[i + 1]), true, true);
+                ctx.LineTo(smoothLeft[^1], true, false);
+            }
+            else
+            {
+                ctx.LineTo(smoothLeft[^1], true, false);
+            }
+
+            // 尾部平头斜切直线封帽（顿笔方正切面）
+            for (int i = 0; i < endCap.Count; i++)
+                ctx.LineTo(endCap[i], true, false);
+
+            // 右侧主轮廓（逆向回到起点）
+            ctx.LineTo(smoothRight[^1], true, false);
+            if (smoothRight.Count >= 3)
+            {
+                ctx.LineTo(Midpoint(smoothRight[^1], smoothRight[^2]), true, true);
+                for (int i = smoothRight.Count - 2; i >= 1; i--)
+                    ctx.QuadraticBezierTo(smoothRight[i], Midpoint(smoothRight[i], smoothRight[i - 1]), true, true);
+                ctx.LineTo(smoothRight[0], true, false);
+            }
+            else
+            {
+                ctx.LineTo(smoothRight[0], true, false);
+            }
+
+            // 头部平头斜切直线封帽
+            for (int i = 0; i < startCap.Count; i++)
+                ctx.LineTo(startCap[i], true, false);
+        }
+
+        geo.Freeze();
+        return geo;
     }
 
     /// <summary>
@@ -539,6 +867,7 @@ public static class SeewoStrokeAlgorithm
 
     public static void RebuildShapeGeometry(InkStrokeData stroke)
     {
+        stroke.CachedIsAutoStar = null;
         // 自定义函数曲线由 MathExpressionEvaluator 生成并经仿射矩阵缩放，绝不可被默认直线逻辑覆盖
         if (stroke.ShapeMode == ToolMode.CustomFunction && stroke.CachedGeometry != null)
             return;
@@ -1788,33 +2117,58 @@ public static class SeewoStrokeAlgorithm
         return new Point(sx / Math.Max(pts.Count, 1), sy / Math.Max(pts.Count, 1));
     }
 
-    private static List<Point> SimplifyRdp(List<Point> points, double epsilon)
+    public static List<Point> SimplifyRdp(IReadOnlyList<Point> points, double epsilon)
     {
-        if (points.Count < 3)
-            return new List<Point>(points);
-
-        double maxDist = 0;
-        int index = 0;
-        for (int i = 1; i < points.Count - 1; i++)
+        int n = points.Count;
+        if (n < 3)
         {
-            double d = DistancePointToSegment(points[i], points[0], points[^1]);
-            if (d > maxDist)
+            var small = new List<Point>(n);
+            for (int i = 0; i < n; i++) small.Add(points[i]);
+            return small;
+        }
+
+        var keep = new bool[n];
+        keep[0] = true;
+        keep[n - 1] = true;
+
+        var stack = new Stack<(int Start, int End)>();
+        stack.Push((0, n - 1));
+
+        while (stack.Count > 0)
+        {
+            var (start, end) = stack.Pop();
+            if (end - start < 2)
+                continue;
+
+            Point a = points[start];
+            Point b = points[end];
+            double maxDist = 0;
+            int index = start;
+            for (int i = start + 1; i < end; i++)
             {
-                maxDist = d;
-                index = i;
+                double d = DistancePointToSegment(points[i], a, b);
+                if (d > maxDist)
+                {
+                    maxDist = d;
+                    index = i;
+                }
+            }
+
+            if (maxDist > epsilon && index > start && index < end)
+            {
+                keep[index] = true;
+                stack.Push((start, index));
+                stack.Push((index, end));
             }
         }
 
-        if (maxDist > epsilon)
+        var result = new List<Point>(n);
+        for (int i = 0; i < n; i++)
         {
-            var left = SimplifyRdp(points.GetRange(0, index + 1), epsilon);
-            var right = SimplifyRdp(points.GetRange(index, points.Count - index), epsilon);
-            left.RemoveAt(left.Count - 1);
-            left.AddRange(right);
-            return left;
+            if (keep[i])
+                result.Add(points[i]);
         }
-
-        return new List<Point> { points[0], points[^1] };
+        return result;
     }
 
     #endregion
@@ -2203,7 +2557,18 @@ public static class SeewoStrokeAlgorithm
             cloned.Transform = new MatrixTransform(existing);
             cloned.Freeze();
             stroke.CachedGeometry = cloned;
-            stroke.Bounds = cloned.Bounds;
+            if (!stroke.Bounds.IsEmpty)
+            {
+                stroke.Bounds = new Rect(
+                    stroke.Bounds.X + delta.X,
+                    stroke.Bounds.Y + delta.Y,
+                    stroke.Bounds.Width,
+                    stroke.Bounds.Height);
+            }
+            else
+            {
+                stroke.Bounds = cloned.Bounds;
+            }
         }
     }
 
@@ -2308,6 +2673,9 @@ public static class SeewoStrokeAlgorithm
             ShapeMode = src.ShapeMode,
             CurveConfig = src.CurveConfig.Clone(),
             FilteredVelocity = src.FilteredVelocity,
+            EndDwellMs = src.EndDwellMs,
+            EnableDwellTaperShorten = src.EnableDwellTaperShorten,
+            DwellTaperSensitivity = src.DwellTaperSensitivity,
             ShapeStart = src.ShapeStart,
             ShapeEnd = src.ShapeEnd,
             IsCustomPathClosed = src.IsCustomPathClosed,
@@ -2994,6 +3362,34 @@ public static class SeewoStrokeAlgorithm
             return preview;
         }
 
+        if (style == PenStyle.SeewoFlatNib)
+        {
+            double padX = 24.0;
+            double usableW2 = Math.Max(60.0, width - padX * 2);
+            double topY = height * 0.28;
+            double midY = height * 0.44;
+            double botY = height * 0.78;
+            double time = 0;
+            // 前半段横提 + 拐点顿笔 + 下行撇斜出锋，展示平头笔横细竖粗与顿挫质感
+            var pts = new (double fx, double y, double dt)[]
+            {
+                (0.00, midY + 4, 24), (0.06, midY + 1, 20), (0.14, midY - 2, 14),
+                (0.24, midY - 6, 12), (0.35, midY - 9, 10), (0.45, topY + 2, 18),
+                (0.49, topY, 26),     (0.47, topY + 10, 18), (0.43, midY + 8, 12),
+                (0.39, botY - 8, 11), (0.36, botY, 24),
+                (0.54, midY - 2, 18), (0.66, topY + 4, 16), (0.76, midY + 10, 12),
+                (0.88, botY - 4, 14), (1.00, botY - 12, 22)
+            };
+            foreach (var (fx, py, dt) in pts)
+            {
+                time += dt;
+                TryAppendPoint(preview, new Point(padX + usableW2 * fx, py), time, 0.5);
+            }
+            preview.EndDwellMs = 95.0;
+            FinalizeStroke(preview);
+            return preview;
+        }
+
         const int sampleCount = 38;
         double pad = 18.0;
         double usableW = Math.Max(40.0, width - pad * 2);
@@ -3076,6 +3472,13 @@ public static class SeewoStrokeAlgorithm
 
         return intersections >= 2;
     }
+
+    public static bool SegmentsIntersect(Point a1, Point a2, Point b1, Point b2) =>
+        SegmentsProperlyIntersect(a1, a2, b1, b2) ||
+        DistancePointToSegment(a1, b1, b2) < 1e-4 ||
+        DistancePointToSegment(a2, b1, b2) < 1e-4 ||
+        DistancePointToSegment(b1, a1, a2) < 1e-4 ||
+        DistancePointToSegment(b2, a1, a2) < 1e-4;
 
     private static bool SegmentsProperlyIntersect(Point a1, Point a2, Point b1, Point b2)
     {

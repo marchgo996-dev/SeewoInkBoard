@@ -57,6 +57,10 @@ public partial class SettingsWindow : Window
         MaxWidthRatioSlider.Value = b.MaxWidthRatio;
         ChkDwellTaperShorten.IsChecked = _settings.EnableDwellTaperShorten;
         DwellTaperSensSlider.Value = Math.Clamp(_settings.DwellTaperSensitivity, 0.40, 2.00);
+        FlatNibAngleSlider.Value = Math.Clamp(b.FlatNibAngleDeg, 0.0, 85.0);
+        FlatNibAspectSlider.Value = Math.Clamp(b.FlatNibAspectRatio, 0.18, 0.85);
+        FlatNibPauseSlider.Value = Math.Clamp(b.FlatNibPauseBoost, 0.0, 0.60);
+        BtnPreviewFlatNib.IsChecked = _settings.LastPenStyle == PenStyle.SeewoFlatNib;
 
         // Eraser
         BtnEraserVectorSplit.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
@@ -188,6 +192,9 @@ public partial class SettingsWindow : Window
         MinWidthRatioText.Text = $"{Math.Round(b.MinWidthRatio * 100)}%";
         MaxWidthRatioText.Text = $"{Math.Round(b.MaxWidthRatio * 100)}%";
         DwellTaperSensText.Text = $"{_settings.DwellTaperSensitivity:0.0}x";
+        FlatNibAngleText.Text = $"{Math.Round(b.FlatNibAngleDeg)}°";
+        FlatNibAspectText.Text = $"{Math.Round(b.FlatNibAspectRatio * 100)}%";
+        FlatNibPauseText.Text = $"{Math.Round(b.FlatNibPauseBoost * 100)}%";
 
         EraserRadiusText.Text = $"{Math.Round(_settings.EraserRadius)} px";
         HoldDelayText.Text = $"{_settings.ShapeRecognition.HoldDelayMs} ms";
@@ -255,7 +262,14 @@ public partial class SettingsWindow : Window
 
     private void RefreshPreview()
     {
-        PreviewPath.Data = SeewoStrokeAlgorithm.BuildCurvePreviewGeometry(_settings.Brush, 620, 78, Math.Clamp(_settings.LastPenThickness * 1.15, 5.0, 14.0));
+        var style = BtnPreviewFlatNib.IsChecked == true ? PenStyle.SeewoFlatNib : PenStyle.SeewoCalligraphy;
+        PreviewPath.Data = SeewoStrokeAlgorithm.BuildCurvePreviewGeometry(_settings.Brush, 620, 78, Math.Clamp(_settings.LastPenThickness * 1.15, 5.0, 14.0), style);
+    }
+
+    private void PreviewFlatNibToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        RefreshPreview();
     }
 
     private void NotifyChanged()
@@ -366,7 +380,7 @@ public partial class SettingsWindow : Window
             NavigateTo("Automation");
         else if (q.Contains("白板") || q.Contains("网格") || q.Contains("底色") || q.Contains("点阵") || q.Contains("自适应") || q.Contains("传屏") || q.Contains("展台") || q.Contains("滚动") || q.Contains("双指") || q.Contains("pdf"))
             NavigateTo("Whiteboard");
-        else if (q.Contains("去抖") || q.Contains("稳定") || q.Contains("笔") || q.Contains("荧光") || q.Contains("橡皮") || q.Contains("压感") || q.Contains("粗细"))
+        else if (q.Contains("去抖") || q.Contains("稳定") || q.Contains("笔") || q.Contains("平头") || q.Contains("顿笔") || q.Contains("荧光") || q.Contains("橡皮") || q.Contains("压感") || q.Contains("粗细"))
             NavigateTo("Pen");
         else if (q.Contains("图") && !q.Contains("图标"))
             NavigateTo("Shape");
@@ -411,15 +425,36 @@ public partial class SettingsWindow : Window
         _settings.Brush = preset switch
         {
             "Balanced" => BrushCurveConfig.BalancedBoard(),
+            "SeewoFlat" => BrushCurveConfig.SeewoFlatBoard(),
             "Sharp" => BrushCurveConfig.SharpCalligraphy(),
             "FastFlick" => BrushCurveConfig.FastFlick(),
             "AntiShake" => BrushCurveConfig.AntiShakeSmooth(),
             _ => BrushCurveConfig.SeewoClassic()
         };
 
+        if (preset == "SeewoFlat")
+            _settings.LastPenStyle = PenStyle.SeewoFlatNib;
+
         _isReady = false;
         LoadFromSettings();
         _isReady = true;
+        RefreshPreview();
+        NotifyChanged();
+    }
+
+    private void FlatNibSlider_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isReady) return;
+        var b = _settings.Brush;
+        b.FlatNibAngleDeg = Math.Round(FlatNibAngleSlider.Value);
+        b.FlatNibAspectRatio = Math.Round(FlatNibAspectSlider.Value, 2);
+        b.FlatNibPauseBoost = Math.Round(FlatNibPauseSlider.Value, 2);
+        if (BtnPreviewFlatNib.IsChecked != true)
+        {
+            _isReady = false;
+            BtnPreviewFlatNib.IsChecked = true;
+            _isReady = true;
+        }
         RefreshPreview();
         NotifyChanged();
     }
@@ -578,6 +613,10 @@ public partial class SettingsWindow : Window
         GridStyleDotBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.Dot;
         GridStyleRuledBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.Ruled;
         GridStyleCrossBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.Cross;
+        GridStyleTianZiGeBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.TianZiGe;
+        GridStyleMiZiGeBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.MiZiGe;
+        GridStyleFourLineThreeBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.FourLineThreeGrid;
+        GridStyleMusicStaffBtn.IsChecked = _settings.WhiteboardGridStyle == WhiteboardGridStyle.MusicStaff;
     }
 
     private void GridStyle_Click(object sender, RoutedEventArgs e)

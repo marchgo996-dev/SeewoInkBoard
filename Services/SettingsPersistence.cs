@@ -166,7 +166,13 @@ public static class SettingsPersistence
 
     private static void ApplyDto(SettingsDto dto, AppSettings settings)
     {
-        if (dto.Brush != null) settings.Brush = dto.Brush;
+        if (dto.Brush != null)
+        {
+            dto.Brush.FlatNibAngleDeg = Math.Clamp(dto.Brush.FlatNibAngleDeg is >= 0 and <= 85 ? dto.Brush.FlatNibAngleDeg : 35.0, 0.0, 85.0);
+            dto.Brush.FlatNibAspectRatio = Math.Clamp(dto.Brush.FlatNibAspectRatio > 0 ? dto.Brush.FlatNibAspectRatio : 0.42, 0.18, 0.85);
+            dto.Brush.FlatNibPauseBoost = Math.Clamp(dto.Brush.FlatNibPauseBoost >= 0 ? dto.Brush.FlatNibPauseBoost : 0.28, 0.0, 0.60);
+            settings.Brush = dto.Brush;
+        }
         if (dto.ShapeRecognition != null) settings.ShapeRecognition = dto.ShapeRecognition;
         settings.Laser.Mode = dto.LaserMode;
         settings.Laser.FadeDurationMs = dto.LaserFadeDurationMs;

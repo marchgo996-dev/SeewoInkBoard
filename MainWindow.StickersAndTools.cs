@@ -19,6 +19,9 @@ namespace SeewoInkBoard;
 
 public partial class MainWindow
 {
+    private DispatcherTimer? _lassoThicknessDebounceTimer;
+    private double _pendingLassoThickness;
+
     private void BtnOpenMiniBoard_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
@@ -375,16 +378,46 @@ public partial class MainWindow
 
     private void LassoThicknessSlider_DragStart(object sender, MouseButtonEventArgs e) => _lassoThicknessUndoSaved = false;
 
-    private void LassoThicknessSlider_DragEnd(object sender, MouseButtonEventArgs e) => _lassoThicknessUndoSaved = false;
+    private void LassoThicknessSlider_DragEnd(object sender, MouseButtonEventArgs e)
+    {
+        if (_lassoThicknessDebounceTimer is { IsEnabled: true })
+        {
+            _lassoThicknessDebounceTimer.Stop();
+            ApplyPendingLassoThickness(notifyState: true);
+        }
+        else if (_lassoThicknessUndoSaved && InkCanvas.HasResizableThicknessSelectedStrokes)
+        {
+            InkCanvas.NotifyLassoThicknessCommitted();
+        }
+        _lassoThicknessUndoSaved = false;
+    }
+
+    private void ApplyPendingLassoThickness(bool notifyState)
+    {
+        if (!InkCanvas.HasResizableThicknessSelectedStrokes)
+            return;
+        InkCanvas.SetSelectedStrokesThickness(_pendingLassoThickness, saveUndo: !_lassoThicknessUndoSaved, notifyState: notifyState);
+        _lassoThicknessUndoSaved = true;
+    }
 
     private void LassoThicknessSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!_isUiReady || _isSyncingLassoThickness || !InkCanvas.HasResizableThicknessSelectedStrokes)
             return;
         double val = Math.Round(e.NewValue, 1);
+        _pendingLassoThickness = val;
         LassoThicknessValueText.Text = $"{val:0.0}px";
-        InkCanvas.SetSelectedStrokesThickness(val, saveUndo: !_lassoThicknessUndoSaved);
-        _lassoThicknessUndoSaved = true;
+        if (_lassoThicknessDebounceTimer == null)
+        {
+            _lassoThicknessDebounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+            _lassoThicknessDebounceTimer.Tick += (_, _) =>
+            {
+                _lassoThicknessDebounceTimer.Stop();
+                ApplyPendingLassoThickness(notifyState: false);
+            };
+        }
+        _lassoThicknessDebounceTimer.Stop();
+        _lassoThicknessDebounceTimer.Start();
     }
 
     private void BtnLassoDelete_Click(object sender, RoutedEventArgs e) => InkCanvas.DeleteSelectedStrokes();
@@ -1343,6 +1376,197 @@ public partial class MainWindow
         _countdownWindow.Show();
     }
 
+    private void BtnOpenScoreboard_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_scoreboardWindow != null && _scoreboardWindow.IsLoaded)
+        {
+            _scoreboardWindow.Activate();
+            return;
+        }
+        _scoreboardWindow = new ScoreboardWindow { Owner = this };
+        _scoreboardWindow.Closed += (_, _) => _scoreboardWindow = null;
+        _scoreboardWindow.Show();
+    }
+
+    private double _curtainLeftFrac;
+    private double _curtainTopFrac;
+    private double _curtainRightFrac = 1.0;
+    private double _curtainBottomFrac = 1.0;
+    private string? _curtainDragMode;
+    private FrameworkElement? _curtainDragElement;
+    private Point _curtainDragStart;
+    private double _curtainStartL;
+    private double _curtainStartT;
+    private double _curtainStartR;
+    private double _curtainStartB;
+
+    private void BtnToggleCurtain_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        bool show = CurtainLayer.Visibility != Visibility.Visible;
+        if (show)
+        {
+            _curtainLeftFrac = 0.0;
+            _curtainTopFrac = 0.0;
+            _curtainRightFrac = 1.0;
+            _curtainBottomFrac = 1.0;
+            CurtainLayer.Visibility = Visibility.Visible;
+            UpdateCurtainLayout();
+            ShowToast("已开启课堂遮屏幕布：拖动四边拉手逐步展开");
+        }
+        else
+        {
+            CurtainLayer.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void BtnCloseCurtain_Click(object sender, RoutedEventArgs e)
+    {
+        CurtainLayer.Visibility = Visibility.Collapsed;
+    }
+
+    private void BtnCurtainReset_Click(object sender, RoutedEventArgs e)
+    {
+        _curtainLeftFrac = 0.0;
+        _curtainTopFrac = 0.0;
+        _curtainRightFrac = 1.0;
+        _curtainBottomFrac = 1.0;
+        UpdateCurtainLayout();
+    }
+
+    private void BtnCurtainHalf_Click(object sender, RoutedEventArgs e)
+    {
+        _curtainLeftFrac = 0.0;
+        _curtainTopFrac = 0.5;
+        _curtainRightFrac = 1.0;
+        _curtainBottomFrac = 1.0;
+        UpdateCurtainLayout();
+    }
+
+    private void CurtainLayer_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (CurtainLayer.Visibility == Visibility.Visible)
+            UpdateCurtainLayout();
+    }
+
+    private void UpdateCurtainLayout()
+    {
+        double cw = CurtainCanvas.ActualWidth > 0
+            ? CurtainCanvas.ActualWidth
+            : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+        double ch = CurtainCanvas.ActualHeight > 0
+            ? CurtainCanvas.ActualHeight
+            : (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
+
+        double left = Math.Clamp(_curtainLeftFrac, 0.0, 0.92) * cw;
+        double top = Math.Clamp(_curtainTopFrac, 0.0, 0.92) * ch;
+        double right = Math.Clamp(_curtainRightFrac, 0.08, 1.0) * cw;
+        double bottom = Math.Clamp(_curtainBottomFrac, 0.08, 1.0) * ch;
+
+        double w = Math.Max(140.0, right - left);
+        double h = Math.Max(120.0, bottom - top);
+        if (left + w > cw) left = Math.Max(0.0, cw - w);
+        if (top + h > ch) top = Math.Max(0.0, ch - h);
+
+        Canvas.SetLeft(CurtainSheet, left);
+        Canvas.SetTop(CurtainSheet, top);
+        CurtainSheet.Width = Math.Min(cw, w);
+        CurtainSheet.Height = Math.Min(ch, h);
+    }
+
+    private void Curtain_MouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement el || el.Tag is not string mode)
+            return;
+
+        double cw = CurtainCanvas.ActualWidth > 0 ? CurtainCanvas.ActualWidth : ActualWidth;
+        double ch = CurtainCanvas.ActualHeight > 0 ? CurtainCanvas.ActualHeight : ActualHeight;
+        if (cw <= 0 || ch <= 0)
+            return;
+
+        _curtainDragMode = mode;
+        _curtainDragElement = el;
+        _curtainDragStart = e.GetPosition(CurtainCanvas);
+        _curtainStartL = Canvas.GetLeft(CurtainSheet);
+        _curtainStartT = Canvas.GetTop(CurtainSheet);
+        _curtainStartR = _curtainStartL + CurtainSheet.Width;
+        _curtainStartB = _curtainStartT + CurtainSheet.Height;
+        el.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void Curtain_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_curtainDragMode))
+            return;
+
+        double cw = CurtainCanvas.ActualWidth > 0 ? CurtainCanvas.ActualWidth : ActualWidth;
+        double ch = CurtainCanvas.ActualHeight > 0 ? CurtainCanvas.ActualHeight : ActualHeight;
+        if (cw <= 0 || ch <= 0)
+            return;
+
+        Point pos = e.GetPosition(CurtainCanvas);
+        double dx = pos.X - _curtainDragStart.X;
+        double dy = pos.Y - _curtainDragStart.Y;
+        const double minW = 140.0;
+        const double minH = 120.0;
+
+        switch (_curtainDragMode)
+        {
+            case "Left":
+            {
+                double newL = Math.Clamp(_curtainStartL + dx, 0.0, Math.Max(0.0, _curtainStartR - minW));
+                _curtainLeftFrac = newL / cw;
+                break;
+            }
+            case "Right":
+            {
+                double newR = Math.Clamp(_curtainStartR + dx, Math.Min(cw, _curtainStartL + minW), cw);
+                _curtainRightFrac = newR / cw;
+                break;
+            }
+            case "Top":
+            {
+                double newT = Math.Clamp(_curtainStartT + dy, 0.0, Math.Max(0.0, _curtainStartB - minH));
+                _curtainTopFrac = newT / ch;
+                break;
+            }
+            case "Bottom":
+            {
+                double newB = Math.Clamp(_curtainStartB + dy, Math.Min(ch, _curtainStartT + minH), ch);
+                _curtainBottomFrac = newB / ch;
+                break;
+            }
+            case "Move":
+            {
+                double w = _curtainStartR - _curtainStartL;
+                double h = _curtainStartB - _curtainStartT;
+                double newL = Math.Clamp(_curtainStartL + dx, 0.0, Math.Max(0.0, cw - w));
+                double newT = Math.Clamp(_curtainStartT + dy, 0.0, Math.Max(0.0, ch - h));
+                _curtainLeftFrac = newL / cw;
+                _curtainRightFrac = (newL + w) / cw;
+                _curtainTopFrac = newT / ch;
+                _curtainBottomFrac = (newT + h) / ch;
+                break;
+            }
+        }
+
+        UpdateCurtainLayout();
+        e.Handled = true;
+    }
+
+    private void Curtain_MouseUp(object sender, MouseButtonEventArgs e)
+    {
+        if (string.IsNullOrEmpty(_curtainDragMode))
+            return;
+
+        _curtainDragMode = null;
+        _curtainDragElement?.ReleaseMouseCapture();
+        _curtainDragElement = null;
+        e.Handled = true;
+    }
+
     private void BtnOpenRandomPicker_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
@@ -1511,6 +1735,30 @@ public partial class MainWindow
         ShowToast(GeometryOverlay.IsProtractorVisible
             ? "已开启 180° 量角器：拖动橙色圆点测角，靠近圆弧自动磁吸画标准圆弧"
             : "已收起量角器");
+    }
+
+    private void BtnOpenCompass_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        GeometryOverlay.ToggleCompass(new Point(w * 0.5, h * 0.48));
+        ShowToast(GeometryOverlay.IsCompassVisible
+            ? "已开启圆规：拖动针脚定圆心，拉蓝点调半径，拖绿笔尖旋转画弧/整圆"
+            : "已收起圆规");
+    }
+
+    private void BtnOpenSetSquare_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        GeometryOverlay.ToggleSetSquare(new Point(w * 0.42, h * 0.62));
+        if (GeometryOverlay.IsSetSquareVisible && InkCanvas.ToolMode == ToolMode.Cursor)
+            ApplyToolMode(ToolMode.Pen);
+        ShowToast(GeometryOverlay.IsSetSquareVisible
+            ? "已开启三角板：点击板面按钮可切换 45° / 30°60°，三边均支持磁吸画线"
+            : "已收起三角板");
     }
 
     private void BtnToggleTouchWings_Click(object sender, RoutedEventArgs e)

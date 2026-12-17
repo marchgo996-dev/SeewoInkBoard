@@ -1,22 +1,34 @@
 using System.IO;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using FlashCap;
 
 namespace SeewoInkBoard.Services;
 
 /// <summary>
-/// 轻量级实时摄像头 / 实物展台采集服务（基于 FlashCap，支持笔记本内置摄像头与外接 USB 高拍仪/展台）
+/// 高帧率低延迟摄像头 / 实物展台采集服务（基于 FlashCap）：
+/// - 自动去重同一物理设备在 MediaFoundation / DirectShow / VfW 下的重复项，优先 MediaFoundation + MJPEG
+/// - 优先保证 24~30+ FPS 流畅传输，避免高分辨率低帧率或 CPU YUYV->RGB24 软转码卡顿
+/// - 使用 ReferImage 零拷贝视图 + 复用帧缓冲 + ReleaseNow() 即时归还队列 + UI 背压限流解码
 /// </summary>
 public sealed class CameraService : IAsyncDisposable
 {
     private readonly CaptureDevices _devices = new();
     private CaptureDevice? _activeDevice;
     private int _isDecoding;
+    private byte[] _frameCopyBuf = [];
+    private int _chosenDecodeWidthCap;
 
     public bool IsRunning { get; private set; }
     public bool IsFrozen { get; set; }
     public bool PreferHighResolution { get; set; } = true;
     public string ActiveCameraName { get; private set; } = string.Empty;
+    public string ActiveFormatSummary { get; private set; } = string.Empty;
+
+    /// <summary>UI 背压门控回调（返回 false 时立即释放原生帧缓冲且跳过解码）</summary>
+    public Func<bool>? ShouldAcceptFrame { get; set; }
+
+    public int MaxLiveDecodeWidth => PreferHighResolution ? 1920 : 1280;
 
     public event EventHandler<BitmapSource>? FrameArrived;
 
@@ -24,6 +36,14 @@ public sealed class CameraService : IAsyncDisposable
     {
         return _devices.EnumerateDescriptors()
             .Where(d => d.Characteristics.Length > 0)
+            .GroupBy(d => (d.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(g => g
+                .OrderByDescending(d => d.DeviceType == DeviceTypes.MediaFoundation ||
+                                        d.GetType().Name.Contains("MediaFoundation", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(d => !d.GetType().Name.Contains("VideoForWindows", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(d => d.Characteristics.Any(c => c.PixelFormat == FlashCap.PixelFormats.JPEG && c.FramesPerSecond >= 24))
+                .ThenByDescending(d => d.Characteristics.Length)
+                .First())
             .ToList();
     }
 
@@ -38,27 +58,36 @@ public sealed class CameraService : IAsyncDisposable
         int safeIdx = ((deviceIndex % list.Count) + list.Count) % list.Count;
         var descriptor = list[safeIdx];
 
-        // 优先选择 15fps+ 最高清晰度 MJPEG 流（当开启 PreferHighResolution 时优先 4K/2K/5MP/1080P；关闭时优先流畅 <=1600x1200）
+        // 优先保证流畅 FPS (>=24fps) 与硬件 MJPEG 直通，再选 4:3 与适度高清上限，彻底避免 15fps 4K 或 YUYV 软转码卡顿
+        var validChars = descriptor.Characteristics
+            .Where(c => c.PixelFormat != FlashCap.PixelFormats.Unknown && c.Width >= 320 && c.Height >= 240)
+            .ToList();
+        if (validChars.Count == 0)
+            validChars = descriptor.Characteristics.ToList();
+
         var chosen = PreferHighResolution
-            ? (descriptor.Characteristics
-                .Where(c => c.PixelFormat != PixelFormats.Unknown)
-                .OrderByDescending(c => c.FramesPerSecond >= 15)
-                .ThenByDescending(c => (long)c.Width * c.Height / 100000L)
+            ? (validChars
+                .OrderByDescending(c => c.FramesPerSecond >= 24)
+                .ThenByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
+                .ThenByDescending(c => (long)c.Width * c.Height <= 5_200_000L)
                 .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08)
-                .ThenByDescending(c => c.PixelFormat == PixelFormats.JPEG)
-                .ThenByDescending(c => c.Width * c.Height)
+                .ThenByDescending(c => (long)c.Width * c.Height)
                 .ThenByDescending(c => c.FramesPerSecond)
                 .FirstOrDefault() ?? descriptor.Characteristics[0])
-            : (descriptor.Characteristics
-                .Where(c => c.PixelFormat != PixelFormats.Unknown)
+            : (validChars
                 .OrderByDescending(c => c.FramesPerSecond >= 24)
-                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08 && c.Width <= 1600 && c.Height <= 1200)
-                .ThenByDescending(c => c.Width <= 1600 && c.Height <= 1200)
-                .ThenByDescending(c => c.PixelFormat == PixelFormats.JPEG)
+                .ThenByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
+                .ThenByDescending(c => c.Width >= 800 && c.Width <= 1600 && c.Height <= 1200)
+                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08)
+                .ThenByDescending(c => (long)c.Width * c.Height)
                 .ThenByDescending(c => c.FramesPerSecond)
                 .FirstOrDefault() ?? descriptor.Characteristics[0]);
 
         ActiveCameraName = descriptor.Name;
+        int capW = MaxLiveDecodeWidth;
+        _chosenDecodeWidthCap = chosen.Width > capW ? capW : 0;
+        ActiveFormatSummary = $"{chosen.Width}x{chosen.Height} {chosen.FramesPerSecond.PrettyPrint}fps {chosen.PixelFormat}";
+
         try
         {
             _activeDevice = await descriptor.OpenAsync(chosen, OnPixelBufferArrived);
@@ -76,28 +105,71 @@ public sealed class CameraService : IAsyncDisposable
 
     private void OnPixelBufferArrived(PixelBufferScope bufferScope)
     {
-        if (IsFrozen || !IsRunning)
+        if (IsFrozen || !IsRunning || (ShouldAcceptFrame != null && !ShouldAcceptFrame()))
+        {
+            bufferScope.ReleaseNow();
             return;
+        }
 
-        // 丢帧防堆积：若上一帧还在解码，直接跳过本帧保持低延迟
+        // 丢帧防堆积：若上一帧还在解码，立刻归还缓冲区并跳过本帧
         if (Interlocked.CompareExchange(ref _isDecoding, 1, 0) != 0)
+        {
+            bufferScope.ReleaseNow();
             return;
+        }
 
         try
         {
-            byte[] imageBytes = bufferScope.Buffer.ExtractImage();
-            if (imageBytes == null || imageBytes.Length == 0)
+            int len;
+            ArraySegment<byte> refSeg = bufferScope.Buffer.ReferImage();
+            if (refSeg.Array != null && refSeg.Count > 0)
+            {
+                len = refSeg.Count;
+                if (_frameCopyBuf.Length < len)
+                    _frameCopyBuf = new byte[len];
+                Buffer.BlockCopy(refSeg.Array, refSeg.Offset, _frameCopyBuf, 0, len);
+                bufferScope.ReleaseNow();
+            }
+            else
+            {
+                byte[] extracted = bufferScope.Buffer.ExtractImage();
+                bufferScope.ReleaseNow();
+                if (extracted == null || extracted.Length == 0)
+                    return;
+                len = extracted.Length;
+                if (_frameCopyBuf.Length < len)
+                    _frameCopyBuf = new byte[len];
+                Buffer.BlockCopy(extracted, 0, _frameCopyBuf, 0, len);
+            }
+
+            if (len == 0)
                 return;
 
-            using var ms = new MemoryStream(imageBytes);
+            using var ms = new MemoryStream(_frameCopyBuf, 0, len, writable: false);
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
+            if (_chosenDecodeWidthCap > 0)
+                bmp.DecodePixelWidth = _chosenDecodeWidthCap;
             bmp.StreamSource = ms;
             bmp.EndInit();
-            bmp.Freeze();
 
-            FrameArrived?.Invoke(this, bmp);
+            BitmapSource ready = bmp;
+            if (bmp.Format != System.Windows.Media.PixelFormats.Bgr32 &&
+                bmp.Format != System.Windows.Media.PixelFormats.Bgra32 &&
+                bmp.Format != System.Windows.Media.PixelFormats.Pbgra32)
+            {
+                bmp.Freeze();
+                var conv = new FormatConvertedBitmap(bmp, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+                conv.Freeze();
+                ready = conv;
+            }
+            else
+            {
+                ready.Freeze();
+            }
+
+            FrameArrived?.Invoke(this, ready);
         }
         catch
         {
@@ -113,6 +185,7 @@ public sealed class CameraService : IAsyncDisposable
     {
         IsRunning = false;
         IsFrozen = false;
+        ActiveFormatSummary = string.Empty;
         var dev = _activeDevice;
         _activeDevice = null;
 

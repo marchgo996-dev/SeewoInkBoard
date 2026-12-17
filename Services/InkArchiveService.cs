@@ -55,6 +55,10 @@ public static class InkArchiveService
         public ToolMode ShapeMode { get; set; } = ToolMode.Pen;
         public byte HighlighterAlpha { get; set; } = 107;
         public bool IsTapeRevealed { get; set; }
+        public double? EndDwellMs { get; set; }
+        public double? FlatNibAngleDeg { get; set; }
+        public double? FlatNibAspectRatio { get; set; }
+        public double? FlatNibPauseBoost { get; set; }
         public double StartX { get; set; }
         public double StartY { get; set; }
         public double EndX { get; set; }
@@ -215,6 +219,10 @@ public static class InkArchiveService
             ShapeMode = st.ShapeMode,
             HighlighterAlpha = st.HighlighterAlpha,
             IsTapeRevealed = st.IsTapeRevealed,
+            EndDwellMs = st.EndDwellMs > 0 ? Math.Round(st.EndDwellMs, 1) : null,
+            FlatNibAngleDeg = st.PenStyle == PenStyle.SeewoFlatNib ? Math.Round(st.CurveConfig.FlatNibAngleDeg, 1) : null,
+            FlatNibAspectRatio = st.PenStyle == PenStyle.SeewoFlatNib ? Math.Round(st.CurveConfig.FlatNibAspectRatio, 3) : null,
+            FlatNibPauseBoost = st.PenStyle == PenStyle.SeewoFlatNib ? Math.Round(st.CurveConfig.FlatNibPauseBoost, 3) : null,
             StartX = st.ShapeStart.X,
             StartY = st.ShapeStart.Y,
             EndX = st.ShapeEnd.X,
@@ -265,6 +273,7 @@ public static class InkArchiveService
             ShapeMode = dto.ShapeMode,
             HighlighterAlpha = dto.HighlighterAlpha,
             IsTapeRevealed = dto.IsTapeRevealed,
+            EndDwellMs = dto.EndDwellMs ?? 0.0,
             ShapeStart = new Point(dto.StartX, dto.StartY),
             ShapeEnd = new Point(dto.EndX, dto.EndY),
             IsCustomPathClosed = dto.IsCustomPathClosed,
@@ -281,6 +290,13 @@ public static class InkArchiveService
             StickerRotationDeg = dto.StickerRotationDeg,
             IsFinalized = true
         };
+
+        if (dto.FlatNibAngleDeg.HasValue)
+            st.CurveConfig.FlatNibAngleDeg = Math.Clamp(dto.FlatNibAngleDeg.Value, 0.0, 85.0);
+        if (dto.FlatNibAspectRatio.HasValue)
+            st.CurveConfig.FlatNibAspectRatio = Math.Clamp(dto.FlatNibAspectRatio.Value, 0.18, 0.85);
+        if (dto.FlatNibPauseBoost.HasValue)
+            st.CurveConfig.FlatNibPauseBoost = Math.Clamp(dto.FlatNibPauseBoost.Value, 0.0, 0.60);
 
         foreach (var arr in dto.Points)
         {

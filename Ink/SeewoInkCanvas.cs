@@ -29,11 +29,35 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly TranslateTransform _panTransform = new();
     private readonly TransformGroup _viewportTransform = new();
     private readonly MatrixTransform _activeLassoGpuTransform = new();
+    private readonly MatrixTransform _overlayDragTransform = new();
 
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _laserTimer;
     private readonly DispatcherTimer _holdShapeTimer;
     private double _lastLaserRenderMs;
+    private double _lastLassoOverlayMs;
+    private readonly Dictionary<(string Text, Color Color, int SizeTenths), FormattedText> _formattedTextCache = new();
+
+    private FormattedText GetCachedFormattedText(string text, Brush brush, double fontSize)
+    {
+        Color c = brush is SolidColorBrush sb ? sb.Color : Colors.Black;
+        int sizeTenths = Math.Max(40, (int)Math.Round(fontSize * 10.0));
+        var key = (text, c, sizeTenths);
+        if (_formattedTextCache.TryGetValue(key, out var ft))
+            return ft;
+        if (_formattedTextCache.Count >= 256)
+            _formattedTextCache.Clear();
+        ft = new FormattedText(
+            text,
+            System.Globalization.CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            CircleMathTypeface,
+            sizeTenths / 10.0,
+            brush,
+            1.0);
+        _formattedTextCache[key] = ft;
+        return ft;
+    }
 
     // 冻结画刷/画笔缓存（避免套索拖动与重绘时高频重复分配）
     private readonly Dictionary<Color, SolidColorBrush> _strokeBrushCache = new();
@@ -162,6 +186,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly List<Point> _lassoLoop = new();
     private readonly List<Point> _committedLassoLoop = new();
     private readonly List<InkStrokeData> _selectedStrokes = new();
+    private readonly HashSet<InkStrokeData> _selectedStrokeSet = new();
     private Rect _selectionBounds = Rect.Empty;
     private Point _rectLassoStart;
     private Rect _rectLassoCurrent = Rect.Empty;
@@ -170,6 +195,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private bool _isDraggingSelection;
     private bool _selectionMovedOnce;
     private bool _isLassoGpuDragActive;
+    private bool _isLassoInteractionActive;
+    private bool _isShapeVertexLayerSplit;
     private Vector _lassoDragTotalDelta;
     private bool _isLassoBubbleVisible;
     private bool _isLassoEditBoxActive;
@@ -262,7 +289,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return Math.Clamp(targets.Average(s => s.BaseThickness), 0.5, 28.0);
     }
 
-    public int SetSelectedStrokesThickness(double newThickness, bool saveUndo = true)
+    public int SetSelectedStrokesThickness(double newThickness, bool saveUndo = true, bool notifyState = true)
     {
         var targets = _selectedStrokes.Where(s => s.ShapeMode != ToolMode.StickerImage).ToList();
         if (targets.Count == 0)
@@ -295,8 +322,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         RecomputeSelectionBounds();
         RenderCommittedLayer();
         RenderLassoOverlay();
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        if (notifyState)
+            StateChanged?.Invoke(this, EventArgs.Empty);
         return targets.Count;
+    }
+
+    public void NotifyLassoThicknessCommitted()
+    {
+        StateChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void AddStickerStroke(BitmapSource bmp, Rect logicalRect)
@@ -461,7 +494,20 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public AppSettings Settings { get; set; } = new();
     public GeometryToolsOverlay? GeometryTools { get; set; }
 
-    public ToolMode ToolMode { get; set; } = ToolMode.Pen;
+    private ToolMode _toolMode = ToolMode.Pen;
+    public ToolMode ToolMode
+    {
+        get => _toolMode;
+        set
+        {
+            if (_toolMode != value)
+            {
+                _toolMode = value;
+                if (value != ToolMode.Lasso)
+                    SetLassoGpuCaching(false);
+            }
+        }
+    }
     public PenStyle PenStyle { get; set; } = PenStyle.SeewoCalligraphy;
     public Color PenColor { get; set; } = Color.FromRgb(239, 68, 68);
     public double PenThickness { get; set; } = 6.5;
@@ -469,6 +515,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public event EventHandler? StateChanged;
     public event EventHandler<bool>? PalmEraserStateChanged;
     public event EventHandler<string>? StatusToastRequested;
+    public event EventHandler<bool>? LassoInteractionActiveChanged;
 
     public SeewoInkCanvas()
     {
@@ -497,7 +544,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _activeLaserBakedBodyChunks.Transform = _viewportTransform;
         _activeLaserLiveBody.Transform = _viewportTransform;
         _activeLaserLiveCore.Transform = _viewportTransform;
-        _overlayLayer.Transform = _viewportTransform;
+        var overlayTransformGroup = new TransformGroup();
+        overlayTransformGroup.Children.Add(_overlayDragTransform);
+        overlayTransformGroup.Children.Add(_viewportTransform);
+        _overlayLayer.Transform = overlayTransformGroup;
 
         Focusable = false;
         IsManipulationEnabled = false;
@@ -540,7 +590,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isCursorPanning = false;
         _cursorPanTouchId = null;
         _isLassoGpuDragActive = false;
+        _isShapeVertexLayerSplit = false;
         _lassoDragTotalDelta = default;
+        SetLassoGpuCaching(false);
         _isDrawing = false;
         _isLaserDotActive = false;
         _isErasing = false;
@@ -759,7 +811,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 {
                     Color = cur.Color,
                     BaseThickness = cur.BaseThickness,
-                    PenStyle = cur.PenStyle
+                    PenStyle = cur.PenStyle,
+                    CurveConfig = cur.CurveConfig.Clone(),
+                    EndDwellMs = take >= cur.RawPoints.Count ? cur.EndDwellMs : 0,
+                    EnableDwellTaperShorten = cur.EnableDwellTaperShorten,
+                    DwellTaperSensitivity = cur.DwellTaperSensitivity
                 };
                 for (int k = 0; k < take; k++)
                     partial.RawPoints.Add(cur.RawPoints[k]);
@@ -773,12 +829,52 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
+    private void SetLassoGpuCaching(bool enabled, bool cacheActiveLayer = true)
+    {
+        if (enabled)
+        {
+            if (cacheActiveLayer && _activeLayer.CacheMode is not BitmapCache)
+            {
+                _activeLayer.CacheMode = new BitmapCache
+                {
+                    RenderAtScale = Math.Clamp(CurrentPage.ZoomFactor, 1.0, 2.0),
+                    EnableClearType = false
+                };
+            }
+            if (_committedLayer.CacheMode is not BitmapCache)
+            {
+                _committedLayer.CacheMode = new BitmapCache
+                {
+                    RenderAtScale = 1.0,
+                    EnableClearType = false
+                };
+            }
+            if (!_isLassoInteractionActive)
+            {
+                _isLassoInteractionActive = true;
+                LassoInteractionActiveChanged?.Invoke(this, true);
+            }
+        }
+        else
+        {
+            _activeLayer.CacheMode = null;
+            _committedLayer.CacheMode = null;
+            _overlayDragTransform.Matrix = Matrix.Identity;
+            if (_isLassoInteractionActive)
+            {
+                _isLassoInteractionActive = false;
+                LassoInteractionActiveChanged?.Invoke(this, false);
+            }
+        }
+    }
+
     public void ClearSelection()
     {
         if (_selectedStrokes.Count == 0 && _lassoLoop.Count == 0 && _committedLassoLoop.Count == 0 && _lastLassoRect.IsEmpty && _rectLassoCurrent.IsEmpty)
             return;
 
         _selectedStrokes.Clear();
+        _selectedStrokeSet.Clear();
         _lassoLoop.Clear();
         _committedLassoLoop.Clear();
         _selectionBounds = Rect.Empty;
@@ -789,14 +885,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _isLassoBubbleVisible = false;
         _isLassoEditBoxActive = false;
         _lassoTapCandidate = false;
-        bool wasTransformingLasso = _activeLassoHandle != LassoHandle.None || _isLassoGpuDragActive;
+        bool wasTransformingLasso = _activeLassoHandle != LassoHandle.None || _isLassoGpuDragActive || _isShapeVertexLayerSplit;
         _activeLassoHandle = LassoHandle.None;
         _isLassoGpuDragActive = false;
+        _isShapeVertexLayerSplit = false;
         _lassoDragTotalDelta = default;
         _activeShapeControlIndex = -1;
         _lassoTransformInitialBounds = Rect.Empty;
         _lassoTransformCurrentMatrix = Matrix.Identity;
         _activeLassoGpuTransform.Matrix = Matrix.Identity;
+        SetLassoGpuCaching(false);
         if (wasTransformingLasso)
         {
             ClearVisual(_activeLayer);
@@ -877,7 +975,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         _selectedStrokes.Clear();
+        _selectedStrokeSet.Clear();
         _selectedStrokes.AddRange(copies);
+        foreach (var c in copies)
+            _selectedStrokeSet.Add(c);
         for (int i = 0; i < _committedLassoLoop.Count; i++)
             _committedLassoLoop[i] += new Vector(24, 24);
         if (!_lastLassoRect.IsEmpty)
@@ -906,6 +1007,95 @@ public sealed class SeewoInkCanvas : FrameworkElement
         CurrentPage.Strokes.AddRange(list);
         RenderCommittedLayer();
         StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void SetCompassPreviewArc(Point centerScreen, double radiusScreen, double startDeg, double sweepDeg)
+    {
+        _activeStroke = BuildCompassArcStroke(centerScreen, radiusScreen, startDeg, sweepDeg, commit: false);
+        RenderActiveLayer();
+    }
+
+    public void CommitCompassArc(Point centerScreen, double radiusScreen, double startDeg, double sweepDeg)
+    {
+        _activeStroke = null;
+        var stroke = BuildCompassArcStroke(centerScreen, radiusScreen, startDeg, sweepDeg, commit: true);
+        if (stroke == null)
+        {
+            RenderActiveLayer();
+            return;
+        }
+
+        CurrentPage.SaveUndoSnapshot();
+        CurrentPage.Strokes.Add(stroke);
+        RenderCommittedLayer();
+        RenderActiveLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private InkStrokeData? BuildCompassArcStroke(Point centerScreen, double radiusScreen, double startDeg, double sweepDeg, bool commit)
+    {
+        double absSweep = Math.Abs(sweepDeg);
+        if (absSweep < (commit ? 4.0 : 1.5) || radiusScreen < 8.0)
+            return null;
+
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        Point centerLogical = ToLogical(centerScreen);
+        double radiusLogical = radiusScreen / zoom;
+        bool isHighlighter = PenStyle == PenStyle.Highlighter;
+        byte alpha = isHighlighter
+            ? (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 55, 220)
+            : (byte)107;
+
+        var stroke = new InkStrokeData
+        {
+            Color = PenColor,
+            HighlighterAlpha = alpha,
+            PenStyle = isHighlighter ? PenStyle.Highlighter : PenStyle.Ballpoint,
+            BaseThickness = Math.Max(PenThickness, 2.0) / zoom,
+            CurveConfig = Settings.Brush.Clone(),
+            IsFinalized = commit
+        };
+
+        if (commit && absSweep >= 352.0)
+        {
+            stroke.ShapeMode = ToolMode.ShapeEllipse;
+            stroke.IsRecognizedPerfectCircle = true;
+            stroke.ShowCircleCenterO = true;
+            stroke.ShapeStart = new Point(centerLogical.X - radiusLogical, centerLogical.Y - radiusLogical);
+            stroke.ShapeEnd = new Point(centerLogical.X + radiusLogical, centerLogical.Y + radiusLogical);
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(stroke);
+            return stroke;
+        }
+
+        double clampedSweep = Math.Clamp(sweepDeg, -360.0, 360.0);
+        int steps = Math.Clamp((int)Math.Ceiling(Math.Abs(clampedSweep) / 4.0), 6, 96);
+        var pts = new List<Point>(steps + 1);
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        for (int i = 0; i <= steps; i++)
+        {
+            double ang = (startDeg + clampedSweep * i / steps) * Math.PI / 180.0;
+            var p = new Point(
+                centerLogical.X + Math.Cos(ang) * radiusLogical,
+                centerLogical.Y + Math.Sin(ang) * radiusLogical);
+            pts.Add(p);
+            if (p.X < minX) minX = p.X;
+            if (p.Y < minY) minY = p.Y;
+            if (p.X > maxX) maxX = p.X;
+            if (p.Y > maxY) maxY = p.Y;
+        }
+
+        var threePts = new List<Point>(3) { pts[0], pts[pts.Count / 2], pts[^1] };
+        stroke.ShapeMode = ToolMode.RecognizedArc;
+        stroke.CustomPathPoints = pts;
+        stroke.IsCustomPathClosed = false;
+        stroke.IsRecognizedByHold = true;
+        stroke.RecognizedCenter = threePts[1];
+        stroke.RecognizedDragOrigin = pts[^1];
+        stroke.RecognizedBasePoints = threePts;
+        stroke.ShapeStart = new Point(minX, minY);
+        stroke.ShapeEnd = new Point(maxX, maxY);
+        SeewoStrokeAlgorithm.RebuildShapeGeometry(stroke);
+        return stroke;
     }
 
     #region Draw & Hold Shape Recognition
@@ -1085,7 +1275,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         // 白板 / 投屏 / PDF 模式双指缩放 + 拖动判定（两指靠近 ≤ 240px 且满足设置条件时判定为双指缩放/拖动；两指较远则各自独立书写）
-        if ((IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive) &&
+        bool inActiveLassoTransform = ToolMode == ToolMode.Lasso &&
+            (_isLassoGpuDragActive || _isDraggingSelection || _activeLassoHandle != LassoHandle.None || _activeShapeControlIndex >= 0);
+        if (!inActiveLassoTransform &&
+            (IsWhiteboardMode || IsPanAllowed || IsScrollDocumentActive) &&
             (IsPanAllowed || IsScrollDocumentActive || Settings.WhiteboardPanMode != WhiteboardPanMode.Disabled) &&
             _activeTouchPoints.Count == 2)
         {
@@ -1401,7 +1594,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 RenderActiveLayer();
             }
             else if (stroke.RawPoints.Count >= 3 && !stroke.IsShape &&
-                     stroke.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.Laser)
+                     stroke.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.SeewoFlatNib or PenStyle.Laser)
             {
                 double dwell = Math.Max(0, strokeNowMs - stroke.RawPoints[^1].TimestampMs);
                 if (dwell > 55.0 && Math.Abs(dwell - stroke.EndDwellMs) >= 35.0)
@@ -1421,15 +1614,22 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_primaryTouchId == id && IsAnyInputActive)
         {
-            var intermediates = e.GetIntermediateTouchPoints(this);
-            if (intermediates.Count > 0)
+            if (ToolMode == ToolMode.Lasso)
             {
-                for (int i = 0; i < intermediates.Count; i++)
-                    ContinueInput(SnapAndToLogical(intermediates[i].Position, false), 0.5);
+                ContinueInput(SnapAndToLogical(screenPos, false), 0.5);
             }
             else
             {
-                ContinueInput(SnapAndToLogical(screenPos, false), 0.5);
+                var intermediates = e.GetIntermediateTouchPoints(this);
+                if (intermediates.Count > 0)
+                {
+                    for (int i = 0; i < intermediates.Count; i++)
+                        ContinueInput(SnapAndToLogical(intermediates[i].Position, false), 0.5);
+                }
+                else
+                {
+                    ContinueInput(SnapAndToLogical(screenPos, false), 0.5);
+                }
             }
             e.Handled = true;
         }
@@ -1801,6 +2001,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         Point rawScreen = e.GetPosition(this);
         Point pos = ToLogical(rawScreen);
+        if (!_isPalmErasing && ToolMode == ToolMode.Lasso && IsAnyInputActive)
+        {
+            ContinueInput(pos, 0.5);
+            e.Handled = true;
+            return;
+        }
+
         var pts = e.GetStylusPoints(this);
 
         if (_isPalmErasing && _palmTouchId == null)
@@ -2075,6 +2282,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (s == excludeStroke || s.ShapeMode == ToolMode.StickerImage)
                 continue;
 
+            if (!s.Bounds.IsEmpty)
+            {
+                if (pos.X < s.Bounds.Left - bestDist || pos.X > s.Bounds.Right + bestDist ||
+                    pos.Y < s.Bounds.Top - bestDist || pos.Y > s.Bounds.Bottom + bestDist)
+                    continue;
+            }
+
             if (s.IsShape)
             {
                 var pts = SeewoStrokeAlgorithm.GetShapeControlPoints(s);
@@ -2227,8 +2441,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     _activeLassoGpuTransform.Matrix = Matrix.Identity;
                     _lassoTransformSavedUndo = false;
                     _lassoTransformAnchor = GetHandleAnchor(_selectionBounds, hitHandle);
-                    RenderCommittedLayerExcluding(new HashSet<InkStrokeData>(_selectedStrokes));
+                    RenderCommittedLayerExcluding(_selectedStrokeSet);
                     RenderSelectedStrokesToActiveLayer();
+                    SetLassoGpuCaching(true, cacheActiveLayer: true);
                     RenderLassoOverlay();
                     return;
                 }
@@ -2355,14 +2570,26 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 CurrentPage.SaveUndoSnapshot();
                 _lassoTransformSavedUndo = true;
             }
+            if (!_isShapeVertexLayerSplit)
+            {
+                _isShapeVertexLayerSplit = true;
+                RenderCommittedLayerExcluding(new HashSet<InkStrokeData> { editShape });
+                SetLassoGpuCaching(true, cacheActiveLayer: false);
+            }
 
             Point snappedPos = SnapToExistingShapeVertex(pos, editShape);
             _activeShapeControlIndex = SeewoStrokeAlgorithm.DragShapeControlPoint(
                 editShape, _activeShapeControlIndex, snappedPos, Settings.ShapeRecognition.SnapAxis);
-            RecomputeSelectionBounds();
-            _lastLassoRect = _selectionBounds;
-            RenderCommittedLayer();
-            RenderLassoOverlay();
+            double nowShapeMs = _clock.Elapsed.TotalMilliseconds;
+            if (nowShapeMs - _lastLassoOverlayMs >= 14.0)
+            {
+                _lastLassoOverlayMs = nowShapeMs;
+                using (var dc = _activeLayer.RenderOpen())
+                    DrawStroke(dc, editShape, 1.0);
+                RecomputeSelectionBounds();
+                _lastLassoRect = _selectionBounds;
+                RenderLassoOverlay();
+            }
             return;
         }
 
@@ -2425,7 +2652,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             _lassoTransformCurrentMatrix = m;
             _activeLassoGpuTransform.Matrix = m;
-            RenderLassoOverlay();
+            double nowHandleMs = _clock.Elapsed.TotalMilliseconds;
+            if (nowHandleMs - _lastLassoOverlayMs >= 14.0)
+            {
+                _lastLassoOverlayMs = nowHandleMs;
+                RenderLassoOverlay();
+            }
             return;
         }
 
@@ -2443,30 +2675,22 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     _isLassoGpuDragActive = true;
                     _lassoDragTotalDelta = default;
                     _activeLassoGpuTransform.Matrix = Matrix.Identity;
+                    _overlayDragTransform.Matrix = Matrix.Identity;
                     if (_selectedStrokes.Count > 0)
                     {
-                        RenderCommittedLayerExcluding(new HashSet<InkStrokeData>(_selectedStrokes));
+                        RenderCommittedLayerExcluding(_selectedStrokeSet);
                         RenderSelectedStrokesToActiveLayer();
                     }
+                    SetLassoGpuCaching(true, cacheActiveLayer: true);
                 }
 
                 _selectionMovedOnce = true;
                 _lassoDragTotalDelta += delta;
+                var dragMat = new Matrix(1, 0, 0, 1, _lassoDragTotalDelta.X, _lassoDragTotalDelta.Y);
                 if (_selectedStrokes.Count > 0)
-                {
-                    _activeLassoGpuTransform.Matrix = new Matrix(1, 0, 0, 1, _lassoDragTotalDelta.X, _lassoDragTotalDelta.Y);
-                }
-
-                for (int i = 0; i < _committedLassoLoop.Count; i++)
-                    _committedLassoLoop[i] += delta;
-                if (!_lastLassoRect.IsEmpty)
-                    _lastLassoRect.Offset(delta);
-                if (!_selectionBounds.IsEmpty)
-                    _selectionBounds.Offset(delta);
+                    _activeLassoGpuTransform.Matrix = dragMat;
+                _overlayDragTransform.Matrix = dragMat;
                 _lastSelectionDragPos = pos;
-                RenderLassoOverlay();
-                if (_isLassoBubbleVisible)
-                    SelectionChanged?.Invoke(this, HasSelection);
             }
             return;
         }
@@ -2476,12 +2700,22 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (IsRectLasso)
             {
                 _rectLassoCurrent = new Rect(_rectLassoStart, pos);
-                RenderLassoOverlay();
+                double nowRectMs = _clock.Elapsed.TotalMilliseconds;
+                if (nowRectMs - _lastLassoOverlayMs >= 14.0)
+                {
+                    _lastLassoOverlayMs = nowRectMs;
+                    RenderLassoOverlay();
+                }
             }
-            else if (_lassoLoop.Count == 0 || Distance(_lassoLoop[^1], pos) >= 4.0)
+            else if (_lassoLoop.Count == 0 || Distance(_lassoLoop[^1], pos) >= 7.0)
             {
                 _lassoLoop.Add(pos);
-                RenderLassoOverlay();
+                double nowLoopMs = _clock.Elapsed.TotalMilliseconds;
+                if (nowLoopMs - _lastLassoOverlayMs >= 14.0)
+                {
+                    _lastLassoOverlayMs = nowLoopMs;
+                    RenderLassoOverlay();
+                }
             }
             return;
         }
@@ -2574,7 +2808,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
             else if (_activeStroke.RawPoints.Count >= 3 &&
-                     _activeStroke.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.Laser)
+                     _activeStroke.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.SeewoFlatNib or PenStyle.Laser)
             {
                 double dwell = Math.Max(0, nowMs - _activeStroke.RawPoints[^1].TimestampMs);
                 if (dwell > 55.0 && Math.Abs(dwell - _activeStroke.EndDwellMs) >= 35.0)
@@ -2598,6 +2832,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_activeShapeControlIndex >= 0)
         {
             _activeShapeControlIndex = -1;
+            if (_isShapeVertexLayerSplit)
+            {
+                _isShapeVertexLayerSplit = false;
+                ClearVisual(_activeLayer);
+                SetLassoGpuCaching(false);
+                RecomputeSelectionBounds();
+                _lastLassoRect = _selectionBounds;
+                RenderCommittedLayer();
+            }
             RenderLassoOverlay();
             SelectionChanged?.Invoke(this, HasSelection);
             if (_lassoTransformSavedUndo)
@@ -2613,6 +2856,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _lassoTransformInitialBounds = Rect.Empty;
             _activeLassoGpuTransform.Matrix = Matrix.Identity;
             ClearVisual(_activeLayer);
+            SetLassoGpuCaching(false);
 
             bool transformed = !finalM.IsIdentity;
             if (transformed)
@@ -2642,19 +2886,28 @@ public sealed class SeewoInkCanvas : FrameworkElement
             _isLassoGpuDragActive = false;
             _lassoDragTotalDelta = default;
             _activeLassoGpuTransform.Matrix = Matrix.Identity;
+            SetLassoGpuCaching(false);
 
             if (wasGpuDragging)
             {
                 ClearVisual(_activeLayer);
-                if (_selectedStrokes.Count > 0 && totalDelta.Length > 0.1)
+                if (totalDelta.Length > 0.1)
                 {
-                    CurrentPage.SaveUndoSnapshot();
-                    foreach (var s in _selectedStrokes)
-                        SeewoStrokeAlgorithm.TranslateStroke(s, totalDelta);
-                    _selectionMovedOnce = true;
+                    for (int i = 0; i < _committedLassoLoop.Count; i++)
+                        _committedLassoLoop[i] += totalDelta;
+                    if (!_lastLassoRect.IsEmpty)
+                        _lastLassoRect.Offset(totalDelta);
+                    if (_selectedStrokes.Count > 0)
+                    {
+                        CurrentPage.SaveUndoSnapshot();
+                        foreach (var s in _selectedStrokes)
+                            SeewoStrokeAlgorithm.TranslateStroke(s, totalDelta);
+                        _selectionMovedOnce = true;
+                    }
                 }
                 RecomputeSelectionBounds();
-                RenderCommittedLayer();
+                if (_selectedStrokes.Count > 0)
+                    RenderCommittedLayer();
                 RenderLassoOverlay();
             }
 
@@ -2673,6 +2926,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             _isLassoSelecting = false;
             _selectedStrokes.Clear();
+            _selectedStrokeSet.Clear();
             _committedLassoLoop.Clear();
             _lastLassoRect = Rect.Empty;
             _isLassoEditBoxActive = false;
@@ -2682,28 +2936,53 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 if (_rectLassoCurrent.Width >= 14 && _rectLassoCurrent.Height >= 14)
                 {
                     _lastLassoRect = _rectLassoCurrent;
+                    var rectGeo = new RectangleGeometry(_lastLassoRect);
+                    rectGeo.Freeze();
+                    Rect tolerantRect = _lastLassoRect;
+                    tolerantRect.Inflate(2.0, 2.0);
                     foreach (var s in CurrentPage.Strokes)
                     {
-                        if (IsStrokeTouchedByRect(s, _lastLassoRect))
+                        if (IsStrokeTouchedByRectFast(s, rectGeo, _lastLassoRect, tolerantRect))
+                        {
                             _selectedStrokes.Add(s);
+                            _selectedStrokeSet.Add(s);
+                        }
                     }
                 }
                 _rectLassoCurrent = Rect.Empty;
             }
             else if (_lassoLoop.Count >= 3)
             {
+                var simplified = SeewoStrokeAlgorithm.SimplifyRdp(_lassoLoop, 3.0);
+                if (simplified.Count < 3)
+                    simplified = new List<Point>(_lassoLoop);
+
                 Rect loopBounds = Rect.Empty;
-                foreach (var pt in _lassoLoop)
+                foreach (var pt in simplified)
                     loopBounds.Union(pt);
                 if (loopBounds.Width >= 14 && loopBounds.Height >= 14)
                 {
                     _lastLassoRect = loopBounds;
-                    _committedLassoLoop.AddRange(_lassoLoop);
+                    _committedLassoLoop.AddRange(simplified);
 
+                    var polyGeo = new StreamGeometry { FillRule = FillRule.EvenOdd };
+                    using (var ctx = polyGeo.Open())
+                    {
+                        ctx.BeginFigure(simplified[0], isFilled: true, isClosed: true);
+                        for (int i = 1; i < simplified.Count; i++)
+                            ctx.LineTo(simplified[i], isStroked: false, isSmoothJoin: false);
+                    }
+                    polyGeo.Freeze();
+
+                    Rect tolerantBounds = loopBounds;
+                    tolerantBounds.Inflate(2.0, 2.0);
                     foreach (var s in CurrentPage.Strokes)
                     {
-                        if (IsStrokeTouchedByPolygon(s, _lassoLoop, loopBounds))
+                        if (IsStrokeTouchedByPolygonFast(s, simplified, polyGeo, loopBounds, tolerantBounds))
+                        {
                             _selectedStrokes.Add(s);
+                            _selectedStrokeSet.Add(s);
+                        }
                     }
                 }
             }
@@ -3499,6 +3778,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
             p.EndLineCap = PenLineCap.Round;
             p.LineJoin = PenLineJoin.Round;
         }
+        else if (dash != null)
+        {
+            p.DashCap = PenLineCap.Flat;
+            p.LineJoin = PenLineJoin.Bevel;
+        }
         p.Freeze();
         return p;
     }
@@ -3517,8 +3801,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_cachedSelectPen == null || !Equals(_cachedLassoPenKey.Accent, _lassoAccentBrush) || _cachedLassoPenKey.InvZoomKey != invKey)
         {
             _cachedLassoPenKey = (_lassoAccentBrush, invKey);
-            _cachedSelectPen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, LassoSilkyDash, roundCaps: true);
-            _cachedDashedBoxPen = CreateFrozenPen(_lassoAccentBrush, 1.4 * invZoom, LassoSilkyDash, roundCaps: true);
+            _cachedSelectPen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, LassoSilkyDash, roundCaps: false);
+            _cachedDashedBoxPen = CreateFrozenPen(_lassoAccentBrush, 1.4 * invZoom, LassoSilkyDash, roundCaps: false);
             _cachedSolidEditPen = CreateFrozenPen(_lassoAccentBrush, 1.35 * invZoom, null, roundCaps: true);
             _cachedHandlePen = CreateFrozenPen(_lassoAccentBrush, 1.6 * invZoom, null, roundCaps: true);
         }
@@ -3585,14 +3869,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 {
                     dc.DrawEllipse(_lassoSelectFillBrush, dashedBoxPen, center, 11.5 * invZoom, 11.5 * invZoom);
                     dc.DrawEllipse(_lassoAccentBrush, null, center, 2.5 * invZoom, 2.5 * invZoom);
-                    var hintFt = new FormattedText(
-                        "+O",
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        FlowDirection.LeftToRight,
-                        CircleMathTypeface,
-                        11.5 * invZoom,
-                        _lassoAccentBrush,
-                        1.0);
+                    var hintFt = GetCachedFormattedText("+O", _lassoAccentBrush, 11.5 * invZoom);
                     dc.DrawText(hintFt, new Point(center.X + 13 * invZoom, center.Y - hintFt.Height * 0.5));
                 }
                 else
@@ -3763,62 +4040,47 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
     }
 
-    // 套索命中规则：仅当笔迹/图形/贴纸「有颜色的部分」被套索圈中或碰到时才算选中；空白透明区域不命中
-    private static bool IsStrokeTouchedByRect(InkStrokeData stroke, Rect lassoRect)
+    // 套索高性能命中检测：外提几何构造 + 包围盒剪枝 + 纯托管点线判定 + 贴纸降采样 Alpha 蒙版缓存
+    private static bool IsStrokeTouchedByRectFast(InkStrokeData stroke, Geometry rectGeo, Rect lassoRect, Rect tolerantBounds)
     {
-        if (stroke.Bounds.IsEmpty || lassoRect.IsEmpty)
-            return false;
-        var lassoGeo = new RectangleGeometry(lassoRect);
-        lassoGeo.Freeze();
-        return IsStrokeTouchedByLassoGeometry(stroke, lassoGeo, lassoRect);
-    }
-
-    private static bool IsStrokeTouchedByPolygon(InkStrokeData stroke, List<Point> polygon, Rect polygonBounds)
-    {
-        if (stroke.Bounds.IsEmpty || polygon.Count < 3 || polygonBounds.IsEmpty)
-            return false;
-        var lassoGeo = new StreamGeometry { FillRule = FillRule.EvenOdd };
-        using (var ctx = lassoGeo.Open())
-        {
-            ctx.BeginFigure(polygon[0], isFilled: true, isClosed: true);
-            for (int i = 1; i < polygon.Count; i++)
-                ctx.LineTo(polygon[i], isStroked: false, isSmoothJoin: false);
-        }
-        lassoGeo.Freeze();
-        return IsStrokeTouchedByLassoGeometry(stroke, lassoGeo, polygonBounds);
-    }
-
-    private static bool IsStrokeTouchedByLassoGeometry(InkStrokeData stroke, Geometry lassoGeo, Rect lassoBounds)
-    {
-        Rect tolerant = lassoBounds;
-        tolerant.Inflate(2.0, 2.0);
-        if (!tolerant.IntersectsWith(stroke.Bounds))
+        if (stroke.Bounds.IsEmpty || !tolerantBounds.IntersectsWith(stroke.Bounds))
             return false;
 
         if (stroke.ShapeMode == ToolMode.StickerImage)
-            return IsStickerColoredAreaTouched(stroke, lassoGeo, lassoBounds);
+            return IsStickerColoredAreaTouchedFast(stroke, null, lassoRect);
 
         if (stroke.CachedGeometry == null)
             return false;
 
         if (!stroke.IsShape)
-            return lassoGeo.FillContainsWithDetail(stroke.CachedGeometry) != IntersectionDetail.Empty;
+        {
+            if (IsFreehandPolylineHitByRect(stroke, lassoRect))
+                return true;
+            if (stroke.RawPoints.Count <= 2)
+                return rectGeo.FillContainsWithDetail(stroke.CachedGeometry, 2.0, ToleranceType.Absolute) != IntersectionDetail.Empty;
+            return false;
+        }
 
-        // 封闭图形若已手动荧光笔填色，则内部填色区域亦属于有颜色部分
         if (stroke.FillColor.HasValue &&
-            lassoGeo.FillContainsWithDetail(stroke.CachedGeometry) != IntersectionDetail.Empty)
+            rectGeo.FillContainsWithDetail(stroke.CachedGeometry, 2.0, ToleranceType.Absolute) != IntersectionDetail.Empty)
             return true;
 
-        // 未填色图形（矩形/圆/三角形/坐标系/函数曲线/立体几何等）只判断实际有颜色的轮廓线与刻度线，不命中内部空白
-        var hitPen = new Pen(Brushes.Black, Math.Max(stroke.BaseThickness, 3.5))
+        var ctrl = SeewoStrokeAlgorithm.GetShapeControlPoints(stroke);
+        for (int i = 0; i < ctrl.Length; i++)
         {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
-            LineJoin = PenLineJoin.Round
-        };
-        hitPen.Freeze();
-        var widened = stroke.CachedGeometry.GetWidenedPathGeometry(hitPen);
-        if (lassoGeo.FillContainsWithDetail(widened) != IntersectionDetail.Empty)
+            if (lassoRect.Contains(ctrl[i]))
+                return true;
+        }
+        if (stroke.CustomPathPoints != null)
+        {
+            foreach (var p in stroke.CustomPathPoints)
+            {
+                if (lassoRect.Contains(p))
+                    return true;
+            }
+        }
+
+        if (IsShapeGeometryEdgeHit(stroke.CachedGeometry, null, lassoRect, Math.Max(stroke.BaseThickness * 0.5, 4.0)))
             return true;
 
         if (stroke.ShowCircleCenterO && stroke.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes)
@@ -3826,16 +4088,287 @@ public sealed class SeewoInkCanvas : FrameworkElement
             Point oPos = stroke.ShapeMode == ToolMode.ShapeAxes
                 ? GetAxesOriginPoint(stroke)
                 : new Point((stroke.ShapeStart.X + stroke.ShapeEnd.X) * 0.5, (stroke.ShapeStart.Y + stroke.ShapeEnd.Y) * 0.5);
-            var dotGeo = new EllipseGeometry(oPos, 6.0, 6.0);
-            dotGeo.Freeze();
-            if (lassoGeo.FillContainsWithDetail(dotGeo) != IntersectionDetail.Empty)
+            Rect oRect = new(oPos.X - 6.0, oPos.Y - 6.0, 12.0, 12.0);
+            if (lassoRect.IntersectsWith(oRect))
                 return true;
         }
 
         return false;
     }
 
-    private static bool IsStickerColoredAreaTouched(InkStrokeData stroke, Geometry lassoGeo, Rect lassoBounds)
+    private static bool IsStrokeTouchedByPolygonFast(InkStrokeData stroke, List<Point> polygon, Geometry polyGeo, Rect polygonBounds, Rect tolerantBounds)
+    {
+        if (stroke.Bounds.IsEmpty || polygon.Count < 3 || !tolerantBounds.IntersectsWith(stroke.Bounds))
+            return false;
+
+        if (stroke.ShapeMode == ToolMode.StickerImage)
+            return IsStickerColoredAreaTouchedFast(stroke, polygon, polygonBounds);
+
+        if (stroke.CachedGeometry == null)
+            return false;
+
+        if (!stroke.IsShape)
+        {
+            if (IsFreehandPolylineHitByPolygon(stroke, polygon, polygonBounds))
+                return true;
+            if (stroke.RawPoints.Count <= 2)
+                return polyGeo.FillContainsWithDetail(stroke.CachedGeometry, 2.0, ToleranceType.Absolute) != IntersectionDetail.Empty;
+            return false;
+        }
+
+        if (stroke.FillColor.HasValue &&
+            polyGeo.FillContainsWithDetail(stroke.CachedGeometry, 2.0, ToleranceType.Absolute) != IntersectionDetail.Empty)
+            return true;
+
+        var ctrl = SeewoStrokeAlgorithm.GetShapeControlPoints(stroke);
+        for (int i = 0; i < ctrl.Length; i++)
+        {
+            if (polygonBounds.Contains(ctrl[i]) && SeewoStrokeAlgorithm.IsPointInPolygon(ctrl[i], polygon))
+                return true;
+        }
+        if (stroke.CustomPathPoints != null)
+        {
+            foreach (var p in stroke.CustomPathPoints)
+            {
+                if (polygonBounds.Contains(p) && SeewoStrokeAlgorithm.IsPointInPolygon(p, polygon))
+                    return true;
+            }
+        }
+
+        if (IsShapeGeometryEdgeHit(stroke.CachedGeometry, polygon, polygonBounds, Math.Max(stroke.BaseThickness * 0.5, 4.0)))
+            return true;
+
+        if (stroke.ShowCircleCenterO && stroke.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes)
+        {
+            Point oPos = stroke.ShapeMode == ToolMode.ShapeAxes
+                ? GetAxesOriginPoint(stroke)
+                : new Point((stroke.ShapeStart.X + stroke.ShapeEnd.X) * 0.5, (stroke.ShapeStart.Y + stroke.ShapeEnd.Y) * 0.5);
+            if (IsPointNearOrInPolygon(oPos, polygon, polygonBounds, 6.0))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsFreehandPolylineHitByRect(InkStrokeData stroke, Rect lassoRect)
+    {
+        var pts = stroke.SmoothedPoints.Count >= 2 ? stroke.SmoothedPoints : stroke.RawPoints;
+        int n = pts.Count;
+        if (n == 0)
+            return false;
+
+        double pad = Math.Max(stroke.BaseThickness * 0.6, 2.5);
+        Rect inflated = lassoRect;
+        inflated.Inflate(pad, pad);
+
+        Point tl = lassoRect.TopLeft;
+        Point tr = lassoRect.TopRight;
+        Point br = lassoRect.BottomRight;
+        Point bl = lassoRect.BottomLeft;
+
+        int step = n > 120 ? 2 : 1;
+        Point prev = pts[0].Position;
+        if (inflated.Contains(prev))
+            return true;
+
+        for (int i = step; i < n; i += step)
+        {
+            Point cur = pts[i].Position;
+            if (inflated.Contains(cur))
+                return true;
+            if (SegmentIntersectsRect(prev, cur, lassoRect, tl, tr, br, bl))
+                return true;
+            prev = cur;
+        }
+
+        if (n > 1 && prev != pts[^1].Position)
+        {
+            Point last = pts[^1].Position;
+            if (inflated.Contains(last) || SegmentIntersectsRect(prev, last, lassoRect, tl, tr, br, bl))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static bool IsFreehandPolylineHitByPolygon(InkStrokeData stroke, List<Point> polygon, Rect polyBounds)
+    {
+        var pts = stroke.SmoothedPoints.Count >= 2 ? stroke.SmoothedPoints : stroke.RawPoints;
+        int n = pts.Count;
+        if (n == 0)
+            return false;
+
+        double hitPad = Math.Max(stroke.BaseThickness * 0.65, 3.0);
+        int polyN = polygon.Count;
+
+        int step = n > 120 ? 2 : 1;
+        Point prev = pts[0].Position;
+        if (polyBounds.Contains(prev) && SeewoStrokeAlgorithm.IsPointInPolygon(prev, polygon))
+            return true;
+
+        for (int i = step; i < n; i += step)
+        {
+            Point cur = pts[i].Position;
+            if (polyBounds.Contains(cur) && SeewoStrokeAlgorithm.IsPointInPolygon(cur, polygon))
+                return true;
+
+            double minX = Math.Min(prev.X, cur.X) - hitPad;
+            double maxX = Math.Max(prev.X, cur.X) + hitPad;
+            double minY = Math.Min(prev.Y, cur.Y) - hitPad;
+            double maxY = Math.Max(prev.Y, cur.Y) + hitPad;
+
+            if (maxX >= polyBounds.Left && minX <= polyBounds.Right &&
+                maxY >= polyBounds.Top && minY <= polyBounds.Bottom)
+            {
+                for (int e = 0; e < polyN; e++)
+                {
+                    Point ea = polygon[e];
+                    Point eb = polygon[(e + 1) % polyN];
+                    if (SeewoStrokeAlgorithm.SegmentsIntersect(prev, cur, ea, eb))
+                        return true;
+                    if (DistancePointToSegmentStatic(ea, prev, cur) <= hitPad)
+                        return true;
+                }
+            }
+            prev = cur;
+        }
+
+        if (n > 1 && prev != pts[^1].Position)
+        {
+            Point cur = pts[^1].Position;
+            if (polyBounds.Contains(cur) && SeewoStrokeAlgorithm.IsPointInPolygon(cur, polygon))
+                return true;
+            for (int e = 0; e < polyN; e++)
+            {
+                Point ea = polygon[e];
+                Point eb = polygon[(e + 1) % polyN];
+                if (SeewoStrokeAlgorithm.SegmentsIntersect(prev, cur, ea, eb) ||
+                    DistancePointToSegmentStatic(ea, prev, cur) <= hitPad)
+                    return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsShapeGeometryEdgeHit(Geometry geo, List<Point>? polygon, Rect bounds, double hitPad)
+    {
+        var flat = geo.GetFlattenedPathGeometry(3.0, ToleranceType.Absolute);
+        Point tl = bounds.TopLeft, tr = bounds.TopRight, br = bounds.BottomRight, bl = bounds.BottomLeft;
+        Point polySeed = polygon != null && polygon.Count > 0 ? polygon[0] : default;
+
+        foreach (var fig in flat.Figures)
+        {
+            Point prev = fig.StartPoint;
+            if (CheckPoint(prev, polygon, bounds))
+                return true;
+
+            foreach (var seg in fig.Segments)
+            {
+                if (seg is LineSegment ls)
+                {
+                    if (CheckSegment(prev, ls.Point, polygon, bounds, hitPad, tl, tr, br, bl, polySeed))
+                        return true;
+                    prev = ls.Point;
+                }
+                else if (seg is PolyLineSegment pls)
+                {
+                    foreach (var p in pls.Points)
+                    {
+                        if (CheckSegment(prev, p, polygon, bounds, hitPad, tl, tr, br, bl, polySeed))
+                            return true;
+                        prev = p;
+                    }
+                }
+            }
+
+            if (fig.IsClosed && CheckSegment(prev, fig.StartPoint, polygon, bounds, hitPad, tl, tr, br, bl, polySeed))
+                return true;
+        }
+        return false;
+
+        static bool CheckPoint(Point p, List<Point>? poly, Rect b)
+        {
+            if (!b.Contains(p)) return false;
+            return poly == null || SeewoStrokeAlgorithm.IsPointInPolygon(p, poly);
+        }
+
+        static bool CheckSegment(Point a, Point bPt, List<Point>? poly, Rect r, double pad,
+            Point tl, Point tr, Point br, Point bl, Point polySeed)
+        {
+            if (CheckPoint(bPt, poly, r))
+                return true;
+
+            if (Math.Max(a.X, bPt.X) + pad < r.Left || Math.Min(a.X, bPt.X) - pad > r.Right ||
+                Math.Max(a.Y, bPt.Y) + pad < r.Top || Math.Min(a.Y, bPt.Y) - pad > r.Bottom)
+                return false;
+
+            if (poly == null)
+            {
+                Rect expanded = r;
+                expanded.Inflate(pad, pad);
+                if (expanded.Contains(a) || expanded.Contains(bPt))
+                    return true;
+                return SegmentIntersectsRect(a, bPt, r, tl, tr, br, bl);
+            }
+
+            if (DistancePointToSegmentStatic(polySeed, a, bPt) <= pad)
+                return true;
+            int pn = poly.Count;
+            for (int e = 0; e < pn; e++)
+            {
+                Point ea = poly[e];
+                Point eb = poly[(e + 1) % pn];
+                if (SeewoStrokeAlgorithm.SegmentsIntersect(a, bPt, ea, eb) ||
+                    DistancePointToSegmentStatic(ea, a, bPt) <= pad)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    private static bool SegmentIntersectsRect(Point a, Point b, Rect r, Point tl, Point tr, Point br, Point bl)
+    {
+        if (Math.Max(a.X, b.X) < r.Left || Math.Min(a.X, b.X) > r.Right ||
+            Math.Max(a.Y, b.Y) < r.Top || Math.Min(a.Y, b.Y) > r.Bottom)
+            return false;
+        if (r.Contains(a) || r.Contains(b))
+            return true;
+        return SeewoStrokeAlgorithm.SegmentsIntersect(a, b, tl, tr) ||
+               SeewoStrokeAlgorithm.SegmentsIntersect(a, b, tr, br) ||
+               SeewoStrokeAlgorithm.SegmentsIntersect(a, b, br, bl) ||
+               SeewoStrokeAlgorithm.SegmentsIntersect(a, b, bl, tl);
+    }
+
+    private static bool IsPointNearOrInPolygon(Point pt, List<Point> polygon, Rect bounds, double pad)
+    {
+        Rect inf = bounds;
+        inf.Inflate(pad, pad);
+        if (!inf.Contains(pt)) return false;
+        if (bounds.Contains(pt) && SeewoStrokeAlgorithm.IsPointInPolygon(pt, polygon))
+            return true;
+        int n = polygon.Count;
+        for (int i = 0; i < n; i++)
+        {
+            if (DistancePointToSegmentStatic(pt, polygon[i], polygon[(i + 1) % n]) <= pad)
+                return true;
+        }
+        return false;
+    }
+
+    private static double DistancePointToSegmentStatic(Point p, Point a, Point b)
+    {
+        double dx = b.X - a.X;
+        double dy = b.Y - a.Y;
+        double lenSq = dx * dx + dy * dy;
+        if (lenSq < 1e-6) return Math.Sqrt((p.X - a.X) * (p.X - a.X) + (p.Y - a.Y) * (p.Y - a.Y));
+        double t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / lenSq, 0.0, 1.0);
+        double px = a.X + t * dx - p.X;
+        double py = a.Y + t * dy - p.Y;
+        return Math.Sqrt(px * px + py * py);
+    }
+
+    private static bool IsStickerColoredAreaTouchedFast(InkStrokeData stroke, List<Point>? polygon, Rect lassoBounds)
     {
         if (stroke.StickerImage == null)
             return false;
@@ -3854,45 +4387,60 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (hasRot)
             mat.RotateAt(stroke.StickerRotationDeg, cx, cy);
 
-        var rectGeo = new RectangleGeometry(r);
-        if (!mat.IsIdentity)
-            rectGeo.Transform = new MatrixTransform(mat);
-        rectGeo.Freeze();
-
-        if (lassoGeo.FillContainsWithDetail(rectGeo) == IntersectionDetail.Empty)
+        Rect stickerBounds = mat.IsIdentity ? r : stroke.Bounds;
+        Rect inter = Rect.Intersect(lassoBounds, stickerBounds);
+        if (inter.IsEmpty)
             return false;
 
-        // 若位图不含透明通道（如 JPG/不透明截图），几何矩形有交集即视为有颜色
         var bmp = stroke.StickerImage;
         if (bmp.Format == PixelFormats.Bgr24 || bmp.Format == PixelFormats.Bgr32 || bmp.Format == PixelFormats.Gray8)
-            return true;
+        {
+            if (polygon == null) return true;
+            Point center = new(inter.Left + inter.Width * 0.5, inter.Top + inter.Height * 0.5);
+            return SeewoStrokeAlgorithm.IsPointInPolygon(center, polygon) ||
+                   SeewoStrokeAlgorithm.IsPointInPolygon(inter.TopLeft, polygon) ||
+                   SeewoStrokeAlgorithm.IsPointInPolygon(inter.BottomRight, polygon);
+        }
 
         if (!mat.HasInverse)
             return true;
 
         try
         {
+            // 懒构造贴纸 <=128x128 透明 Alpha 蒙版缓存（<=16KB，零 LOH 分配）
+            if (stroke.CachedStickerAlphaMask == null || stroke.AlphaMaskWidth <= 0 || stroke.AlphaMaskHeight <= 0)
+            {
+                int pw = bmp.PixelWidth;
+                int ph = bmp.PixelHeight;
+                if (pw <= 0 || ph <= 0) return true;
+                double s = Math.Min(1.0, 128.0 / Math.Max(pw, ph));
+                int mw = Math.Max(1, (int)Math.Round(pw * s));
+                int mh = Math.Max(1, (int)Math.Round(ph * s));
+                BitmapSource scaled = s < 0.999 ? new TransformedBitmap(bmp, new ScaleTransform(mw / (double)pw, mh / (double)ph)) : bmp;
+                BitmapSource bgra = scaled.Format == PixelFormats.Bgra32 || scaled.Format == PixelFormats.Pbgra32
+                    ? scaled
+                    : new FormatConvertedBitmap(scaled, PixelFormats.Bgra32, null, 0);
+                int bStride = bgra.PixelWidth * 4;
+                int bW = bgra.PixelWidth;
+                int bH = bgra.PixelHeight;
+                byte[] rgba = new byte[bStride * bH];
+                bgra.CopyPixels(rgba, bStride, 0);
+                byte[] mask = new byte[bW * bH];
+                for (int i = 0; i < mask.Length; i++)
+                    mask[i] = rgba[i * 4 + 3];
+                stroke.CachedStickerAlphaMask = mask;
+                stroke.AlphaMaskWidth = bW;
+                stroke.AlphaMaskHeight = bH;
+            }
+
             Matrix inv = mat;
             inv.Invert();
-            Rect inter = Rect.Intersect(lassoBounds, rectGeo.Bounds);
-            if (inter.IsEmpty)
-                return false;
+            byte[] alphaMask = stroke.CachedStickerAlphaMask;
+            int mwCache = stroke.AlphaMaskWidth;
+            int mhCache = stroke.AlphaMaskHeight;
 
-            System.Windows.Media.Imaging.BitmapSource bgra = bmp.Format == PixelFormats.Bgra32 || bmp.Format == PixelFormats.Pbgra32
-                ? bmp
-                : new System.Windows.Media.Imaging.FormatConvertedBitmap(bmp, PixelFormats.Bgra32, null, 0);
-
-            int pw = bgra.PixelWidth;
-            int ph = bgra.PixelHeight;
-            if (pw <= 0 || ph <= 0)
-                return true;
-
-            int stride = pw * 4;
-            byte[] pixels = new byte[stride * ph];
-            bgra.CopyPixels(pixels, stride, 0);
-
-            int cols = Math.Clamp((int)Math.Ceiling(inter.Width / 4.0), 8, 56);
-            int rows = Math.Clamp((int)Math.Ceiling(inter.Height / 4.0), 8, 56);
+            int cols = Math.Clamp((int)Math.Ceiling(inter.Width / 5.0), 8, 48);
+            int rows = Math.Clamp((int)Math.Ceiling(inter.Height / 5.0), 8, 48);
             for (int ry = 0; ry <= rows; ry++)
             {
                 double wy = inter.Top + inter.Height * ry / rows;
@@ -3900,17 +4448,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 {
                     double wx = inter.Left + inter.Width * rx / cols;
                     Point wp = new(wx, wy);
-                    if (!lassoGeo.FillContains(wp))
+                    if (polygon != null && !SeewoStrokeAlgorithm.IsPointInPolygon(wp, polygon))
                         continue;
 
-                    Point lp = inv.Transform(wp);
+                    Point lp = mat.IsIdentity ? wp : inv.Transform(wp);
                     if (!r.Contains(lp))
                         continue;
 
-                    int px = Math.Clamp((int)Math.Floor((lp.X - r.Left) / r.Width * pw), 0, pw - 1);
-                    int py = Math.Clamp((int)Math.Floor((lp.Y - r.Top) / r.Height * ph), 0, ph - 1);
-                    byte alpha = pixels[py * stride + px * 4 + 3];
-                    if (alpha > 16)
+                    int px = Math.Clamp((int)Math.Floor((lp.X - r.Left) / r.Width * mwCache), 0, mwCache - 1);
+                    int py = Math.Clamp((int)Math.Floor((lp.Y - r.Top) / r.Height * mhCache), 0, mhCache - 1);
+                    if (alphaMask[py * mwCache + px] > 16)
                         return true;
                 }
             }
@@ -3928,7 +4475,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (_isLassoEditBoxActive && !_selectionBounds.IsEmpty && _selectionBounds.Contains(pos))
             return true;
         if (!IsRectLasso && _committedLassoLoop.Count >= 3)
+        {
+            if (!_lastLassoRect.IsEmpty && !_lastLassoRect.Contains(pos))
+                return false;
             return SeewoStrokeAlgorithm.IsPointInPolygon(pos, _committedLassoLoop);
+        }
         if (!_lastLassoRect.IsEmpty && _lastLassoRect.Contains(pos))
             return true;
         return false;
@@ -3940,7 +4491,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         double bestDist = hitRadius;
         foreach (var s in CurrentPage.Strokes)
         {
-            if (s.ShapeMode != ToolMode.ShapeAxes || _selectedStrokes.Contains(s))
+            if (s.ShapeMode != ToolMode.ShapeAxes || _selectedStrokeSet.Contains(s))
                 continue;
             double d = Distance(pos, GetAxesOriginPoint(s));
             if (d <= bestDist)
@@ -3988,19 +4539,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         foreach (var s in CurrentPage.Strokes)
         {
-            if (s.ShapeMode != ToolMode.ShapeAxes || _selectedStrokes.Contains(s))
+            if (s.ShapeMode != ToolMode.ShapeAxes || _selectedStrokeSet.Contains(s))
                 continue;
             Point origin = GetAxesOriginPoint(s);
             dc.DrawEllipse(_lassoSelectFillBrush, _lassoHandlePen, origin, 16.0 * invZoom, 16.0 * invZoom);
             dc.DrawEllipse(_lassoAccentBrush, null, origin, 3.5 * invZoom, 3.5 * invZoom);
-            var ft = new FormattedText(
-                "点 O 合并",
-                System.Globalization.CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                CircleMathTypeface,
-                11.5 * invZoom,
-                _lassoAccentBrush,
-                1.0);
+            var ft = GetCachedFormattedText("点 O 合并", _lassoAccentBrush, 11.5 * invZoom);
             dc.DrawText(ft, new Point(origin.X + 18 * invZoom, origin.Y - ft.Height * 0.5));
         }
     }
@@ -4016,14 +4560,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             Point origin = GetAxesOriginPoint(s);
             dc.DrawEllipse(_lassoSelectFillBrush, _lassoHandlePen, origin, 20.0 * invZoom, 20.0 * invZoom);
             dc.DrawEllipse(_lassoAccentBrush, null, origin, 4.2 * invZoom, 4.2 * invZoom);
-            var ft = new FormattedText(
-                "点击 O 合并",
-                System.Globalization.CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                CircleMathTypeface,
-                12.5 * invZoom,
-                _lassoAccentBrush,
-                1.0);
+            var ft = GetCachedFormattedText("点击 O 合并", _lassoAccentBrush, 12.5 * invZoom);
             dc.DrawText(ft, new Point(origin.X + 22 * invZoom, origin.Y - ft.Height * 0.5));
         }
     }
@@ -4107,14 +4644,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 dc.DrawEllipse(penBrush, null, center, dotR, dotR);
 
                 double fontSize = Math.Clamp(14.0 + stroke.BaseThickness * 1.1, 15.0, 28.0);
-                var ft = new FormattedText(
-                    "O",
-                    System.Globalization.CultureInfo.InvariantCulture,
-                    FlowDirection.LeftToRight,
-                    CircleMathTypeface,
-                    fontSize,
-                    penBrush,
-                    1.0);
+                var ft = GetCachedFormattedText("O", penBrush, fontSize);
                 dc.DrawText(ft, new Point(center.X + dotR + 4.5, center.Y + 1.0));
             }
             else if (stroke.ShapeMode == ToolMode.ShapeAxes && (stroke.ShowCircleCenterO || stroke.ShowAxesPositiveDirection || stroke.AxesTickMode != AxesTickMode.None))
@@ -4130,23 +4660,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     double dotR = Math.Clamp(stroke.BaseThickness * 0.72, 2.8, 5.2);
                     dc.DrawEllipse(penBrush, null, origin, dotR, dotR);
 
-                    var ftO = new FormattedText(
-                        "O",
-                        System.Globalization.CultureInfo.InvariantCulture,
-                        FlowDirection.LeftToRight,
-                        CircleMathTypeface,
-                        fontSize,
-                        penBrush,
-                        1.0);
+                    var ftO = GetCachedFormattedText("O", penBrush, fontSize);
                     dc.DrawText(ftO, new Point(origin.X - ftO.Width - dotR - 4.0, origin.Y + 2.0));
                 }
 
                 if (stroke.ShowAxesPositiveDirection)
                 {
-                    var ftX = new FormattedText("x", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, fontSize, penBrush, 1.0);
+                    var ftX = GetCachedFormattedText("x", penBrush, fontSize);
                     dc.DrawText(ftX, new Point(rAxes.Right - ftX.Width - 6.0, origin.Y + 5.0));
 
-                    var ftY = new FormattedText("y", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, fontSize, penBrush, 1.0);
+                    var ftY = GetCachedFormattedText("y", penBrush, fontSize);
                     dc.DrawText(ftY, new Point(origin.X + 8.0, rAxes.Top + 2.0));
                 }
 
@@ -4165,7 +4688,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         double tx = origin.X + n * effectivePpu;
                         if (Math.Abs(tx - origin.X) < 12.0 || (tx - lastDrawnX) < 18.0 && Math.Abs(n) != 1)
                             continue;
-                        var ftNum = new FormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, tickFont, penBrush, 1.0);
+                        var ftNum = GetCachedFormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), penBrush, tickFont);
                         dc.DrawText(ftNum, new Point(tx - ftNum.Width * 0.5, origin.Y + 6.0));
                         lastDrawnX = tx;
                     }
@@ -4176,7 +4699,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         double ty = origin.Y - n * effectivePpu;
                         if (Math.Abs(ty - origin.Y) < 12.0 || (lastDrawnY - ty) < 16.0 && Math.Abs(n) != 1)
                             continue;
-                        var ftNum = new FormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, CircleMathTypeface, tickFont, penBrush, 1.0);
+                        var ftNum = GetCachedFormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), penBrush, tickFont);
                         dc.DrawText(ftNum, new Point(origin.X - ftNum.Width - 7.0, ty - ftNum.Height * 0.5));
                         lastDrawnY = ty;
                     }

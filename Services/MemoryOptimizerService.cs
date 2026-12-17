@@ -20,6 +20,8 @@ public sealed class MemoryOptimizerService : IDisposable
 
     public bool AutoOptimizeEnabled { get; set; } = true;
     public int AutoThresholdMb { get; set; } = 480;
+    /// <summary>当展台/扫码投屏或书写激活时返回 true，后台自动清理会避开当前帧并改用非阻塞回收</summary>
+    public Func<bool>? IsBusyMediaOrInking { get; set; }
 
     public event EventHandler<(double BeforeMb, double AfterMb, int SystemLoadPercent)>? AutoOptimized;
 
@@ -284,6 +286,9 @@ public sealed class MemoryOptimizerService : IDisposable
         if (!AutoOptimizeEnabled)
             return;
 
+        if (IsBusyMediaOrInking != null && IsBusyMediaOrInking())
+            return;
+
         if ((DateTime.UtcNow - _lastAutoOptimizeUtc).TotalSeconds < 60)
             return;
 
@@ -299,9 +304,13 @@ public sealed class MemoryOptimizerService : IDisposable
             {
                 try
                 {
-                    var result = OptimizeNow();
-                    AutoOptimized?.Invoke(this, (currentMb, result.CurrentProcMb, result.SystemLoadPercent));
+                    double beforeMb = GetCurrentMemoryMb();
+                    GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false);
+                    double afterMb = GetCurrentMemoryMb();
+                    var sysAfter = GetSystemMemoryInfo();
+                    AutoOptimized?.Invoke(this, (beforeMb, afterMb, sysAfter.LoadPercent));
                 }
+                catch { }
                 finally
                 {
                     Interlocked.Exchange(ref _isAutoOptimizing, 0);

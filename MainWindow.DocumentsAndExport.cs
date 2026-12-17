@@ -18,6 +18,8 @@ namespace SeewoInkBoard;
 
 public partial class MainWindow
 {
+    private bool _isPreparingBoardShare;
+
     #region PDF Document Reader & Scroll Annotation
 
     private async void BtnLoadPdf_Click(object sender, RoutedEventArgs e)
@@ -434,7 +436,8 @@ public partial class MainWindow
         {
             foreach (var stroke in _pdfScrollInkPage.Strokes)
             {
-                if (SeewoStrokeAlgorithm.IsFivePointedStarStroke(stroke) && !stroke.Bounds.IsEmpty)
+                bool isStar = stroke.CachedIsAutoStar ??= SeewoStrokeAlgorithm.IsFivePointedStarStroke(stroke);
+                if (isStar && !stroke.Bounds.IsEmpty)
                 {
                     double cy = stroke.Bounds.Top + stroke.Bounds.Height * 0.5;
                     newlyDetected.Add(GetPdfScrollPageIndexAtLogicalY(cy));
@@ -447,7 +450,8 @@ public partial class MainWindow
             {
                 foreach (var stroke in kv.Value.Strokes)
                 {
-                    if (SeewoStrokeAlgorithm.IsFivePointedStarStroke(stroke))
+                    bool isStar = stroke.CachedIsAutoStar ??= SeewoStrokeAlgorithm.IsFivePointedStarStroke(stroke);
+                    if (isStar)
                     {
                         newlyDetected.Add(kv.Key);
                         break;
@@ -1096,6 +1100,110 @@ public partial class MainWindow
         ShowToast($"已删除白板页，当前第 {_currentBoardPageIndex + 1} / {_boardPages.Count} 页");
     }
 
+    private List<PdfExportService.ExportPageSpec> BuildCurrentExportPdfSpecs(out string defaultTitle)
+    {
+        defaultTitle = _hasPdfLoaded && _pdfService != null && !string.IsNullOrEmpty(_pdfService.FileName)
+            ? System.IO.Path.GetFileNameWithoutExtension(_pdfService.FileName)
+            : "课堂板书笔记";
+
+        double cw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+        double ch = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        Color boardBg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
+        var specs = new List<PdfExportService.ExportPageSpec>();
+
+        if (_hasPdfLoaded && _pdfPageBitmaps.Count > 0)
+        {
+            double accumY = 20.0;
+            for (int i = 0; i < _pdfPageBitmaps.Count; i++)
+            {
+                var bmp = _pdfPageBitmaps[i];
+                bool landscape = bmp.PixelWidth > bmp.PixelHeight;
+                double ptW = landscape ? 841.89 : 595.28;
+                double ptH = landscape ? 595.28 : 841.89;
+
+                IReadOnlyList<InkStrokeData> strokes;
+                Rect mapRect;
+
+                if (_isPdfScrollMode)
+                {
+                    double cardW = Math.Clamp(cw * 0.78, 560, 1280) * _pdfZoom;
+                    double cardH = cardW * (bmp.PixelHeight / (double)Math.Max(1, bmp.PixelWidth));
+                    double cardX = (cw - cardW) * 0.5;
+                    mapRect = new Rect(cardX, accumY, cardW, cardH);
+                    accumY += cardH + 18.0;
+                    strokes = _pdfScrollInkPage.Strokes;
+                }
+                else
+                {
+                    // 单页模式：PdfSinglePageImage 居中 Uniform 显示在 Margin(0,12,0,92) 区域内
+                    double availW = cw;
+                    double availH = Math.Max(100, ch - 104);
+                    double fitScale = Math.Min(availW / bmp.PixelWidth, availH / bmp.PixelHeight) * _pdfZoom;
+                    double dispW = bmp.PixelWidth * fitScale;
+                    double dispH = bmp.PixelHeight * fitScale;
+                    mapRect = new Rect((availW - dispW) * 0.5, 12 + (availH - dispH) * 0.5, dispW, dispH);
+                    strokes = _pdfSingleInkPages.TryGetValue(i, out var sp) ? sp.Strokes : Array.Empty<InkStrokeData>();
+                }
+
+                var composited = PdfExportService.CompositePageWithInk(bmp, boardBg, strokes, cw, ch, mapRect);
+                specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
+            }
+        }
+        else if (_isA4ScrollMode && _a4SheetBitmaps.Count > 0)
+        {
+            double accumY = 20.0;
+            for (int i = 0; i < _a4SheetBitmaps.Count; i++)
+            {
+                var bmp = _a4SheetBitmaps[i];
+                bool landscape = bmp.PixelWidth > bmp.PixelHeight;
+                double ptW = landscape ? 841.89 : 595.28;
+                double ptH = landscape ? 595.28 : 841.89;
+                Size sz = GetScrollPageCardSize(bmp, 1.0, fitByHeight: true);
+                double cardX = (cw - sz.Width) * 0.5;
+                var mapRect = new Rect(cardX, accumY, sz.Width, sz.Height);
+                accumY += sz.Height + 18.0;
+                var composited = PdfExportService.CompositePageWithInk(bmp, boardBg, _a4ScrollInkPage.Strokes, cw, ch, mapRect);
+                specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
+            }
+        }
+        else
+        {
+            foreach (var page in _boardPages)
+            {
+                bool isA4 = page.Template != PaperTemplate.FreeCanvas;
+                BitmapSource? bgBmp = isA4
+                    ? (page.BackgroundPageImage ?? PdfExportService.RenderTemplatePaperBitmap(page.Template, boardBg))
+                    : null;
+
+                Rect mapRect;
+                double ptW, ptH;
+                if (bgBmp != null)
+                {
+                    bool landscape = bgBmp.PixelWidth > bgBmp.PixelHeight;
+                    ptW = landscape ? 841.89 : 595.28;
+                    ptH = landscape ? 595.28 : 841.89;
+                    double availW = cw;
+                    double availH = Math.Max(100, ch - 104);
+                    double fitScale = Math.Min(availW / bgBmp.PixelWidth, availH / bgBmp.PixelHeight);
+                    double dispW = bgBmp.PixelWidth * fitScale;
+                    double dispH = bgBmp.PixelHeight * fitScale;
+                    mapRect = new Rect((availW - dispW) * 0.5, 12 + (availH - dispH) * 0.5, dispW, dispH);
+                }
+                else
+                {
+                    ptW = 841.89;
+                    ptH = 841.89 * (ch / Math.Max(1.0, cw));
+                    mapRect = new Rect(0, 0, cw, ch);
+                }
+
+                var composited = PdfExportService.CompositePageWithInk(bgBmp, boardBg, page.Strokes, cw, ch, mapRect);
+                specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
+            }
+        }
+
+        return specs;
+    }
+
     private void BtnExportPdf_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();
@@ -1113,107 +1221,60 @@ public partial class MainWindow
 
         try
         {
-            double cw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-            double ch = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
-            Color boardBg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
-            var specs = new List<PdfExportService.ExportPageSpec>();
-
-            if (_hasPdfLoaded && _pdfPageBitmaps.Count > 0)
-            {
-                double accumY = 20.0;
-                for (int i = 0; i < _pdfPageBitmaps.Count; i++)
-                {
-                    var bmp = _pdfPageBitmaps[i];
-                    bool landscape = bmp.PixelWidth > bmp.PixelHeight;
-                    double ptW = landscape ? 841.89 : 595.28;
-                    double ptH = landscape ? 595.28 : 841.89;
-
-                    IReadOnlyList<InkStrokeData> strokes;
-                    Rect mapRect;
-
-                    if (_isPdfScrollMode)
-                    {
-                        double cardW = Math.Clamp(cw * 0.78, 560, 1280) * _pdfZoom;
-                        double cardH = cardW * (bmp.PixelHeight / (double)Math.Max(1, bmp.PixelWidth));
-                        double cardX = (cw - cardW) * 0.5;
-                        mapRect = new Rect(cardX, accumY, cardW, cardH);
-                        accumY += cardH + 18.0;
-                        strokes = _pdfScrollInkPage.Strokes;
-                    }
-                    else
-                    {
-                        // 单页模式：PdfSinglePageImage 居中 Uniform 显示在 Margin(0,12,0,92) 区域内
-                        double availW = cw;
-                        double availH = Math.Max(100, ch - 104);
-                        double fitScale = Math.Min(availW / bmp.PixelWidth, availH / bmp.PixelHeight) * _pdfZoom;
-                        double dispW = bmp.PixelWidth * fitScale;
-                        double dispH = bmp.PixelHeight * fitScale;
-                        mapRect = new Rect((availW - dispW) * 0.5, 12 + (availH - dispH) * 0.5, dispW, dispH);
-                        strokes = _pdfSingleInkPages.TryGetValue(i, out var sp) ? sp.Strokes : Array.Empty<InkStrokeData>();
-                    }
-
-                    var composited = PdfExportService.CompositePageWithInk(bmp, boardBg, strokes, cw, ch, mapRect);
-                    specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
-                }
-            }
-            else if (_isA4ScrollMode && _a4SheetBitmaps.Count > 0)
-            {
-                double accumY = 20.0;
-                for (int i = 0; i < _a4SheetBitmaps.Count; i++)
-                {
-                    var bmp = _a4SheetBitmaps[i];
-                    bool landscape = bmp.PixelWidth > bmp.PixelHeight;
-                    double ptW = landscape ? 841.89 : 595.28;
-                    double ptH = landscape ? 595.28 : 841.89;
-                    Size sz = GetScrollPageCardSize(bmp, 1.0, fitByHeight: true);
-                    double cardX = (cw - sz.Width) * 0.5;
-                    var mapRect = new Rect(cardX, accumY, sz.Width, sz.Height);
-                    accumY += sz.Height + 18.0;
-                    var composited = PdfExportService.CompositePageWithInk(bmp, boardBg, _a4ScrollInkPage.Strokes, cw, ch, mapRect);
-                    specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
-                }
-            }
-            else
-            {
-                foreach (var page in _boardPages)
-                {
-                    bool isA4 = page.Template != PaperTemplate.FreeCanvas;
-                    BitmapSource? bgBmp = isA4
-                        ? (page.BackgroundPageImage ?? PdfExportService.RenderTemplatePaperBitmap(page.Template, boardBg))
-                        : null;
-
-                    Rect mapRect;
-                    double ptW, ptH;
-                    if (bgBmp != null)
-                    {
-                        bool landscape = bgBmp.PixelWidth > bgBmp.PixelHeight;
-                        ptW = landscape ? 841.89 : 595.28;
-                        ptH = landscape ? 595.28 : 841.89;
-                        double availW = cw;
-                        double availH = Math.Max(100, ch - 104);
-                        double fitScale = Math.Min(availW / bgBmp.PixelWidth, availH / bgBmp.PixelHeight);
-                        double dispW = bgBmp.PixelWidth * fitScale;
-                        double dispH = bgBmp.PixelHeight * fitScale;
-                        mapRect = new Rect((availW - dispW) * 0.5, 12 + (availH - dispH) * 0.5, dispW, dispH);
-                    }
-                    else
-                    {
-                        ptW = 841.89;
-                        ptH = 841.89 * (ch / Math.Max(1.0, cw));
-                        mapRect = new Rect(0, 0, cw, ch);
-                    }
-
-                    var composited = PdfExportService.CompositePageWithInk(bgBmp, boardBg, page.Strokes, cw, ch, mapRect);
-                    specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
-                }
-            }
-
+            var specs = BuildCurrentExportPdfSpecs(out _);
             PdfExportService.ExportToPdfFile(dlg.FileName, specs);
             ShowToast($"已导出 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）");
         }
         catch (Exception ex)
         {
             ThemedMessageBox.Show(this, $"导出 PDF 失败：{ex.Message}", "导出失败", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private async void BtnOpenBoardShare_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_isPreparingBoardShare)
+            return;
+
+        _isPreparingBoardShare = true;
+        BoardShareServer? server = null;
+        try
+        {
+            var specs = BuildCurrentExportPdfSpecs(out string title);
+            if (specs.Count == 0)
+            {
+                ShowToast("当前没有可分享的板书页面");
+                return;
+            }
+
+            ShowToast($"正在生成 {specs.Count} 页板书分享包...");
+            var (pngPages, pdfBytes) = await Task.Run(() =>
+            {
+                var pngs = new List<byte[]>(specs.Count);
+                foreach (var s in specs)
+                    pngs.Add(PdfExportService.EncodePng(s.PageBitmap));
+                byte[] pdf = PdfExportService.ExportToPdfBytes(specs);
+                return (pngs, pdf);
+            });
+
+            _boardShareWindow?.Close();
+            server = new BoardShareServer(pngPages, pdfBytes, title);
+            server.Start();
+
+            _boardShareWindow = new BoardShareWindow(server) { Owner = this };
+            _boardShareWindow.Closed += (_, _) => _boardShareWindow = null;
+            _boardShareWindow.Show();
+            server = null; // BoardShareWindow owns disposal now
+        }
+        catch (Exception ex)
+        {
+            server?.Dispose();
+            ThemedMessageBox.Show(this, $"生成扫码带走分享包失败：{ex.Message}", "扫码带走", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _isPreparingBoardShare = false;
         }
     }
 

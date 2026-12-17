@@ -35,6 +35,8 @@ public partial class MainWindow : Window
     private RandomPickerWindow? _randomPickerWindow;
     private PhoneCastWindow? _phoneCastWindow;
     private FlashcardWindow? _flashcardWindow;
+    private ScoreboardWindow? _scoreboardWindow;
+    private BoardShareWindow? _boardShareWindow;
 
     // 贴纸库与画布贴纸状态
     private string _activeStickerFolder = "常用贴纸";
@@ -55,8 +57,10 @@ public partial class MainWindow : Window
     private bool _isMultiPhotoGridMode;
     private bool _isScanEnhanced;
     private BitmapSource? _lastRawLiveFrame;
+    private WriteableBitmap? _liveCameraSurface;
     private int _uiFramePending;
     private int _liveScanBusy;
+    private long _lastLiveScanTick;
     private DispatcherTimer? _settingsSaveDebounceTimer;
     private ToolbarTheme _lastAppliedTheme = ToolbarTheme.ArtistryLight;
     private IconPackStyle _lastAppliedIconPack = IconPackStyle.FluentRegular;
@@ -266,6 +270,18 @@ public partial class MainWindow : Window
             UpdateStatusBadge();
         };
         InkCanvas.StatusToastRequested += (_, msg) => ShowToast(msg);
+        InkCanvas.LassoInteractionActiveChanged += (_, active) =>
+        {
+            if (active)
+            {
+                LassoActionBar.Visibility = Visibility.Collapsed;
+            }
+            else if (InkCanvas.HasSelection && InkCanvas.IsLassoBubbleVisible)
+            {
+                LassoActionBar.Visibility = Visibility.Visible;
+                PositionLassoActionBar();
+            }
+        };
         InkCanvas.SelectionChanged += (_, hasSel) =>
         {
             bool showBubble = hasSel && InkCanvas.IsLassoBubbleVisible;
@@ -444,23 +460,31 @@ public partial class MainWindow : Window
                 await StartCameraAsync(_cameraDeviceIndex);
             ShowToast("已自动将希沃展台替换为 InkFlow 展台");
         };
+        _cameraService.ShouldAcceptFrame = () =>
+            !_isViewingCapturedPhoto &&
+            !(_isScanEnhanced && Volatile.Read(ref _liveScanBusy) != 0) &&
+            Volatile.Read(ref _uiFramePending) == 0 &&
+            (Environment.TickCount64 - _lastLiveFrameUiTick) >= (InkCanvas.IsActiveInking ? 90 : 18);
         _cameraService.FrameArrived += (_, frame) =>
         {
             _lastRawLiveFrame = frame;
             if (_isViewingCapturedPhoto) return;
+            long now = Environment.TickCount64;
             if (_isScanEnhanced)
             {
+                if (now - _lastLiveScanTick < 80) return;
                 if (Interlocked.CompareExchange(ref _liveScanBusy, 1, 0) != 0)
                     return;
+                _lastLiveScanTick = now;
                 _ = Task.Run(() =>
                 {
                     try
                     {
-                        var enhanced = DocumentScanEnhancer.Enhance(frame);
+                        var enhanced = DocumentScanEnhancer.EnhanceForLivePreview(frame);
                         Dispatcher.BeginInvoke(() =>
                         {
                             if (_hasCameraActive && !_isViewingCapturedPhoto && _isScanEnhanced)
-                                CameraFeedImage.Source = enhanced;
+                                UpdateLiveCameraSurface(enhanced);
                         }, DispatcherPriority.Background);
                     }
                     catch { }
@@ -471,8 +495,7 @@ public partial class MainWindow : Window
                 });
                 return;
             }
-            long now = Environment.TickCount64;
-            long minInterval = InkCanvas.IsActiveInking ? 115 : 33;
+            long minInterval = InkCanvas.IsActiveInking ? 90 : 20;
             if (now - _lastLiveFrameUiTick < minInterval) return;
             if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
                 return;
@@ -481,27 +504,31 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 Interlocked.Exchange(ref _uiFramePending, 0);
-                if (_hasCameraActive && !_isViewingCapturedPhoto && _lastRawLiveFrame != null && !_isScanEnhanced)
-                    CameraFeedImage.Source = _lastRawLiveFrame;
+                var latest = _lastRawLiveFrame;
+                if (_hasCameraActive && !_isViewingCapturedPhoto && latest != null && !_isScanEnhanced)
+                    UpdateLiveCameraSurface(latest);
             }, DispatcherPriority.Background);
         };
         _phoneCastServer.FrameArrived += (_, frame) =>
         {
             _lastRawLiveFrame = frame;
             if (_isViewingCapturedPhoto && _phoneCastFirstFrameReceived) return;
+            long now = Environment.TickCount64;
             if (_isScanEnhanced && _phoneCastFirstFrameReceived)
             {
+                if (now - _lastLiveScanTick < 80) return;
                 if (Interlocked.CompareExchange(ref _liveScanBusy, 1, 0) != 0)
                     return;
+                _lastLiveScanTick = now;
                 _ = Task.Run(() =>
                 {
                     try
                     {
-                        var enhanced = DocumentScanEnhancer.Enhance(frame);
+                        var enhanced = DocumentScanEnhancer.EnhanceForLivePreview(frame);
                         Dispatcher.BeginInvoke(() =>
                         {
                             if (_hasPhoneCastActive && !_isViewingCapturedPhoto && _isScanEnhanced)
-                                CameraFeedImage.Source = enhanced;
+                                UpdateLiveCameraSurface(enhanced);
                         }, DispatcherPriority.Background);
                     }
                     catch { }
@@ -512,8 +539,7 @@ public partial class MainWindow : Window
                 });
                 return;
             }
-            long now = Environment.TickCount64;
-            long minInterval = (_phoneCastFirstFrameReceived && InkCanvas.IsActiveInking) ? 115 : 33;
+            long minInterval = (_phoneCastFirstFrameReceived && InkCanvas.IsActiveInking) ? 90 : 20;
             if (_phoneCastFirstFrameReceived && now - _lastLiveFrameUiTick < minInterval) return;
             if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
                 return;
@@ -521,15 +547,22 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(() =>
             {
                 Interlocked.Exchange(ref _uiFramePending, 0);
-                if (!_hasPhoneCastActive || _lastRawLiveFrame == null) return;
+                var latest = _lastRawLiveFrame;
+                if (!_hasPhoneCastActive || latest == null) return;
                 if (_isViewingCapturedPhoto && _phoneCastFirstFrameReceived) return;
-                PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
-                MultiPhotoGrid.Visibility = Visibility.Collapsed;
-                CameraFeedImage.Visibility = Visibility.Visible;
+                if (PhonePhotoNavPanel.Visibility != Visibility.Collapsed)
+                    PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
+                if (MultiPhotoGrid.Visibility != Visibility.Collapsed)
+                    MultiPhotoGrid.Visibility = Visibility.Collapsed;
+                if (CameraFeedImage.Visibility != Visibility.Visible)
+                    CameraFeedImage.Visibility = Visibility.Visible;
                 if (!_isScanEnhanced)
-                    CameraFeedImage.Source = _lastRawLiveFrame;
-                CameraNameText.Text = _phoneCastServer.ActiveSourceLabel;
-                CameraNameTextRight.Text = _phoneCastServer.ActiveSourceLabel;
+                    UpdateLiveCameraSurface(latest);
+                string srcLabel = _phoneCastServer.ActiveSourceLabel;
+                if (CameraNameText.Text != srcLabel)
+                    CameraNameText.Text = srcLabel;
+                if (CameraNameTextRight.Text != srcLabel)
+                    CameraNameTextRight.Text = srcLabel;
                 if (!_phoneCastFirstFrameReceived)
                 {
                     _phoneCastFirstFrameReceived = true;
@@ -560,8 +593,9 @@ public partial class MainWindow : Window
             {
                 if (!_hasPhoneCastActive) return;
                 _phonePhotoOriginals.Add(photo);
-                _phonePhotos.Add(_isScanEnhanced ? DocumentScanEnhancer.Enhance(photo) : photo);
-                _phonePhotoIndex = _phonePhotos.Count - 1;
+                _phonePhotos.Add(photo);
+                int capturedIdx = _phonePhotos.Count - 1;
+                _phonePhotoIndex = capturedIdx;
                 _isViewingCapturedPhoto = true;
                 if (_phonePhotos.Count >= 2)
                     _isMultiPhotoGridMode = false;
@@ -588,7 +622,28 @@ public partial class MainWindow : Window
                 }
                 ShowToast(_isMultiPhotoGridMode
                     ? $"已收到手机照片（共 {_phonePhotos.Count} 张），已自动同屏展示"
-                    : (_isScanEnhanced ? "已收到手机照片并完成文档扫描增强" : "已收到手机照片，已自适应屏幕大小"));
+                    : (_isScanEnhanced ? "已收到手机照片，正在后台扫描增强..." : "已收到手机照片，已自适应屏幕大小"));
+
+                if (_isScanEnhanced)
+                {
+                    _ = Task.Run(() => DocumentScanEnhancer.Enhance(photo)).ContinueWith(t =>
+                    {
+                        if (t.IsCompletedSuccessfully && t.Result != null)
+                        {
+                            Dispatcher.BeginInvoke(() =>
+                            {
+                                if (_hasPhoneCastActive && _isScanEnhanced && capturedIdx >= 0 && capturedIdx < _phonePhotos.Count)
+                                {
+                                    _phonePhotos[capturedIdx] = t.Result;
+                                    if (_isViewingCapturedPhoto && _phonePhotoIndex == capturedIdx)
+                                        ShowCurrentPhonePhoto();
+                                    RebuildCameraPhotoSidebar();
+                                    ShowToast("已完成手机照片文档扫描增强");
+                                }
+                            });
+                        }
+                    });
+                }
             });
         };
         _phoneCastServer.FreezeStateChanged += (_, frozen) =>
@@ -682,6 +737,7 @@ public partial class MainWindow : Window
             : PenStyle.SeewoCalligraphy;
         InkCanvas.PenStyle = startupPenStyle;
         BtnStyleCalligraphy.IsChecked = startupPenStyle == PenStyle.SeewoCalligraphy;
+        BtnStyleFlatNib.IsChecked = startupPenStyle == PenStyle.SeewoFlatNib;
         BtnStyleBallpoint.IsChecked = startupPenStyle == PenStyle.Ballpoint;
         BtnStyleHighlighter.IsChecked = startupPenStyle == PenStyle.Highlighter;
         BtnStyleTape.IsChecked = startupPenStyle == PenStyle.Tape;
@@ -689,7 +745,12 @@ public partial class MainWindow : Window
         SyncPenPopoverFromSettings();
 
         InkCanvas.GeometryTools = GeometryOverlay;
+        GeometryOverlay.CompassArcUpdated += (center, radius, startDeg, sweepDeg) =>
+            InkCanvas.SetCompassPreviewArc(center, radius, startDeg, sweepDeg);
+        GeometryOverlay.CompassArcCompleted += (center, radius, startDeg, sweepDeg) =>
+            InkCanvas.CommitCompassArc(center, radius, startDeg, sweepDeg);
         TouchScrollHelper.AttachToTree(DockContainer);
+        TouchNumericDrag.DisableSystemTouchInterference(CurtainSheet);
         SyncDockQuickColorsFromSettings();
         ApplyBoardAndDisplaySettings();
         ApplyToolbarVisibility();
@@ -698,6 +759,8 @@ public partial class MainWindow : Window
 
         _memoryOptimizer.AutoOptimizeEnabled = _settings.AutoMemoryOptimize;
         _memoryOptimizer.AutoThresholdMb = _settings.AutoMemoryThresholdMb;
+        _memoryOptimizer.IsBusyMediaOrInking = () =>
+            _hasCameraActive || _hasPhoneCastActive || InkCanvas.IsActiveInking;
         _memoryOptimizer.Start();
         RestoreAutoSavedSession();
 
@@ -776,6 +839,7 @@ public partial class MainWindow : Window
 
         _isGridVisible = _settings.WhiteboardGridStyle != WhiteboardGridStyle.None;
         BtnGridToggle.IsChecked = _isGridVisible;
+        SyncBgPopoverGridButtons();
         GridOverlay.Visibility = _isGridVisible ? Visibility.Visible : Visibility.Collapsed;
         if (_isGridVisible)
             RedrawTeachingGrid();
@@ -1014,6 +1078,8 @@ public partial class MainWindow : Window
         _countdownWindow?.Close();
         _randomPickerWindow?.Close();
         _flashcardWindow?.Close();
+        _scoreboardWindow?.Close();
+        _boardShareWindow?.Close();
         _pptSync.Dispose();
         _pincoWatcher.Dispose();
         base.OnClosed(e);
@@ -1325,6 +1391,17 @@ public partial class MainWindow : Window
             else
                 _pincoWatcher.Stop();
 
+            if (Enum.IsDefined(_settings.LastPenStyle) && InkCanvas.PenStyle != _settings.LastPenStyle)
+            {
+                InkCanvas.PenStyle = _settings.LastPenStyle;
+                BtnStyleCalligraphy.IsChecked = _settings.LastPenStyle == PenStyle.SeewoCalligraphy;
+                BtnStyleFlatNib.IsChecked = _settings.LastPenStyle == PenStyle.SeewoFlatNib;
+                BtnStyleBallpoint.IsChecked = _settings.LastPenStyle == PenStyle.Ballpoint;
+                BtnStyleHighlighter.IsChecked = _settings.LastPenStyle == PenStyle.Highlighter;
+                BtnStyleTape.IsChecked = _settings.LastPenStyle == PenStyle.Tape;
+                BtnStyleLaser.IsChecked = _settings.LastPenStyle == PenStyle.Laser;
+            }
+
             if (InkCanvas.PenStyle == PenStyle.Laser)
             {
                 InkCanvas.PenColor = _settings.Laser.Color;
@@ -1545,6 +1622,7 @@ public partial class MainWindow : Window
             _ => InkCanvas.PenStyle switch
             {
                 PenStyle.SeewoCalligraphy => $"希沃笔锋 · 去抖{_settings.Brush.DebouncePasses}",
+                PenStyle.SeewoFlatNib => $"平头顿笔 · {Math.Round(_settings.Brush.FlatNibAngleDeg)}°",
                 PenStyle.Ballpoint => "圆珠笔",
                 PenStyle.Highlighter => "荧光笔",
                 PenStyle.Laser => _settings.Laser.Mode == LaserMode.Dot ? "点状激光" : "拖尾激光",
@@ -1854,6 +1932,7 @@ public partial class MainWindow : Window
             _settings.LastPenStyle = style;
             SettingsPersistence.Save(_settings);
             BtnStyleCalligraphy.IsChecked = style == PenStyle.SeewoCalligraphy;
+            BtnStyleFlatNib.IsChecked = style == PenStyle.SeewoFlatNib;
             BtnStyleBallpoint.IsChecked = style == PenStyle.Ballpoint;
             BtnStyleHighlighter.IsChecked = style == PenStyle.Highlighter;
             BtnStyleTape.IsChecked = style == PenStyle.Tape;
@@ -1871,6 +1950,9 @@ public partial class MainWindow : Window
         PopTipSlider.Value = Math.Clamp(b.EndTaperStrength, 0, 0.97);
         PopPressureSlider.Value = Math.Clamp(b.VelocitySensitivity, 0.4, 2.4);
         PopStabilitySlider.Value = Math.Clamp(b.StabilityPercent, 0.0, 100.0);
+        PopFlatAngleSlider.Value = Math.Clamp(b.FlatNibAngleDeg, 0.0, 85.0);
+        PopFlatAspectSlider.Value = Math.Clamp(b.FlatNibAspectRatio, 0.18, 0.85);
+        PopFlatPauseSlider.Value = Math.Clamp(b.FlatNibPauseBoost, 0.0, 0.60);
         PopChkHoldShape.IsChecked = _settings.ShapeRecognition.Enabled;
         PopChkRecognizeLine.IsChecked = _settings.ShapeRecognition.RecognizeLine;
         PopChkRecognizeShapes.IsChecked = _settings.ShapeRecognition.RecognizeShapes;
@@ -1883,8 +1965,10 @@ public partial class MainWindow : Window
         PopScribbleValueText.Text = $"{Math.Clamp(_settings.ScribbleEraseReversals, 2, 10)} 次";
         _isUiReady = true;
 
+        FlatNibControlsPanel.Visibility = InkCanvas.PenStyle == PenStyle.SeewoFlatNib ? Visibility.Visible : Visibility.Collapsed;
         PenPopoverTitleText.Text = InkCanvas.PenStyle switch
         {
+            PenStyle.SeewoFlatNib => "希沃平头顿笔",
             PenStyle.Ballpoint => "圆珠笔",
             PenStyle.Highlighter => "荧光笔",
             PenStyle.Tape => "胶带（遮盖/轻点揭开）",
@@ -1895,6 +1979,9 @@ public partial class MainWindow : Window
         PopTipValueText.Text = $"{Math.Round(b.EndTaperStrength * 100)}%";
         PopPressureValueText.Text = $"{Math.Round(((b.VelocitySensitivity - 0.4) / 2.0) * 100)}%";
         PopStabilityValueText.Text = $"{Math.Round(b.StabilityPercent)}%";
+        PopFlatAngleValueText.Text = $"{Math.Round(b.FlatNibAngleDeg)}°";
+        PopFlatAspectValueText.Text = $"{Math.Round(b.FlatNibAspectRatio * 100)}%";
+        PopFlatPauseValueText.Text = $"{Math.Round(b.FlatNibPauseBoost * 100)}%";
         RefreshPenPopoverPreview();
     }
 
@@ -2064,9 +2151,14 @@ public partial class MainWindow : Window
         if (sel.IsEmpty)
             return;
 
-        LassoActionBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        double barW = LassoActionBar.DesiredSize.Width > 0 ? LassoActionBar.DesiredSize.Width : 340;
-        double barH = LassoActionBar.DesiredSize.Height > 0 ? LassoActionBar.DesiredSize.Height : 38;
+        double barW = LassoActionBar.ActualWidth;
+        double barH = LassoActionBar.ActualHeight;
+        if (barW <= 0 || barH <= 0)
+        {
+            LassoActionBar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            barW = LassoActionBar.DesiredSize.Width > 0 ? LassoActionBar.DesiredSize.Width : 340;
+            barH = LassoActionBar.DesiredSize.Height > 0 ? LassoActionBar.DesiredSize.Height : 38;
+        }
         double sw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
         double sh = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
 
@@ -2081,8 +2173,8 @@ public partial class MainWindow : Window
             ? Math.Min(topAbove, maxBottomTop)
             : (topBelow <= maxBottomTop ? topBelow : Math.Clamp(sel.Top + 12, 14, maxBottomTop));
 
-        Canvas.SetLeft(LassoActionBar, left);
-        Canvas.SetTop(LassoActionBar, top);
+        LassoBarTranslate.X = left;
+        LassoBarTranslate.Y = top;
     }
 
     private void PopScribbleSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -2105,6 +2197,20 @@ public partial class MainWindow : Window
         PopPressureValueText.Text = $"{Math.Round(((_settings.Brush.VelocitySensitivity - 0.4) / 2.0) * 100)}%";
         PopStabilityValueText.Text = $"{Math.Round(_settings.Brush.StabilityPercent)}%";
         RefreshPenPopoverPreview();
+        ScheduleSettingsSave();
+    }
+
+    private void PopFlatNibSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isUiReady) return;
+        _settings.Brush.FlatNibAngleDeg = Math.Round(PopFlatAngleSlider.Value);
+        _settings.Brush.FlatNibAspectRatio = Math.Round(PopFlatAspectSlider.Value, 2);
+        _settings.Brush.FlatNibPauseBoost = Math.Round(PopFlatPauseSlider.Value, 2);
+        PopFlatAngleValueText.Text = $"{Math.Round(_settings.Brush.FlatNibAngleDeg)}°";
+        PopFlatAspectValueText.Text = $"{Math.Round(_settings.Brush.FlatNibAspectRatio * 100)}%";
+        PopFlatPauseValueText.Text = $"{Math.Round(_settings.Brush.FlatNibPauseBoost * 100)}%";
+        RefreshPenPopoverPreview();
+        UpdateStatusBadge();
         ScheduleSettingsSave();
     }
 
@@ -2996,6 +3102,10 @@ public partial class MainWindow : Window
             {
                 SpotlightLayer.Visibility = Visibility.Collapsed;
             }
+            else if (CurtainLayer.Visibility == Visibility.Visible)
+            {
+                CurtainLayer.Visibility = Visibility.Collapsed;
+            }
             else if (PenPopover.Visibility == Visibility.Visible ||
                 ShapePopover.Visibility == Visibility.Visible ||
                 BgPopover.Visibility == Visibility.Visible ||
@@ -3009,7 +3119,7 @@ public partial class MainWindow : Window
             {
                 RetractMiniBoard();
             }
-            else if (GeometryOverlay.IsRulerVisible || GeometryOverlay.IsProtractorVisible)
+            else if (GeometryOverlay.IsAnyToolVisible)
             {
                 GeometryOverlay.HideAll();
             }

@@ -58,7 +58,7 @@
                                HorizontalAlignment="Stretch"
                                VerticalAlignment="Stretch"
                                Visibility="Collapsed"
-                               RenderOptions.BitmapScalingMode="HighQuality">
+                               RenderOptions.BitmapScalingMode="Linear">
                             <Image.LayoutTransform>
                                 <TransformGroup>
                                     <ScaleTransform x:Name="CameraMirrorTransform" ScaleX="1" ScaleY="1"/>
@@ -175,9 +175,6 @@
             <Border.RenderTransform>
                 <TranslateTransform x:Name="MiniBoardSlideTransform" Y="-1100"/>
             </Border.RenderTransform>
-            <Border.Effect>
-                <DropShadowEffect Color="Black" BlurRadius="28" ShadowDepth="8" Opacity="0.34"/>
-            </Border.Effect>
         </Border>
 
         <!-- Layer 2: 希沃笔锋高性能墨迹画布 -->
@@ -273,6 +270,77 @@
             </Border>
         </Grid>
 
+        <!-- Layer 2.9: 课堂四向遮屏幕布 -->
+        <Grid x:Name="CurtainLayer"
+              Visibility="Collapsed"
+              SizeChanged="CurtainLayer_SizeChanged">
+            <Canvas x:Name="CurtainCanvas" ClipToBounds="True">
+                <Border x:Name="CurtainSheet"
+                        Canvas.Left="0"
+                        Canvas.Top="0"
+                        Width="1280"
+                        Height="720"
+                        CornerRadius="10"
+                        BorderThickness="1.5"
+                        BorderBrush="{DynamicResource DockBorderBrush}"
+                        Cursor="SizeAll"
+                        Tag="Move"
+                        MouseLeftButtonDown="Curtain_MouseDown"
+                        MouseMove="Curtain_MouseMove"
+                        MouseLeftButtonUp="Curtain_MouseUp">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#F5111827" Offset="0"/>
+                            <GradientStop Color="#F51E293B" Offset="0.5"/>
+                            <GradientStop Color="#F50F172A" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Grid>
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                            <ic:SymbolIcon Symbol="WindowShield" FontSize="36" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center" Opacity="0.88"/>
+                            <TextBlock Text="课堂幕布已开启" Foreground="#FFF8FAFC" FontSize="18" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,8,0,4"/>
+                            <TextBlock Text="拖动四边拉手逐步展开内容，或拖动幕布主体移动位置" Foreground="#94A3B8" FontSize="12.5" HorizontalAlignment="Center"/>
+                        </StackPanel>
+
+                        <!-- 上边拉手 -->
+                        <Border VerticalAlignment="Top" HorizontalAlignment="Stretch" Height="30" Background="Transparent" Cursor="SizeNS"
+                                Tag="Top" MouseLeftButtonDown="Curtain_MouseDown" MouseMove="Curtain_MouseMove" MouseLeftButtonUp="Curtain_MouseUp">
+                            <Border Width="76" Height="6" CornerRadius="3" Background="#FF94A3B8" Opacity="0.85" HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,7,0,0"/>
+                        </Border>
+                        <!-- 下边拉手 -->
+                        <Border VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Height="30" Background="Transparent" Cursor="SizeNS"
+                                Tag="Bottom" MouseLeftButtonDown="Curtain_MouseDown" MouseMove="Curtain_MouseMove" MouseLeftButtonUp="Curtain_MouseUp">
+                            <Border Width="76" Height="6" CornerRadius="3" Background="#FF94A3B8" Opacity="0.85" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,7"/>
+                        </Border>
+                        <!-- 左边拉手 -->
+                        <Border HorizontalAlignment="Left" VerticalAlignment="Stretch" Width="30" Background="Transparent" Cursor="SizeWE"
+                                Tag="Left" MouseLeftButtonDown="Curtain_MouseDown" MouseMove="Curtain_MouseMove" MouseLeftButtonUp="Curtain_MouseUp">
+                            <Border Width="6" Height="76" CornerRadius="3" Background="#FF94A3B8" Opacity="0.85" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                        </Border>
+                        <!-- 右边拉手 -->
+                        <Border HorizontalAlignment="Right" VerticalAlignment="Stretch" Width="30" Background="Transparent" Cursor="SizeWE"
+                                Tag="Right" MouseLeftButtonDown="Curtain_MouseDown" MouseMove="Curtain_MouseMove" MouseLeftButtonUp="Curtain_MouseUp">
+                            <Border Width="6" Height="76" CornerRadius="3" Background="#FF94A3B8" Opacity="0.85" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,7,0"/>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Canvas>
+
+            <Border HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,20,0,0"
+                    Background="{DynamicResource DockBgBrush}" BorderBrush="{DynamicResource DockBorderBrush}" BorderThickness="1" CornerRadius="16" Padding="14,7">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="22" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ic:SymbolIcon Symbol="WindowShield" FontSize="15" Foreground="{DynamicResource AccentBrush}" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="课堂幕布（四边可拖开）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button Content="全屏遮蔽" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnCurtainReset_Click"/>
+                    <Button Content="半屏展开" Style="{StaticResource PillButtonStyle}" Padding="10,5" Click="BtnCurtainHalf_Click"/>
+                    <Button Content="关闭幕布" Style="{StaticResource PillButtonStyle}" Background="#24EF4444" Foreground="#FFEF4444" FontWeight="SemiBold" Padding="10,5" Margin="6,3,0,3" Click="BtnCloseCurtain_Click"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+
         <!-- Layer 3: 左上角极简状态指示胶囊（默认隐藏，可在设置中开启） -->
         <Border x:Name="StatusBadge"
                 Visibility="Collapsed"
@@ -286,7 +354,7 @@
                 Padding="12,6"
                 IsHitTestVisible="False">
             <Border.Effect>
-                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse x:Name="ModeDot" Width="8" Height="8" Fill="#FF22C55E" Margin="0,0,8,0"/>
@@ -315,7 +383,7 @@
                 <TranslateTransform x:Name="ToastSlideTransform" Y="0"/>
             </Border.RenderTransform>
             <Border.Effect>
-                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse Width="7" Height="7" Fill="{DynamicResource AccentBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/>
@@ -372,7 +440,7 @@
                 CornerRadius="14"
                 Padding="10,5">
             <Border.Effect>
-                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
             </Border.Effect>
             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                 <Ellipse x:Name="PerfStatusDot" Width="7" Height="7" Fill="#FF22C55E" Margin="0,0,7,0" VerticalAlignment="Center"/>
@@ -579,36 +647,42 @@
                                 </Canvas>
                             </Border>
 
-                            <!-- 5 种笔型方块卡片（带图标：钢笔/圆珠笔/荧光笔/胶带/激光笔） -->
-                            <UniformGrid Columns="5" Margin="0,0,0,10">
-                                <ToggleButton x:Name="BtnStyleCalligraphy" IsChecked="True" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoCalligraphy">
+                            <!-- 6 种笔型方块卡片（钢笔/平头顿笔/圆珠笔/荧光笔/胶带/激光笔） -->
+                            <UniformGrid Columns="3" Margin="0,0,0,10">
+                                <ToggleButton x:Name="BtnStyleCalligraphy" IsChecked="True" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoCalligraphy">
                                     <StackPanel HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="19" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="钢笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                        <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="钢笔" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </ToggleButton>
-                                <ToggleButton x:Name="BtnStyleBallpoint" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Ballpoint">
+                                <ToggleButton x:Name="BtnStyleFlatNib" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="SeewoFlatNib" ToolTip="希沃同款平头顿笔：斜切起笔、转折与收笔顿挫有锋芒">
                                     <StackPanel HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="Pen" FontSize="19" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="圆珠笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                        <ic:SymbolIcon Symbol="InkingTool" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="平头顿笔" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </ToggleButton>
-                                <ToggleButton x:Name="BtnStyleHighlighter" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Highlighter">
+                                <ToggleButton x:Name="BtnStyleBallpoint" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Ballpoint">
                                     <StackPanel HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="Highlight" FontSize="19" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="荧光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                        <ic:SymbolIcon Symbol="Pen" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="圆珠笔" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </ToggleButton>
-                                <ToggleButton x:Name="BtnStyleTape" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Tape" ToolTip="遮盖胶带：画条遮挡，轻点揭开/遮盖">
+                                <ToggleButton x:Name="BtnStyleHighlighter" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Highlighter">
                                     <StackPanel HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="RectangleLandscape" FontSize="19" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="胶带" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                        <ic:SymbolIcon Symbol="Highlight" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="荧光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </ToggleButton>
-                                <ToggleButton x:Name="BtnStyleLaser" Height="60" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Laser">
+                                <ToggleButton x:Name="BtnStyleTape" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Tape" ToolTip="遮盖胶带：画条遮挡，轻点揭开/遮盖">
                                     <StackPanel HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="Target" FontSize="19" HorizontalAlignment="Center"/>
-                                        <TextBlock Text="激光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                        <ic:SymbolIcon Symbol="RectangleLandscape" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="胶带" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="BtnStyleLaser" Height="52" Style="{StaticResource ToolToggleStyle}" Click="PenStyle_Click" Tag="Laser">
+                                    <StackPanel HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Target" FontSize="18" HorizontalAlignment="Center"/>
+                                        <TextBlock Text="激光笔" FontSize="11" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                                     </StackPanel>
                                 </ToggleButton>
                             </UniformGrid>
@@ -668,6 +742,26 @@
                                 <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             </DockPanel>
                             <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
+
+                            <StackPanel x:Name="FlatNibControlsPanel" Visibility="Collapsed" Margin="0,0,0,6">
+                                <DockPanel Margin="2,0,2,2">
+                                    <TextBlock Text="平头倾斜角度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="PopFlatAngleValueText" Text="35°" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                </DockPanel>
+                                <Slider x:Name="PopFlatAngleSlider" Minimum="0" Maximum="85" IsSnapToTickEnabled="True" TickFrequency="1" Value="35" Margin="0,0,0,6" ValueChanged="PopFlatNibSlider_ValueChanged"/>
+
+                                <DockPanel Margin="2,0,2,2">
+                                    <TextBlock Text="平头扁平度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="PopFlatAspectValueText" Text="42%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                </DockPanel>
+                                <Slider x:Name="PopFlatAspectSlider" Minimum="0.18" Maximum="0.85" Value="0.42" Margin="0,0,0,6" ValueChanged="PopFlatNibSlider_ValueChanged"/>
+
+                                <DockPanel Margin="2,0,2,2">
+                                    <TextBlock Text="起止转折顿笔力度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                    <TextBlock x:Name="PopFlatPauseValueText" Text="28%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                </DockPanel>
+                                <Slider x:Name="PopFlatPauseSlider" Minimum="0" Maximum="0.60" Value="0.28" Margin="0,0,0,6" ValueChanged="PopFlatNibSlider_ValueChanged"/>
+                            </StackPanel>
 
                             <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
 
@@ -927,12 +1021,22 @@
                             <Button Content="淡雅灰" Style="{StaticResource PillButtonStyle}" Background="#FFE2E8F0" Foreground="#FF1E293B" Click="BgPreset_Click" Tag="#FFE2E8F0"/>
                             <Button Content="自定义" Style="{StaticResource PillButtonStyle}" Click="BtnCustomBoardColor_Click"/>
                         </UniformGrid>
-                        <ToggleButton x:Name="BtnGridToggle" Style="{StaticResource ToolToggleStyle}" Padding="10,7" Margin="2,0,2,10" Click="BtnGridToggle_Click">
+                        <ToggleButton x:Name="BtnGridToggle" Style="{StaticResource ToolToggleStyle}" Padding="10,7" Margin="2,0,2,6" Click="BtnGridToggle_Click">
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
                                 <ic:SymbolIcon Symbol="Grid" FontSize="15" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                                <TextBlock Text="显示辅助网格" VerticalAlignment="Center"/>
+                                <TextBlock Text="显示辅助网格 / 学科纸张底纹" VerticalAlignment="Center"/>
                             </StackPanel>
                         </ToggleButton>
+                        <UniformGrid x:Name="BgGridStylePanel" Columns="4" Margin="0,0,0,10">
+                            <ToggleButton Content="方格" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="Grid" Click="BgGridStyle_Click"/>
+                            <ToggleButton Content="点阵" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="Dot" Click="BgGridStyle_Click"/>
+                            <ToggleButton Content="横线" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="Ruled" Click="BgGridStyle_Click"/>
+                            <ToggleButton Content="坐标" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="Cross" Click="BgGridStyle_Click"/>
+                            <ToggleButton Content="田字格" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="TianZiGe" Click="BgGridStyle_Click"/>
+                            <ToggleButton Content="米字格" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="MiZiGe" Click="BgGridStyle_Click"/>
+                            <ToggleButton Content="四线格" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="FourLineThreeGrid" Click="BgGridStyle_Click"/>
+                            <ToggleButton Content="五线谱" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="MusicStaff" Click="BgGridStyle_Click"/>
+                        </UniformGrid>
 
                         <TextBlock Text="媒体与文档背景" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
                         <UniformGrid Columns="2" Margin="0,0,0,4">
@@ -1052,6 +1156,18 @@
                                     <TextBlock Text="聚光灯" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnToggleCurtain_Click" ToolTip="四向拖拉课堂遮屏幕布">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="WindowShield" FontSize="20" Foreground="#FF6366F1" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="幕布" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenScoreboard_Click" ToolTip="教室小组课堂积分榜">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Trophy" FontSize="20" Foreground="#FFF59E0B" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="计分板" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
                         </UniformGrid>
 
                         <TextBlock Text="数学与文档" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,8,0,4"/>
@@ -1080,6 +1196,18 @@
                                     <TextBlock Text="量角器" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenCompass_Click" ToolTip="交互式圆规（针脚定位、实时调半径、拖笔尖画圆弧/整圆）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="CompassTrueNorth" FontSize="20" Foreground="#FF0EA5E9" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="圆规" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenSetSquare_Click" ToolTip="45° / 30°60° 教学三角板（三边磁吸画线 + 厘米实时读数）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Triangle" FontSize="20" Foreground="#FF22C55E" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="三角板" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
                             <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnInkReplay_Click" ToolTip="按书写顺序动画回放当前页板书（再次点击或按 Esc 停止）">
                                 <StackPanel HorizontalAlignment="Center">
                                     <ic:SymbolIcon Symbol="Play" FontSize="20" Foreground="#FF6366F1" HorizontalAlignment="Center"/>
@@ -1102,6 +1230,12 @@
                                 <StackPanel HorizontalAlignment="Center">
                                     <ic:SymbolIcon Symbol="FolderOpen" FontSize="20" Foreground="#FF8B5CF6" HorizontalAlignment="Center"/>
                                     <TextBlock Text="导入笔迹" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenBoardShare_Click" ToolTip="生成二维码让手机/平板一键预览与下载全套板书 PDF 和高清图">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="QrCode" FontSize="20" Foreground="#FF14B8A6" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="扫码带走" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
                         </UniformGrid>
@@ -1709,7 +1843,7 @@
                             CornerRadius="16"
                             Padding="0">
                         <Border.Effect>
-                            <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                            <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                         </Border.Effect>
                         <Grid>
                             <Rectangle Height="1" VerticalAlignment="Top" Margin="14,0" Fill="{DynamicResource DockHighlightRimBrush}" IsHitTestVisible="False"/>
@@ -1870,7 +2004,7 @@
                     CornerRadius="16"
                     Padding="5,5">
                 <Border.Effect>
-                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Background="Transparent" Cursor="SizeNS" ToolTip="按住上下拖动展台侧栏"
@@ -1931,6 +2065,13 @@
                             <StackPanel>
                                 <ic:SymbolIcon Symbol="Camera" FontSize="17" HorizontalAlignment="Center"/>
                                 <TextBlock x:Name="CameraFreezeLabel" Text="拍照" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </ToggleButton>
+
+                        <ToggleButton x:Name="BtnCameraLiveFreeze" Style="{StaticResource IcaDockToggleStyle}" Click="BtnCameraLiveFreeze_Click" ToolTip="定格 / 恢复实时画面">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="PauseCircle" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraLiveFreezeLabel" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                             </StackPanel>
                         </ToggleButton>
 
@@ -1999,7 +2140,7 @@
                     CornerRadius="16"
                     Padding="5,5">
                 <Border.Effect>
-                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
                 <DockPanel>
                     <StackPanel DockPanel.Dock="Top" Background="Transparent" Cursor="SizeNS" ToolTip="按住上下拖动右侧展台栏"
@@ -2034,6 +2175,12 @@
                                 <TextBlock x:Name="CameraFreezeLabelRight" Text="拍照" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Button>
+                        <ToggleButton x:Name="BtnCameraLiveFreezeRight" Style="{StaticResource IcaDockToggleStyle}" Click="BtnCameraLiveFreeze_Click" ToolTip="定格 / 恢复实时画面">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="PauseCircle" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraLiveFreezeLabelRight" Text="定格" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </ToggleButton>
                         <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnSplitScanEnhance_Click" ToolTip="文档扫描增强">
                             <StackPanel>
                                 <ic:SymbolIcon Symbol="DocumentSearch" FontSize="17" HorizontalAlignment="Center"/>
@@ -2234,7 +2381,7 @@
                     CornerRadius="16"
                     Padding="5,5">
                 <Border.Effect>
-                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="Transparent" Padding="0,2,0,4" Cursor="SizeNS" ToolTip="按住上下拖动分屏侧栏"
@@ -2321,7 +2468,7 @@
                     CornerRadius="16"
                     Padding="5,5">
                 <Border.Effect>
-                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="24" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                 </Border.Effect>
                 <DockPanel>
                     <Border DockPanel.Dock="Top" Background="Transparent" Padding="0,2,0,4" Cursor="SizeNS" ToolTip="按住上下拖动右侧分屏栏"
@@ -2394,6 +2541,8 @@
 
             <!-- 晶透薄雾套索操作气泡（动态悬浮在选中对象正上方或正下方，支持独立选色与调粗细） -->
             <Border x:Name="LassoActionBar"
+                    Canvas.Left="0"
+                    Canvas.Top="0"
                     Visibility="Collapsed"
                     Background="{DynamicResource LiquidGlassBgBrush}"
                     BorderBrush="{DynamicResource LiquidGlassBorderBrush}"
@@ -2404,7 +2553,7 @@
                     <ScaleTransform x:Name="LassoBarScale" ScaleX="1" ScaleY="1"/>
                 </Border.LayoutTransform>
                 <Border.RenderTransform>
-                    <TranslateTransform Y="0"/>
+                    <TranslateTransform x:Name="LassoBarTranslate" X="0" Y="0"/>
                 </Border.RenderTransform>
                 <Border.Effect>
                     <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="5" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>

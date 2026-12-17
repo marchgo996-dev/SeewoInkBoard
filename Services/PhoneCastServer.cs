@@ -220,17 +220,17 @@ public sealed class PhoneCastServer : IDisposable
                         else if (isPhoto) ActiveSourceLabel = "手机多图相册";
                         else ActiveSourceLabel = "手机无线摄像头";
 
-                        if (req.Body.Length > 0 && (isPhoto || !IsFrozen))
+                        if (req.Body.Length > 0 && (isPhoto || (!IsFrozen && Volatile.Read(ref _isDecoding) == 0)))
                         {
                             byte[] frameCopy = req.Body;
                             if (isPhoto)
                             {
-                                DecodeAndPublishFrame(frameCopy, isPhoto: true);
+                                DecodeAndPublishFrame(frameCopy, 0, frameCopy.Length, isPhoto: true);
                             }
                             else
                             {
                                 // 非阻塞立即回 ACK，后台异步解码最新帧，大幅降低手机端等待延迟、拉满 FPS
-                                _ = Task.Run(() => DecodeAndPublishFrame(frameCopy, isPhoto: false));
+                                _ = Task.Run(() => DecodeAndPublishFrame(frameCopy, 0, frameCopy.Length, isPhoto: false));
                             }
                         }
 
@@ -336,17 +336,16 @@ public sealed class PhoneCastServer : IDisposable
             byte[] payload = payloadLen > 0 ? new byte[payloadLen] : Array.Empty<byte>();
             if (payloadLen > 0 && !await reader.ReadExactAsync(payload, ct)) break;
 
-            if (masked)
-            {
-                for (int i = 0; i < payload.Length; i++)
-                    payload[i] ^= maskKey[i & 3];
-            }
-
             if (opcode == 0x8) // Close
                 break;
 
             if (opcode == 0x9) // Ping -> Pong
             {
+                if (masked)
+                {
+                    for (int i = 0; i < payload.Length; i++)
+                        payload[i] ^= maskKey[i & 3];
+                }
                 byte[] pong = new byte[2];
                 pong[0] = 0x8A;
                 pong[1] = 0x00;
@@ -354,14 +353,39 @@ public sealed class PhoneCastServer : IDisposable
                 continue;
             }
 
+            // 对实时视频首帧做前置忙闲剪枝：正在定格或上一帧解码未完成时直接跳过 XOR 解掩码与分片分配
+            if (opcode == 0x2 && payload.Length > 0)
+            {
+                byte peekMode = (byte)(masked ? (payload[0] ^ maskKey[0]) : payload[0]);
+                bool peekPhoto = peekMode == 2;
+                if (!peekPhoto && (IsFrozen || Volatile.Read(ref _isDecoding) != 0))
+                {
+                    wsFragActive = false;
+                    wsFragBuf.SetLength(0);
+                    continue;
+                }
+            }
+            else if (opcode == 0x0 && !wsFragActive)
+            {
+                continue;
+            }
+
+            if (masked)
+            {
+                for (int i = 0; i < payload.Length; i++)
+                    payload[i] ^= maskKey[i & 3];
+            }
+
             // RFC 6455 完整重组二进制分片（1920px 高清 JPEG 超过 128KB 时浏览器会拆为 FIN=0 + opcode=0x0 续帧，必须拼完整再解码，彻底消除底部灰条）
             byte[]? fullMessage = null;
+            int fullLen = 0;
             if (opcode == 0x2)
             {
                 if (fin)
                 {
                     wsFragActive = false;
                     fullMessage = payload;
+                    fullLen = payload.Length;
                 }
                 else
                 {
@@ -379,27 +403,28 @@ public sealed class PhoneCastServer : IDisposable
                     continue;
                 wsFragActive = false;
                 fullMessage = wsFragBuf.ToArray();
+                fullLen = fullMessage.Length;
+                wsFragBuf.SetLength(0);
             }
 
-            if (fullMessage != null && fullMessage.Length > 3) // Binary frame: [0]=mode (0=camera,1=screen,2=photo), [1..]=JPEG
+            if (fullMessage != null && fullLen > 3) // Binary frame: [0]=mode (0=camera,1=screen,2=photo), [1..]=JPEG
             {
                 byte modeByte = fullMessage[0];
                 bool isPhoto = modeByte == 2;
                 ActiveSourceLabel = modeByte == 1 ? "无线共享屏幕" : (isPhoto ? "手机多图相册" : "手机无线摄像头");
 
-                if (isPhoto || !IsFrozen)
+                if (isPhoto || (!IsFrozen && Volatile.Read(ref _isDecoding) == 0))
                 {
-                    int jpegLen = fullMessage.Length - 1;
-                    // 校验 JPEG SOI/EOI 完整性，防止残缺帧解码出灰块
+                    int jpegLen = fullLen - 1;
+                    // 校验 JPEG SOI/EOI 完整性，防止残缺帧解码出灰块；零拷贝偏移传参直接解码
                     if (jpegLen > 4 && fullMessage[1] == 0xFF && fullMessage[2] == 0xD8 &&
-                        fullMessage[fullMessage.Length - 2] == 0xFF && fullMessage[fullMessage.Length - 1] == 0xD9)
+                        fullMessage[fullLen - 2] == 0xFF && fullMessage[fullLen - 1] == 0xD9)
                     {
-                        byte[] jpeg = new byte[jpegLen];
-                        Buffer.BlockCopy(fullMessage, 1, jpeg, 0, jpegLen);
+                        var frameBuf = fullMessage;
                         if (isPhoto)
-                            DecodeAndPublishFrame(jpeg, isPhoto: true);
+                            DecodeAndPublishFrame(frameBuf, 1, jpegLen, isPhoto: true);
                         else
-                            _ = Task.Run(() => DecodeAndPublishFrame(jpeg, isPhoto: false));
+                            _ = Task.Run(() => DecodeAndPublishFrame(frameBuf, 1, jpegLen, isPhoto: false));
                     }
                 }
             }
@@ -521,25 +546,63 @@ public sealed class PhoneCastServer : IDisposable
         await stream.FlushAsync(ct);
     }
 
-    private void DecodeAndPublishFrame(byte[] imageBytes, bool isPhoto)
+    private static int TryReadJpegWidth(byte[] buf, int offset, int count)
+    {
+        int i = offset + 2;
+        int end = offset + count;
+        while (i + 9 < end)
+        {
+            if (buf[i] != 0xFF) break;
+            byte marker = buf[i + 1];
+            if (marker == 0xDA || marker == 0xD9) break;
+            if (marker is >= 0xC0 and <= 0xC3 or >= 0xC5 and <= 0xC7 or >= 0xC9 and <= 0xCB or >= 0xCD and <= 0xCF)
+                return (buf[i + 7] << 8) | buf[i + 8];
+            int segLen = (buf[i + 2] << 8) | buf[i + 3];
+            if (segLen < 2) break;
+            i += 2 + segLen;
+        }
+        return 0;
+    }
+
+    private void DecodeAndPublishFrame(byte[] imageBytes, int offset, int count, bool isPhoto)
     {
         if (!isPhoto && Interlocked.CompareExchange(ref _isDecoding, 1, 0) != 0)
             return;
 
         try
         {
-            using var ms = new MemoryStream(imageBytes);
+            using var ms = new MemoryStream(imageBytes, offset, count, writable: false);
+            int capW = isPhoto ? 0 : (PreferHdDefault ? 1920 : 1280);
+            int naturalW = capW > 0 ? TryReadJpegWidth(imageBytes, offset, count) : 0;
+
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.CacheOption = BitmapCacheOption.OnLoad;
+            if (capW > 0 && naturalW > capW)
+                bmp.DecodePixelWidth = capW;
             bmp.StreamSource = ms;
             bmp.EndInit();
-            bmp.Freeze();
+
+            System.Windows.Media.Imaging.BitmapSource ready = bmp;
+            if (!isPhoto &&
+                bmp.Format != System.Windows.Media.PixelFormats.Bgr32 &&
+                bmp.Format != System.Windows.Media.PixelFormats.Bgra32 &&
+                bmp.Format != System.Windows.Media.PixelFormats.Pbgra32)
+            {
+                bmp.Freeze();
+                var conv = new System.Windows.Media.Imaging.FormatConvertedBitmap(bmp, System.Windows.Media.PixelFormats.Bgra32, null, 0);
+                conv.Freeze();
+                ready = conv;
+            }
+            else
+            {
+                ready.Freeze();
+            }
 
             if (isPhoto)
             {
                 StatusChanged?.Invoke(this, ("已收到手机照片", 0));
-                PhotoUploaded?.Invoke(this, bmp);
+                PhotoUploaded?.Invoke(this, ready);
                 return;
             }
 
@@ -553,7 +616,7 @@ public sealed class PhoneCastServer : IDisposable
                 StatusChanged?.Invoke(this, ($"已连接 · {ActiveSourceLabel}", _currentFps));
             }
 
-            FrameArrived?.Invoke(this, bmp);
+            FrameArrived?.Invoke(this, ready);
         }
         catch
         {
@@ -942,8 +1005,15 @@ function ensureWebSocket() {
 }
 
 function sendFrameFast(modeName, blob, onDone, onFail) {
-  if (wsReady && wsConn && wsConn.readyState === 1 && wsConn.bufferedAmount < 120000) {
+  if (wsReady && wsConn && wsConn.readyState === 1 && wsConn.bufferedAmount < 600000) {
     var modeByte = modeName === 'screen' ? 1 : (modeName === 'photo' ? 2 : 0);
+    if (typeof Blob === 'function') {
+      try {
+        wsConn.send(new Blob([new Uint8Array([modeByte]), blob]));
+        onDone();
+        return;
+      } catch (e) {}
+    }
     var fr = new FileReader();
     fr.onload = function() {
       try {
@@ -1897,9 +1967,9 @@ function applyThemePalette(t) {
 try { applyThemePalette(__INITIAL_THEME_JSON__); } catch (e) {}
 
 setInterval(function() {
-  if (typeof fetch !== 'function') return;
+  if (streaming || typeof fetch !== 'function') return;
   fetch('/theme').then(function(r) { return r.json(); }).then(applyThemePalette).catch(function() {});
-}, 3000);
+}, 15000);
 
 if (ensureHttpsHint()) {
   setTimeout(function() {

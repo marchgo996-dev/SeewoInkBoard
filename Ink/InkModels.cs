@@ -41,7 +41,8 @@ public enum PenStyle
     Ballpoint,
     Highlighter,
     Tape,
-    Laser
+    Laser,
+    SeewoFlatNib
 }
 
 public enum EraserMode
@@ -151,7 +152,11 @@ public enum WhiteboardGridStyle
     Grid,
     Dot,
     Ruled,
-    Cross
+    Cross,
+    TianZiGe,
+    MiZiGe,
+    FourLineThreeGrid,
+    MusicStaff
 }
 
 public enum MediaFitMode
@@ -209,6 +214,15 @@ public sealed class BrushCurveConfig
     /// <summary>收笔笔锋占比长度 (0.10 ~ 0.45)</summary>
     public double EndTaperLengthRatio { get; set; } = 0.28;
 
+    /// <summary>平头顿笔笔锋角度 (0° ~ 85°，默认 35° 右手斜切平头)</summary>
+    public double FlatNibAngleDeg { get; set; } = 35.0;
+
+    /// <summary>平头顿笔扁平度（短轴/长轴比 0.18 ~ 0.85，越小棱角越分明）</summary>
+    public double FlatNibAspectRatio { get; set; } = 0.42;
+
+    /// <summary>平头顿笔起笔/转折/收笔顿挫加重系数 (0.0 ~ 0.60)</summary>
+    public double FlatNibPauseBoost { get; set; } = 0.28;
+
     public BrushCurveConfig Clone() => new()
     {
         EnableVelocityPressure = EnableVelocityPressure,
@@ -221,7 +235,29 @@ public sealed class BrushCurveConfig
         VelocitySensitivity = VelocitySensitivity,
         CurveGamma = CurveGamma,
         EndTaperStrength = EndTaperStrength,
-        EndTaperLengthRatio = EndTaperLengthRatio
+        EndTaperLengthRatio = EndTaperLengthRatio,
+        FlatNibAngleDeg = FlatNibAngleDeg,
+        FlatNibAspectRatio = FlatNibAspectRatio,
+        FlatNibPauseBoost = FlatNibPauseBoost
+    };
+
+    /// <summary>希沃平头顿笔：斜切平头起笔、转折与收笔顿挫饱满有力</summary>
+    public static BrushCurveConfig SeewoFlatBoard() => new()
+    {
+        EnableVelocityPressure = true,
+        StabilityPercent = 34.0,
+        DebouncePasses = 2,
+        MinSampleDistance = 3.0,
+        OutlineSmoothPasses = 2,
+        MinWidthRatio = 0.56,
+        MaxWidthRatio = 1.18,
+        VelocitySensitivity = 1.10,
+        CurveGamma = 1.05,
+        EndTaperStrength = 0.62,
+        EndTaperLengthRatio = 0.20,
+        FlatNibAngleDeg = 35.0,
+        FlatNibAspectRatio = 0.42,
+        FlatNibPauseBoost = 0.28
     };
 
     /// <summary>日常板书：粗细变化克制、收笔短促利落、清晰易读</summary>
@@ -566,6 +602,12 @@ public sealed class InkStrokeData
     public int CachedLaserCorePointCount { get; set; }
     public Rect Bounds { get; set; } = Rect.Empty;
     public bool IsFinalized { get; set; }
+    /// <summary>PDF 五角星标记识别缓存（重建笔迹几何后自动失效，避免全文档重复递归抽稀）</summary>
+    public bool? CachedIsAutoStar { get; set; }
+    /// <summary>贴纸降采样 Alpha 透明蒙版缓存（<=128x128，加速套索仅圈选有色区域判定且零 LOH 分配）</summary>
+    public byte[]? CachedStickerAlphaMask { get; set; }
+    public int AlphaMaskWidth { get; set; }
+    public int AlphaMaskHeight { get; set; }
 
     public bool IsShape => ShapeMode is not (ToolMode.Cursor or ToolMode.Pen or ToolMode.AutoShape or ToolMode.Lasso or ToolMode.Eraser);
 

@@ -162,17 +162,45 @@ public static class PdfExportService
             throw new InvalidOperationException("没有可导出的页面。");
 
         using var fs = File.Create(filePath);
+        ExportToPdfStream(fs, pages);
+    }
+
+    public static byte[] ExportToPdfBytes(IReadOnlyList<ExportPageSpec> pages)
+    {
+        if (pages.Count == 0)
+            throw new InvalidOperationException("没有可导出的页面。");
+
+        using var ms = new MemoryStream();
+        ExportToPdfStream(ms, pages);
+        return ms.ToArray();
+    }
+
+    public static byte[] EncodePng(BitmapSource bmp)
+    {
+        var enc = new PngBitmapEncoder();
+        enc.Frames.Add(BitmapFrame.Create(bmp));
+        using var ms = new MemoryStream();
+        enc.Save(ms);
+        return ms.ToArray();
+    }
+
+    public static void ExportToPdfStream(Stream output, IReadOnlyList<ExportPageSpec> pages)
+    {
+        if (pages.Count == 0)
+            throw new InvalidOperationException("没有可导出的页面。");
+
+        long baseOffset = output.Position;
         var offsets = new List<long> { 0 }; // obj 0 free
 
         void WriteAscii(string text)
         {
             byte[] b = Encoding.ASCII.GetBytes(text);
-            fs.Write(b, 0, b.Length);
+            output.Write(b, 0, b.Length);
         }
 
         int BeginObj()
         {
-            offsets.Add(fs.Position);
+            offsets.Add(output.Position - baseOffset);
             int id = offsets.Count - 1;
             WriteAscii($"{id} 0 obj\n");
             return id;
@@ -226,7 +254,7 @@ public static class PdfExportService
             WriteAscii(
                 $"<< /Type /XObject /Subtype /Image /Width {imgW} /Height {imgH} " +
                 $"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {jpeg.Length} >>\nstream\n");
-            fs.Write(jpeg, 0, jpeg.Length);
+            output.Write(jpeg, 0, jpeg.Length);
             WriteAscii("\nendstream");
             EndObj();
 
@@ -235,12 +263,12 @@ public static class PdfExportService
             byte[] drawBytes = Encoding.ASCII.GetBytes(drawCmd);
             BeginObj();
             WriteAscii($"<< /Length {drawBytes.Length} >>\nstream\n");
-            fs.Write(drawBytes, 0, drawBytes.Length);
+            output.Write(drawBytes, 0, drawBytes.Length);
             WriteAscii("endstream");
             EndObj();
         }
 
-        long xrefPos = fs.Position;
+        long xrefPos = output.Position - baseOffset;
         WriteAscii($"xref\n0 {offsets.Count}\n");
         WriteAscii("0000000000 65535 f \n");
         for (int i = 1; i < offsets.Count; i++)

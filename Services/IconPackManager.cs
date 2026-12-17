@@ -449,8 +449,14 @@ public static class IconPackManager
             "M 5,3 L 19,11.5 L 12.5,13.5 L 10,19.5 Z M 13,14 L 18,19",
             "M 4,2 L 21,11 L 13.5,13.5 L 17,21 L 14,22 L 10.5,14.5 L 4,19 Z"),
 
+        // 平头顿笔（宽扁斜切凿形笔尖）
+        Symbol.InkingTool => new VectorIconDef(
+            "M 7,4 H 17 L 19.5,10 L 14,19.5 H 10 L 4.5,10 Z M 6.5,10 H 17.5 M 12,10 V 19.5",
+            "M 5,15 L 15,5 L 19,9 L 9,19 L 4,20 Z M 4,21.5 H 16",
+            "M 4,15.5 L 14.5,5 L 19.5,10 L 9,20.5 L 3.5,21.5 Z M 15.5,4 L 18,1.5 L 23,6.5 L 20.5,9 Z"),
+
         // 批注 / 钢笔 / 圆珠笔（Lucide：垂直钢笔尖+墨孔；Phosphor：徽章斜笔；Material：粗体平头马克笔）
-        Symbol.InkingTool or Symbol.CalligraphyPen or Symbol.Pen => new VectorIconDef(
+        Symbol.CalligraphyPen or Symbol.Pen => new VectorIconDef(
             "M 12,3 L 18,13 L 14.5,20.5 H 9.5 L 6,13 Z M 12,3 V 11 M 10.6,12.2 A 1.4,1.4 0 1 0 13.4,12.2 A 1.4,1.4 0 1 0 10.6,12.2",
             "M 16.5,3.5 L 20.5,7.5 L 8.5,19.5 L 3.5,20.5 L 4.5,15.5 Z",
             "M 2,16.5 L 2,22 H 7.5 L 18.2,11.3 L 12.7,5.8 Z M 22,7.5 L 16.5,2 L 14,4.5 L 19.5,10 Z"),
