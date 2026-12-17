@@ -62,6 +62,9 @@ public partial class MainWindow : Window
     private int _liveScanBusy;
     private long _lastLiveScanTick;
     private DispatcherTimer? _settingsSaveDebounceTimer;
+    private DispatcherTimer? _inkAutoSaveTimer;
+    private bool _isInkDirty;
+    private DateTime _lastSessionFlushUtc = DateTime.MinValue;
     private ToolbarTheme _lastAppliedTheme = ToolbarTheme.ArtistryLight;
     private IconPackStyle _lastAppliedIconPack = IconPackStyle.FluentRegular;
     private double _lastAppliedDockScale = -1;
@@ -243,11 +246,17 @@ public partial class MainWindow : Window
         {
             if (WindowState == WindowState.Minimized && _settings.MinimizeToTray && _trayIcon?.Visible == true)
             {
+                FlushPersistentStateNow(force: false);
                 Hide();
                 WindowState = WindowState.Normal;
             }
         };
-        Application.Current.SessionEnding += (_, _) => _allowExit = true;
+        Application.Current.SessionEnding += (_, _) =>
+        {
+            _allowExit = true;
+            FlushPersistentStateNow(force: true);
+        };
+        SystemEvents.SessionEnding += OnSystemSessionEnding;
         _isUiReady = true;
 
         InkCanvas.Settings = _settings;
@@ -255,6 +264,7 @@ public partial class MainWindow : Window
         InkCanvas.StateChanged += (_, _) =>
         {
             UpdateToolbarState();
+            ScheduleInkAutoSave();
             if (_hasPdfLoaded)
                 SyncPdfAutoStarsFromInk();
         };
@@ -762,9 +772,14 @@ public partial class MainWindow : Window
         _memoryOptimizer.IsBusyMediaOrInking = () =>
             _hasCameraActive || _hasPhoneCastActive || InkCanvas.IsActiveInking;
         _memoryOptimizer.Start();
-        RestoreAutoSavedSession();
+        var (restoredAnyInk, savedWbMode, restoredStrokeCount) = RestoreAutoSavedSession();
 
-        SetWhiteboardMode(_settings.StartupMode == StartupMode.Whiteboard);
+        bool openWhiteboard = restoredAnyInk
+            ? (savedWbMode ?? (_boardPages.Any(p => p.Strokes.Count > 0) && _screenPage.Strokes.Count == 0))
+            : _settings.StartupMode == StartupMode.Whiteboard;
+        SetWhiteboardMode(openWhiteboard);
+        if (openWhiteboard)
+            RefreshCurrentBoardPageVisual();
         ApplyToolMode(_settings.DefaultOpenPenOnStartup
             ? ToolMode.Pen
             : (_settings.StartupMode == StartupMode.ScreenCursor ? ToolMode.Cursor : ToolMode.Pen));
@@ -784,9 +799,13 @@ public partial class MainWindow : Window
 
         var dfEnv = AppDataPaths.GetEnvironmentInfo();
         if (dfEnv.WasAutoRecoveredFromVault)
-            ShowToast($"已从 {dfEnv.DataDriveRoot} 自动恢复全部设置与教学数据（抗 C 盘还原）");
+            ShowToast(restoredAnyInk
+                ? $"已从 {dfEnv.DataDriveRoot} 恢复设置与上次 {restoredStrokeCount} 笔笔迹（抗 C 盘还原）"
+                : $"已从 {dfEnv.DataDriveRoot} 自动恢复全部设置与教学数据（抗 C 盘还原）");
         else if (dfEnv.IsDeepFreezeDetected && dfEnv.IsDataOnSystemDrive)
             ShowToast("检测到 C 盘还原保护，建议在「设置 → 系统」一键迁移至 D 盘");
+        else if (restoredAnyInk)
+            ShowToast($"已直接打开上次保存的笔迹与页面（共 {restoredStrokeCount} 笔）");
     }
 
     private async Task CheckForUpdateOnStartupAsync()
@@ -984,6 +1003,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
+        FlushPersistentStateNow(force: true);
         if (!_allowExit && _settings.CloseToTray && _trayIcon?.Visible == true)
         {
             e.Cancel = true;
@@ -1042,6 +1062,73 @@ public partial class MainWindow : Window
         Close();
     }
 
+    private void OnSystemSessionEnding(object? sender, SessionEndingEventArgs e)
+    {
+        try
+        {
+            void SaveOnShutdown()
+            {
+                _allowExit = true;
+                FlushPersistentStateNow(force: true);
+            }
+
+            if (Dispatcher.CheckAccess())
+                SaveOnShutdown();
+            else
+                Dispatcher.Invoke(SaveOnShutdown, TimeSpan.FromSeconds(2));
+        }
+        catch { }
+    }
+
+    private void ScheduleInkAutoSave()
+    {
+        _isInkDirty = true;
+        if (_inkAutoSaveTimer == null)
+        {
+            _inkAutoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+            _inkAutoSaveTimer.Tick += (_, _) =>
+            {
+                _inkAutoSaveTimer.Stop();
+                FlushPersistentStateNow(force: false);
+            };
+        }
+        _inkAutoSaveTimer.Stop();
+        _inkAutoSaveTimer.Start();
+    }
+
+    private void FlushPersistentStateNow(bool force)
+    {
+        bool hasPendingSettings = _settingsSaveDebounceTimer != null && _settingsSaveDebounceTimer.IsEnabled;
+        if (!force && !_isInkDirty && !hasPendingSettings)
+            return;
+
+        _settingsSaveDebounceTimer?.Stop();
+        _inkAutoSaveTimer?.Stop();
+
+        try
+        {
+            var c = InkCanvas.PenColor;
+            _settings.LastPenColorHex = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+            _settings.LastPenThickness = InkCanvas.PenThickness;
+            _settings.LastPenStyle = InkCanvas.PenStyle;
+            if (SolidBgBorder.Background is SolidColorBrush sb)
+            {
+                var bg = sb.Color;
+                _settings.LastBoardColorHex = $"#{bg.A:X2}{bg.R:X2}{bg.G:X2}{bg.B:X2}";
+            }
+            SettingsPersistence.Save(_settings);
+        }
+        catch { }
+
+        try
+        {
+            InkArchiveService.AutoSaveSession(_screenPage, _boardPages, _currentBoardPageIndex, _isWhiteboardMode);
+            _isInkDirty = false;
+            _lastSessionFlushUtc = DateTime.UtcNow;
+        }
+        catch { }
+    }
+
     private void ScheduleSettingsSave()
     {
         if (_settingsSaveDebounceTimer == null)
@@ -1059,13 +1146,12 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
-        try
-        {
-            InkArchiveService.AutoSaveSession(_screenPage, _boardPages, _currentBoardPageIndex);
-        }
-        catch { }
+        SystemEvents.SessionEnding -= OnSystemSessionEnding;
+        _inkAutoSaveTimer?.Stop();
+        _settingsSaveDebounceTimer?.Stop();
+        if (_isInkDirty || (DateTime.UtcNow - _lastSessionFlushUtc).TotalMilliseconds > 300)
+            FlushPersistentStateNow(force: true);
         StopPerfMonitorSampling();
-        SettingsPersistence.Save(_settings);
         _ = _cameraService.StopAsync();
         _phoneCastServer.Dispose();
         _memoryOptimizer.Dispose();
@@ -2769,11 +2855,14 @@ public partial class MainWindow : Window
         ShowToast("已隐藏性能监测浮窗（可在设置中重新开启）");
     }
 
-    private void RestoreAutoSavedSession()
+    private (bool RestoredAnyInk, bool? SavedWhiteboardMode, int TotalStrokes) RestoreAutoSavedSession()
     {
-        var loaded = InkArchiveService.TryLoadLatestSession();
-        if (loaded == null) return;
-        var (screen, boards, curIdx) = loaded.Value;
+        var loaded = InkArchiveService.TryLoadLatestSessionDetailed();
+        if (loaded == null)
+            return (false, null, 0);
+
+        var (screen, boards, curIdx, savedWbMode) = loaded.Value;
+        int totalStrokes = 0;
 
         if (screen != null && screen.Strokes.Count > 0)
         {
@@ -2781,6 +2870,7 @@ public partial class MainWindow : Window
             _screenPage.Strokes.AddRange(screen.Strokes);
             _screenPage.ZoomFactor = screen.ZoomFactor;
             _screenPage.PanOffset = screen.PanOffset;
+            totalStrokes += screen.Strokes.Count;
         }
 
         if (boards.Count > 0)
@@ -2789,7 +2879,10 @@ public partial class MainWindow : Window
             _boardPages.AddRange(boards);
             _currentBoardPageIndex = Math.Clamp(curIdx, 0, _boardPages.Count - 1);
             PageIndicatorText.Text = $"{_currentBoardPageIndex + 1} / {_boardPages.Count}";
+            totalStrokes += boards.Sum(p => p.Strokes.Count);
         }
+
+        return (totalStrokes > 0, savedWbMode, totalStrokes);
     }
 
     private void BtnExportInk_Click(object sender, RoutedEventArgs e)

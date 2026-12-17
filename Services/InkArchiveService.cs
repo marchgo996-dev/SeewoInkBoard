@@ -18,6 +18,7 @@ public static class InkArchiveService
     public static string AutosaveDir => AppDataPaths.AutosaveDir;
 
     private static string LatestSessionFile => Path.Combine(AutosaveDir, "session_latest.seewoink");
+    private static string LatestSessionBackupFile => Path.Combine(AutosaveDir, "session_latest.bak");
 
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
@@ -31,6 +32,7 @@ public static class InkArchiveService
         public DateTime SavedAtUtc { get; set; } = DateTime.UtcNow;
         public string Category { get; set; } = "session";
         public int CurrentBoardPageIndex { get; set; }
+        public bool? WasWhiteboardMode { get; set; }
         public PageDto? ScreenPage { get; set; }
         public List<PageDto> BoardPages { get; set; } = new();
     }
@@ -38,6 +40,7 @@ public static class InkArchiveService
     private sealed class PageDto
     {
         public string? BackgroundColorHex { get; set; }
+        public PaperTemplate Template { get; set; } = PaperTemplate.FreeCanvas;
         public double ZoomFactor { get; set; } = 1.0;
         public double PanX { get; set; }
         public double PanY { get; set; }
@@ -82,24 +85,22 @@ public static class InkArchiveService
         WhiteboardPage? screenPage,
         IReadOnlyList<WhiteboardPage> boardPages,
         int currentBoardPageIndex,
-        string category = "export")
+        string category = "export",
+        bool? wasWhiteboardMode = null)
     {
         try
         {
-            string? dir = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(dir))
-                Directory.CreateDirectory(dir);
-
             var dto = new InkArchiveDto
             {
                 Category = category,
                 CurrentBoardPageIndex = currentBoardPageIndex,
+                WasWhiteboardMode = wasWhiteboardMode,
                 ScreenPage = screenPage != null ? ToPageDto(screenPage) : null,
                 BoardPages = boardPages.Select(ToPageDto).ToList()
             };
 
             string json = JsonSerializer.Serialize(dto, JsonOpts);
-            File.WriteAllText(filePath, json);
+            AppDataPaths.WriteAllTextAtomic(filePath, json);
             return true;
         }
         catch
@@ -110,6 +111,14 @@ public static class InkArchiveService
 
     public static (WhiteboardPage? ScreenPage, List<WhiteboardPage> BoardPages, int CurrentPageIndex)? ImportFromFile(string filePath)
     {
+        var detailed = ImportFromFileDetailed(filePath);
+        if (detailed == null)
+            return null;
+        return (detailed.Value.ScreenPage, detailed.Value.BoardPages, detailed.Value.CurrentPageIndex);
+    }
+
+    private static (WhiteboardPage? ScreenPage, List<WhiteboardPage> BoardPages, int CurrentPageIndex, bool? WasWhiteboardMode)? ImportFromFileDetailed(string filePath)
+    {
         try
         {
             if (!File.Exists(filePath)) return null;
@@ -119,7 +128,7 @@ public static class InkArchiveService
 
             WhiteboardPage? screen = dto.ScreenPage != null ? FromPageDto(dto.ScreenPage) : null;
             var boards = dto.BoardPages.Select(FromPageDto).ToList();
-            return (screen, boards, dto.CurrentBoardPageIndex);
+            return (screen, boards, dto.CurrentBoardPageIndex, dto.WasWhiteboardMode);
         }
         catch
         {
@@ -127,14 +136,39 @@ public static class InkArchiveService
         }
     }
 
-    public static void AutoSaveSession(WhiteboardPage screenPage, IReadOnlyList<WhiteboardPage> boardPages, int currentPageIndex)
+    public static void AutoSaveSession(
+        WhiteboardPage screenPage,
+        IReadOnlyList<WhiteboardPage> boardPages,
+        int currentPageIndex,
+        bool isWhiteboardMode = false)
     {
-        ExportToFile(LatestSessionFile, screenPage, boardPages, currentPageIndex, category: "session");
+        try
+        {
+            if (File.Exists(LatestSessionFile) && new FileInfo(LatestSessionFile).Length > 16)
+                File.Copy(LatestSessionFile, LatestSessionBackupFile, overwrite: true);
+        }
+        catch { }
+
+        ExportToFile(
+            LatestSessionFile,
+            screenPage,
+            boardPages,
+            currentPageIndex,
+            category: "session",
+            wasWhiteboardMode: isWhiteboardMode);
     }
 
     public static (WhiteboardPage? ScreenPage, List<WhiteboardPage> BoardPages, int CurrentPageIndex)? TryLoadLatestSession()
     {
-        return ImportFromFile(LatestSessionFile);
+        var detailed = TryLoadLatestSessionDetailed();
+        if (detailed == null)
+            return null;
+        return (detailed.Value.ScreenPage, detailed.Value.BoardPages, detailed.Value.CurrentPageIndex);
+    }
+
+    public static (WhiteboardPage? ScreenPage, List<WhiteboardPage> BoardPages, int CurrentPageIndex, bool? WasWhiteboardMode)? TryLoadLatestSessionDetailed()
+    {
+        return ImportFromFileDetailed(LatestSessionFile) ?? ImportFromFileDetailed(LatestSessionBackupFile);
     }
 
     public static string? ArchiveSnapshot(string category, IEnumerable<WhiteboardPage> pages)
@@ -179,6 +213,7 @@ public static class InkArchiveService
     {
         var dto = new PageDto
         {
+            Template = page.Template,
             ZoomFactor = page.ZoomFactor,
             PanX = page.PanOffset.X,
             PanY = page.PanOffset.Y
@@ -193,6 +228,7 @@ public static class InkArchiveService
     {
         var page = new WhiteboardPage
         {
+            Template = Enum.IsDefined(dto.Template) ? dto.Template : PaperTemplate.FreeCanvas,
             ZoomFactor = Math.Clamp(dto.ZoomFactor > 0.1 ? dto.ZoomFactor : 1.0, 0.35, 4.0),
             PanOffset = new Vector(dto.PanX, dto.PanY)
         };
