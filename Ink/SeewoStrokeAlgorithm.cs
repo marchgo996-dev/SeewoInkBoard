@@ -1015,6 +1015,7 @@ public static class SeewoStrokeAlgorithm
             ToolMode.ShapeRect => new RectangleGeometry(rect),
             ToolMode.ShapeRoundedRect => new RectangleGeometry(rect, Math.Min(22, rect.Width * 0.2), Math.Min(22, rect.Height * 0.2)),
             ToolMode.ShapeEllipse => new EllipseGeometry(rect),
+            ToolMode.ShapeCenterCircle => new EllipseGeometry(a, Math.Max(0.5, Distance(a, b)), Math.Max(0.5, Distance(a, b))),
             ToolMode.ShapeTriangle => BuildPolygonGeometry(new[]
             {
                 new Point(rect.Left + rect.Width * 0.5, rect.Top),
@@ -1054,6 +1055,34 @@ public static class SeewoStrokeAlgorithm
         if (stroke.ShapeMode != ToolMode.StickerImage)
             bounds.Inflate(stroke.BaseThickness + 6, stroke.BaseThickness + 6);
         stroke.Bounds = bounds;
+    }
+
+    public static bool TryComputeCircumcircle(Point p1, Point p2, Point p3, out Point center, out double radius)
+    {
+        double ax = p1.X, ay = p1.Y;
+        double bx = p2.X, by = p2.Y;
+        double cx = p3.X, cy = p3.Y;
+        double d = 2.0 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+        if (Math.Abs(d) < 1e-4)
+        {
+            center = default;
+            radius = 0;
+            return false;
+        }
+        double a2 = ax * ax + ay * ay;
+        double b2 = bx * bx + by * by;
+        double c2 = cx * cx + cy * cy;
+        double ux = (a2 * (by - cy) + b2 * (cy - ay) + c2 * (ay - by)) / d;
+        double uy = (a2 * (cx - bx) + b2 * (ax - cx) + c2 * (bx - ax)) / d;
+        center = new Point(ux, uy);
+        radius = Distance(center, p1);
+        if (double.IsNaN(radius) || double.IsInfinity(radius) || radius < 2.0 || radius > 12000.0)
+        {
+            center = default;
+            radius = 0;
+            return false;
+        }
+        return true;
     }
 
     private static StreamGeometry BuildPolygonGeometry(Point[] vertices)

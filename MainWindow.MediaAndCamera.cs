@@ -120,6 +120,8 @@ public partial class MainWindow
         double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
         double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
         double step = Math.Clamp(_settings.WhiteboardGridSpacing, 24.0, 96.0);
+        double pad = Math.Max(w, h) * 1.15;
+        double dotPad = Math.Max(w, h) * 0.55;
         byte alpha = (byte)Math.Clamp(_settings.WhiteboardGridOpacity * 255, 18, 175);
 
         Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
@@ -154,12 +156,14 @@ public partial class MainWindow
             case WhiteboardGridStyle.Grid:
             {
                 var geo = new StreamGeometry();
+                double xStart = -Math.Ceiling(pad / step) * step;
+                double yStart = -Math.Ceiling(pad / step) * step;
                 using (var ctx = geo.Open())
                 {
-                    for (double x = step; x < w; x += step)
-                        AddSeg(ctx, new Point(x, 0), new Point(x, h));
-                    for (double y = step; y < h; y += step)
-                        AddSeg(ctx, new Point(0, y), new Point(w, y));
+                    for (double x = xStart; x <= w + pad; x += step)
+                        AddSeg(ctx, new Point(x, -pad), new Point(x, h + pad));
+                    for (double y = yStart; y <= h + pad; y += step)
+                        AddSeg(ctx, new Point(-pad, y), new Point(w + pad, y));
                 }
                 AddStrokePath(geo, lineBrush, 1.0);
                 break;
@@ -168,10 +172,11 @@ public partial class MainWindow
             case WhiteboardGridStyle.Ruled:
             {
                 var geo = new StreamGeometry();
+                double yStart = -Math.Ceiling(pad / step) * step;
                 using (var ctx = geo.Open())
                 {
-                    for (double y = step; y < h; y += step)
-                        AddSeg(ctx, new Point(0, y), new Point(w, y));
+                    for (double y = yStart; y <= h + pad; y += step)
+                        AddSeg(ctx, new Point(-pad, y), new Point(w + pad, y));
                 }
                 AddStrokePath(geo, lineBrush, 1.0);
                 break;
@@ -180,11 +185,13 @@ public partial class MainWindow
             case WhiteboardGridStyle.Dot:
             {
                 var dotGeo = new StreamGeometry();
+                double xStart = -Math.Ceiling(dotPad / step) * step;
+                double yStart = -Math.Ceiling(dotPad / step) * step;
                 using (var ctx = dotGeo.Open())
                 {
-                    for (double x = step; x < w; x += step)
+                    for (double x = xStart; x <= w + dotPad; x += step)
                     {
-                        for (double y = step; y < h; y += step)
+                        for (double y = yStart; y <= h + dotPad; y += step)
                         {
                             ctx.BeginFigure(new Point(x - 1.4, y), true, true);
                             ctx.ArcTo(new Point(x + 1.4, y), new Size(1.4, 1.4), 0, false, SweepDirection.Clockwise, false, false);
@@ -205,23 +212,25 @@ public partial class MainWindow
                 axisBrush.Freeze();
 
                 var minorGeo = new StreamGeometry();
+                double xStart = cx - Math.Ceiling((cx + pad) / step) * step;
+                double yStart = cy - Math.Ceiling((cy + pad) / step) * step;
                 using (var ctx = minorGeo.Open())
                 {
-                    for (double x = cx % step; x < w; x += step)
-                        AddSeg(ctx, new Point(x, 0), new Point(x, h));
-                    for (double y = cy % step; y < h; y += step)
-                        AddSeg(ctx, new Point(0, y), new Point(w, y));
+                    for (double x = xStart; x <= w + pad; x += step)
+                        AddSeg(ctx, new Point(x, -pad), new Point(x, h + pad));
+                    for (double y = yStart; y <= h + pad; y += step)
+                        AddSeg(ctx, new Point(-pad, y), new Point(w + pad, y));
                 }
                 AddStrokePath(minorGeo, lineBrush, 0.8);
 
                 var axisGeo = new StreamGeometry();
                 using (var ctx = axisGeo.Open())
                 {
-                    AddSeg(ctx, new Point(0, cy), new Point(w, cy));
+                    AddSeg(ctx, new Point(-pad, cy), new Point(w + pad, cy));
                     AddSeg(ctx, new Point(w - 11, cy - 5.5), new Point(w - 2, cy));
                     AddSeg(ctx, new Point(w - 11, cy + 5.5), new Point(w - 2, cy));
 
-                    AddSeg(ctx, new Point(cx, 0), new Point(cx, h));
+                    AddSeg(ctx, new Point(cx, -pad), new Point(cx, h + pad));
                     AddSeg(ctx, new Point(cx - 5.5, 11), new Point(cx, 2));
                     AddSeg(ctx, new Point(cx + 5.5, 11), new Point(cx, 2));
                 }
@@ -234,13 +243,10 @@ public partial class MainWindow
             {
                 bool isMiZi = _settings.WhiteboardGridStyle == WhiteboardGridStyle.MiZiGe;
                 double cell = Math.Clamp(step * 2.25, 76.0, 176.0);
-                double rowGap = Math.Clamp(cell * 0.16, 12.0, 26.0);
-                double sideMargin = Math.Clamp(w * 0.04, 36.0, 84.0);
-                double topMargin = Math.Clamp(h * 0.06, 40.0, 80.0);
-
-                int cols = Math.Max(1, (int)Math.Floor((w - sideMargin * 2.0) / cell));
-                double usedW = cols * cell;
-                double startX = (w - usedW) * 0.5;
+                double startX = -Math.Ceiling(pad / cell) * cell;
+                double startY = -Math.Ceiling(pad / cell) * cell;
+                double endX = w + pad;
+                double endY = h + pad;
 
                 var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(225, alpha + 45), ink.R, ink.G, ink.B));
                 outerBrush.Freeze();
@@ -253,37 +259,31 @@ public partial class MainWindow
                 using (var octx = outerGeo.Open())
                 using (var ictx = innerGeo.Open())
                 {
-                    for (double y = topMargin; y + cell <= h - 24.0; y += cell + rowGap)
+                    for (double x = startX; x <= endX; x += cell)
+                        AddSeg(octx, new Point(x, startY), new Point(x, endY));
+                    for (double y = startY; y <= endY; y += cell)
+                        AddSeg(octx, new Point(startX, y), new Point(endX, y));
+
+                    for (double x = startX; x < endX; x += cell)
+                        AddSeg(ictx, new Point(x + cell * 0.5, startY), new Point(x + cell * 0.5, endY));
+                    for (double y = startY; y < endY; y += cell)
+                        AddSeg(ictx, new Point(startX, y + cell * 0.5), new Point(endX, y + cell * 0.5));
+
+                    if (isMiZi)
                     {
-                        octx.BeginFigure(new Point(startX, y), true, true);
-                        octx.LineTo(new Point(startX + usedW, y), true, false);
-                        octx.LineTo(new Point(startX + usedW, y + cell), true, false);
-                        octx.LineTo(new Point(startX, y + cell), true, false);
-
-                        for (int c = 1; c < cols; c++)
+                        for (double y = startY; y < endY; y += cell)
                         {
-                            double vx = startX + c * cell;
-                            AddSeg(octx, new Point(vx, y), new Point(vx, y + cell));
-                        }
-
-                        double midY = y + cell * 0.5;
-                        AddSeg(ictx, new Point(startX, midY), new Point(startX + usedW, midY));
-                        for (int c = 0; c < cols; c++)
-                        {
-                            double cx0 = startX + c * cell;
-                            double midX = cx0 + cell * 0.5;
-                            AddSeg(ictx, new Point(midX, y), new Point(midX, y + cell));
-                            if (isMiZi)
+                            for (double x = startX; x < endX; x += cell)
                             {
-                                AddSeg(ictx, new Point(cx0, y), new Point(cx0 + cell, y + cell));
-                                AddSeg(ictx, new Point(cx0 + cell, y), new Point(cx0, y + cell));
+                                AddSeg(ictx, new Point(x, y), new Point(x + cell, y + cell));
+                                AddSeg(ictx, new Point(x + cell, y), new Point(x, y + cell));
                             }
                         }
                     }
                 }
 
-                AddStrokePath(outerGeo, outerBrush, 1.5);
-                AddStrokePath(innerGeo, innerBrush, 1.0, new DashStyle(new[] { 5.0, 4.0 }, 0));
+                AddStrokePath(outerGeo, outerBrush, 1.45);
+                AddStrokePath(innerGeo, innerBrush, 0.95, new DashStyle(new[] { 5.0, 4.0 }, 0));
                 break;
             }
 
@@ -292,9 +292,9 @@ public partial class MainWindow
                 double band = Math.Clamp(step * 0.42, 14.0, 32.0);
                 double staffH = band * 3.0;
                 double staffPitch = staffH + Math.Clamp(band * 1.6, 22.0, 56.0);
-                double left = Math.Clamp(w * 0.04, 36.0, 80.0);
-                double right = w - left;
-                double topMargin = Math.Clamp(h * 0.06, 42.0, 84.0);
+                double left = -pad;
+                double right = w + pad;
+                double startY = -Math.Ceiling(pad / staffPitch) * staffPitch;
 
                 var baseLineBrush = new SolidColorBrush(Color.FromArgb(
                     (byte)Math.Min(230, alpha + 55),
@@ -316,7 +316,7 @@ public partial class MainWindow
                 using (var mctx = mainGeo.Open())
                 using (var tctx = thirdGeo.Open())
                 {
-                    for (double y = topMargin; y + staffH <= h - 24.0; y += staffPitch)
+                    for (double y = startY; y <= h + pad; y += staffPitch)
                     {
                         bctx.BeginFigure(new Point(left, y + band), true, true);
                         bctx.LineTo(new Point(right, y + band), true, false);
@@ -342,24 +342,24 @@ public partial class MainWindow
                 double lineGap = Math.Clamp(step * 0.25, 8.0, 18.0);
                 double staffH = lineGap * 4.0;
                 double staffPitch = staffH + Math.Clamp(lineGap * 5.2, 46.0, 96.0);
-                double left = Math.Clamp(w * 0.04, 36.0, 84.0);
-                double right = w - left;
-                double topMargin = Math.Clamp(h * 0.07, 46.0, 88.0);
-                double barSpan = (right - left) / 4.0;
+                double left = -pad;
+                double right = w + pad;
+                double startY = -Math.Ceiling(pad / staffPitch) * staffPitch;
+                double barSpan = Math.Max(180.0, w / 4.0);
+                double barStart = -Math.Ceiling(pad / barSpan) * barSpan;
 
                 var geo = new StreamGeometry();
                 using (var ctx = geo.Open())
                 {
-                    for (double y = topMargin; y + staffH <= h - 28.0; y += staffPitch)
+                    for (double y = startY; y <= h + pad; y += staffPitch)
                     {
                         for (int i = 0; i < 5; i++)
                         {
                             double ly = y + i * lineGap;
                             AddSeg(ctx, new Point(left, ly), new Point(right, ly));
                         }
-                        for (int m = 0; m <= 4; m++)
+                        for (double mx = barStart; mx <= right; mx += barSpan)
                         {
-                            double mx = left + m * barSpan;
                             AddSeg(ctx, new Point(mx, y), new Point(mx, y + staffH));
                         }
                     }

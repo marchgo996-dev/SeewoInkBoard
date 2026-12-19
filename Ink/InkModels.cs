@@ -17,6 +17,8 @@ public enum ToolMode
     ShapeRect,
     ShapeRoundedRect,
     ShapeEllipse,
+    ShapeCenterCircle,
+    ShapeThreePointCircle,
     ShapeTriangle,
     ShapeRightTriangle,
     ShapeDiamond,

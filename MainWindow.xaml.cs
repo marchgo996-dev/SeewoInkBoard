@@ -920,6 +920,7 @@ public partial class MainWindow : Window
             PageIndicatorText,
             PptPageIndicatorText);
         IconPackManager.ApplyIconPackOnly(PenPopover, _settings.IconPack);
+        IconPackManager.ApplyIconPackOnly(EraserPopover, _settings.IconPack);
     }
 
     private void ApplyDockDimming(bool isHovered)
@@ -1700,6 +1701,8 @@ public partial class MainWindow : Window
             ToolMode.ShapeRect => "矩形",
             ToolMode.ShapeRoundedRect => "圆角矩形",
             ToolMode.ShapeEllipse => "椭圆/圆",
+            ToolMode.ShapeCenterCircle => "圆心圆（按住拖半径）",
+            ToolMode.ShapeThreePointCircle => "三点圆（依次点 3 点）",
             ToolMode.ShapeTriangle => "三角形",
             ToolMode.ShapeRightTriangle => "直角三角",
             ToolMode.ShapeDiamond => "菱形",
@@ -1729,6 +1732,7 @@ public partial class MainWindow : Window
     {
         PopoverDismissBackdrop.Visibility = Visibility.Collapsed;
         HidePopoverAnimated(PenPopover, immediate);
+        HidePopoverAnimated(EraserPopover, immediate);
         HidePopoverAnimated(ShapePopover, immediate);
         HidePopoverAnimated(BgPopover, immediate);
         HidePopoverAnimated(ToolsPopover, immediate);
@@ -1898,8 +1902,78 @@ public partial class MainWindow : Window
 
     private void ToolEraser_Click(object sender, RoutedEventArgs e)
     {
-        CloseAllPopovers();
+        bool wasEraser = InkCanvas.ToolMode == ToolMode.Eraser;
         ApplyToolMode(ToolMode.Eraser);
+        SnapDockToEdge(_settings.DockSnapMode, animate: true);
+
+        if (wasEraser)
+        {
+            bool show = EraserPopover.Visibility != Visibility.Visible;
+            CloseAllPopovers(immediate: show);
+            if (show)
+            {
+                SyncEraserPopoverFromSettings();
+                ShowPopoverAnimated(EraserPopover);
+            }
+        }
+        else
+        {
+            CloseAllPopovers();
+        }
+    }
+
+    private void SyncEraserPopoverFromSettings()
+    {
+        if (!_isUiReady) return;
+        _isUiReady = false;
+        PopBtnEraserVector.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
+        PopBtnEraserWhole.IsChecked = _settings.EraserMode == EraserMode.WholeStroke;
+        double r = Math.Clamp(_settings.EraserRadius, 6, 96);
+        PopEraserSizeSlider.Value = r;
+        PopEraserSizeText.Text = $"{Math.Round(r)}px";
+        PopChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
+        PopChkEraserScribble.IsChecked = _settings.EnableScribbleErase;
+        _isUiReady = true;
+    }
+
+    private void PopEraserMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<EraserMode>(tag, out var mode))
+        {
+            _settings.EraserMode = mode;
+            PopBtnEraserVector.IsChecked = mode == EraserMode.VectorSplit;
+            PopBtnEraserWhole.IsChecked = mode == EraserMode.WholeStroke;
+            InkCanvas.Settings = _settings;
+            SettingsPersistence.Save(_settings);
+            UpdateStatusBadge();
+        }
+    }
+
+    private void PopEraserSizePreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag && double.TryParse(tag, out double size))
+        {
+            PopEraserSizeSlider.Value = Math.Clamp(size, 6, 96);
+        }
+    }
+
+    private void PopEraserSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isUiReady) return;
+        double r = Math.Clamp(Math.Round(PopEraserSizeSlider.Value), 6, 96);
+        _settings.EraserRadius = r;
+        PopEraserSizeText.Text = $"{r:0}px";
+        InkCanvas.Settings = _settings;
+        SettingsPersistence.Save(_settings);
+    }
+
+    private void PopEraserToggle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isUiReady) return;
+        _settings.EnablePalmEraser = PopChkPalmEraser.IsChecked == true;
+        _settings.EnableScribbleErase = PopChkEraserScribble.IsChecked == true;
+        InkCanvas.Settings = _settings;
+        SettingsPersistence.Save(_settings);
     }
 
     private void BtnClear_Click(object sender, RoutedEventArgs e)
@@ -3207,6 +3281,10 @@ public partial class MainWindow : Window
             if (InkCanvas.IsPickingAxesOrigin)
             {
                 InkCanvas.CancelPickAxesOrigin();
+            }
+            else if (InkCanvas.HasPendingThreePointCircle)
+            {
+                InkCanvas.CancelThreePointCircle();
             }
             else if (InkCanvas.IsReplayingInk)
             {

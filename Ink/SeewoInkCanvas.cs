@@ -514,6 +514,22 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public AppSettings Settings { get; set; } = new();
     public GeometryToolsOverlay? GeometryTools { get; set; }
 
+    private double _lastCommittedStrokeEndMs = -10000;
+    private Point _lastCommittedStrokeEndPos;
+    private readonly HashSet<int> _concurrentTouchStrokeIds = new();
+    private readonly List<Point> _threePointCirclePts = new(3);
+
+    public bool HasPendingThreePointCircle => _threePointCirclePts.Count > 0;
+
+    public void CancelThreePointCircle()
+    {
+        if (_threePointCirclePts.Count > 0)
+        {
+            _threePointCirclePts.Clear();
+            ClearVisual(_overlayLayer);
+        }
+    }
+
     private ToolMode _toolMode = ToolMode.Pen;
     public ToolMode ToolMode
     {
@@ -525,6 +541,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _toolMode = value;
                 if (value != ToolMode.Lasso)
                     SetLassoGpuCaching(false);
+                if (value != ToolMode.ShapeThreePointCircle)
+                    CancelThreePointCircle();
             }
         }
     }
@@ -1428,6 +1446,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
             SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
             _multiTouchStrokes[id] = stroke;
 
+            if (_multiTouchStrokes.Count > 1)
+            {
+                foreach (int activeId in _multiTouchStrokes.Keys)
+                    _concurrentTouchStrokeIds.Add(activeId);
+            }
+
             if (_multiTouchStrokes.Count == 1)
             {
                 _touchHoldStrokeId = id;
@@ -1825,6 +1849,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (_multiTouchStrokes.Remove(id, out var finished))
         {
+            bool wasConcurrent = _concurrentTouchStrokeIds.Remove(id);
             if (_touchHoldStrokeId == id)
             {
                 _holdShapeTimer.Stop();
@@ -1849,7 +1874,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         SeewoStrokeAlgorithm.RebuildStrokeGeometry(finished);
                     }
                 }
-                CommitCompletedStroke(finished);
+                CommitCompletedStroke(finished, wasConcurrent);
             }
             else
             {
@@ -2304,6 +2329,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderEraserCursor(pos, _isErasing, isPalm: false);
         }
 
+        if (ToolMode == ToolMode.ShapeThreePointCircle && _threePointCirclePts.Count == 2)
+        {
+            Point snapped = SnapToExistingShapeVertex(pos, null, out _);
+            RenderThreePointCircleOverlay(snapped);
+        }
+
         if (IsAnyInputActive)
         {
             ContinueInput(SnapAndToLogical(rawScreen, false), 0.5);
@@ -2597,6 +2628,47 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
+        // 三点画圆：依次点击 3 个点确定唯一外接圆
+        if (ToolMode == ToolMode.ShapeThreePointCircle)
+        {
+            Point snapped = SnapToExistingShapeVertex(pos, null, out _);
+            _threePointCirclePts.Add(snapped);
+            if (_threePointCirclePts.Count < 3)
+            {
+                RenderThreePointCircleOverlay(snapped);
+                return;
+            }
+
+            Point p1 = _threePointCirclePts[0];
+            Point p2 = _threePointCirclePts[1];
+            Point p3 = _threePointCirclePts[2];
+            _threePointCirclePts.Clear();
+            ClearVisual(_overlayLayer);
+
+            if (!SeewoStrokeAlgorithm.TryComputeCircumcircle(p1, p2, p3, out Point center, out double radius))
+            {
+                StatusToastRequested?.Invoke(this, "三点共线或过于接近，无法确定圆");
+                return;
+            }
+
+            var circle = new InkStrokeData
+            {
+                Color = PenColor,
+                BaseThickness = PenThickness,
+                PenStyle = PenStyle.Ballpoint,
+                ShapeMode = ToolMode.ShapeEllipse,
+                HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
+                CurveConfig = Settings.Brush.Clone(),
+                ShapeStart = new Point(center.X - radius, center.Y - radius),
+                ShapeEnd = new Point(center.X + radius, center.Y + radius),
+                IsRecognizedPerfectCircle = true,
+                ShowCircleCenterO = true
+            };
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(circle);
+            CommitCompletedStroke(circle, wasMultiTouchConcurrent: false);
+            return;
+        }
+
         _isDrawing = true;
         _lastMovePosForHold = pos;
         bool isLaser = ToolMode == ToolMode.Pen && PenStyle == PenStyle.Laser;
@@ -2620,6 +2692,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
             Point snappedStart = SnapToExistingShapeVertex(pos, _activeStroke);
             _activeStroke.ShapeStart = snappedStart;
             _activeStroke.ShapeEnd = snappedStart;
+            if (_activeStroke.ShapeMode == ToolMode.ShapeCenterCircle)
+            {
+                _activeStroke.IsRecognizedPerfectCircle = true;
+                _activeStroke.ShowCircleCenterO = true;
+            }
             SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
         }
         else
@@ -2859,6 +2936,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 if (_activeStroke.ShapeMode == ToolMode.ShapeEllipse)
                 {
                     _activeStroke.IsRecognizedPerfectCircle = (Keyboard.Modifiers & ModifierKeys.Shift) != 0;
+                }
+                else if (_activeStroke.ShapeMode == ToolMode.ShapeCenterCircle)
+                {
+                    RenderCenterCircleRadiusOverlay(_activeStroke.ShapeStart, snapped);
                 }
                 SeewoStrokeAlgorithm.RebuildShapeGeometry(_activeStroke);
             }
@@ -3218,11 +3299,114 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        CommitCompletedStroke(finished);
+        if (finished.ShapeMode == ToolMode.ShapeCenterCircle)
+        {
+            double radius = Distance(finished.ShapeStart, finished.ShapeEnd);
+            if (radius < 2.0)
+            {
+                RenderActiveLayer();
+                return;
+            }
+            Point center = finished.ShapeStart;
+            finished.ShapeMode = ToolMode.ShapeEllipse;
+            finished.ShapeStart = new Point(center.X - radius, center.Y - radius);
+            finished.ShapeEnd = new Point(center.X + radius, center.Y + radius);
+            finished.IsRecognizedPerfectCircle = true;
+            finished.ShowCircleCenterO = true;
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(finished);
+        }
+
+        CommitCompletedStroke(finished, wasMultiTouchConcurrent: false);
     }
 
-    private void CommitCompletedStroke(InkStrokeData finished)
+    private void RenderCenterCircleRadiusOverlay(Point center, Point edge)
     {
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        var dashPen = new Pen(_lassoAccentBrush, 1.5 / zoom) { DashStyle = new DashStyle(new[] { 5.0, 4.0 }, 0) };
+        dashPen.Freeze();
+        using var dc = _overlayLayer.RenderOpen();
+        dc.DrawLine(dashPen, center, edge);
+        dc.DrawEllipse(_lassoAccentBrush, null, center, 4.2 / zoom, 4.2 / zoom);
+        dc.DrawEllipse(_lassoAccentBrush, null, edge, 3.2 / zoom, 3.2 / zoom);
+    }
+
+    private void RenderThreePointCircleOverlay(Point cursorPos)
+    {
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        var dashPen = new Pen(_lassoAccentBrush, 1.6 / zoom) { DashStyle = new DashStyle(new[] { 6.0, 4.0 }, 0) };
+        dashPen.Freeze();
+        using var dc = _overlayLayer.RenderOpen();
+
+        if (_threePointCirclePts.Count >= 2)
+        {
+            dc.DrawLine(dashPen, _threePointCirclePts[0], _threePointCirclePts[1]);
+            if (SeewoStrokeAlgorithm.TryComputeCircumcircle(_threePointCirclePts[0], _threePointCirclePts[1], cursorPos, out Point center, out double r))
+            {
+                var previewPen = new Pen(new SolidColorBrush(Color.FromArgb(200, PenColor.R, PenColor.G, PenColor.B)), Math.Max(1.0, PenThickness))
+                {
+                    DashStyle = new DashStyle(new[] { 5.0, 4.0 }, 0)
+                };
+                previewPen.Freeze();
+                dc.DrawEllipse(null, previewPen, center, r, r);
+                dc.DrawEllipse(_lassoAccentBrush, null, center, 3.6 / zoom, 3.6 / zoom);
+            }
+        }
+
+        for (int i = 0; i < _threePointCirclePts.Count; i++)
+        {
+            Point pt = _threePointCirclePts[i];
+            dc.DrawEllipse(_lassoAccentBrush, _lassoHandlePen, pt, 5.5 / zoom, 5.5 / zoom);
+            var ft = new FormattedText(
+                (i + 1).ToString(),
+                System.Globalization.CultureInfo.InvariantCulture,
+                FlowDirection.LeftToRight,
+                CircleMathTypeface,
+                12.0 / zoom,
+                _lassoAccentBrush,
+                1.0);
+            dc.DrawText(ft, new Point(pt.X + 8.0 / zoom, pt.Y - 14.0 / zoom));
+        }
+    }
+
+    private bool ShouldDiscardFragmentStroke(InkStrokeData finished, bool wasMultiTouchConcurrent)
+    {
+        if (finished.IsShape || finished.RawPoints.Count == 0)
+            return false;
+        if (finished.PenStyle is not (PenStyle.SeewoCalligraphy or PenStyle.Ballpoint))
+            return false;
+
+        double arcLen = 0.0;
+        for (int i = 1; i < finished.RawPoints.Count; i++)
+            arcLen += Distance(finished.RawPoints[i - 1].Position, finished.RawPoints[i].Position);
+
+        double durationMs = Math.Max(0.0, finished.RawPoints[^1].TimestampMs - finished.RawPoints[0].TimestampMs)
+                            + Math.Max(0.0, finished.EndDwellMs);
+
+        if (arcLen < 3.0 && durationMs < 48.0)
+            return true;
+        if (wasMultiTouchConcurrent && arcLen < 6.0 && durationMs < 95.0)
+            return true;
+
+        double nowMs = _clock.Elapsed.TotalMilliseconds;
+        if (finished.RawPoints.Count <= 2 &&
+            arcLen < 4.5 &&
+            (nowMs - _lastCommittedStrokeEndMs) < 110.0 &&
+            Distance(finished.RawPoints[0].Position, _lastCommittedStrokeEndPos) < 42.0)
+        {
+            return true;
+        }
+
+        return false;
+    }
+
+    private void CommitCompletedStroke(InkStrokeData finished, bool wasMultiTouchConcurrent = false)
+    {
+        if (ShouldDiscardFragmentStroke(finished, wasMultiTouchConcurrent))
+        {
+            RenderActiveLayer();
+            return;
+        }
+
         SeewoStrokeAlgorithm.FinalizeStroke(finished);
 
         // 胶带轻点切换揭开/遮盖状态（类似 GoodNotes 胶带复习）
@@ -3270,6 +3454,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         CurrentPage.SaveUndoSnapshot();
         CurrentPage.Strokes.Add(finished);
+        if (!finished.IsShape && finished.RawPoints.Count > 0 && finished.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.Ballpoint)
+        {
+            _lastCommittedStrokeEndMs = _clock.Elapsed.TotalMilliseconds;
+            _lastCommittedStrokeEndPos = finished.RawPoints[^1].Position;
+        }
         RenderCommittedLayer();
         RenderActiveLayer();
         StateChanged?.Invoke(this, EventArgs.Empty);
