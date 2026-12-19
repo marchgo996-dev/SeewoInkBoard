@@ -2042,6 +2042,9 @@ public partial class MainWindow : Window
         int holdMs = Math.Clamp(_settings.ShapeRecognition.HoldDelayMs, 150, 1500);
         PopHoldDelaySlider.Value = holdMs;
         PopHoldDelayValueText.Text = $"{holdMs}ms";
+        int colorHoldMs = Math.Clamp(_settings.ColorSwatchHoldDelayMs, 250, 1200);
+        PopColorHoldDelaySlider.Value = colorHoldMs;
+        PopColorHoldDelayValueText.Text = $"{colorHoldMs}ms";
         PopChkScribbleErase.IsChecked = _settings.EnableScribbleErase;
         PopScribbleSlider.Value = Math.Clamp(_settings.ScribbleEraseReversals, 2, 10);
         PopScribbleValueText.Text = $"{Math.Clamp(_settings.ScribbleEraseReversals, 2, 10)} 次";
@@ -2187,6 +2190,15 @@ public partial class MainWindow : Window
         ScheduleSettingsSave();
     }
 
+    private void PopColorHoldDelaySlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!_isUiReady) return;
+        int ms = Math.Clamp((int)Math.Round(e.NewValue / 25.0) * 25, 250, 1200);
+        _settings.ColorSwatchHoldDelayMs = ms;
+        PopColorHoldDelayValueText.Text = $"{ms}ms";
+        ScheduleSettingsSave();
+    }
+
     private void BtnLassoEditBox_Click(object sender, RoutedEventArgs e)
     {
         InkCanvas.EnableLassoEditBox();
@@ -2230,15 +2242,14 @@ public partial class MainWindow : Window
         double sh = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
 
         double left = Math.Clamp(sel.Left + (sel.Width - barW) * 0.5, 14, Math.Max(14, sw - barW - 14));
-        // 优先向上偏移（避开顶部旋转按钮与拉杆），上方空间不足时翻转到正下方并避开底部主工具栏
+        // 工具条放在选区下方，优先给上方旋转手柄和套索控制点留出空间
         double topClearance = InkCanvas.HasSelectedStrokes ? 54.0 : 16.0;
-        double topAbove = sel.Top - barH - topClearance;
         double topBelow = sel.Bottom + 16;
         double maxBottomTop = Math.Max(14, sh - barH - 102);
-
-        double top = topAbove >= 14
-            ? Math.Min(topAbove, maxBottomTop)
-            : (topBelow <= maxBottomTop ? topBelow : Math.Clamp(sel.Top + 12, 14, maxBottomTop));
+        double topAbove = sel.Top - barH - Math.Max(88.0, topClearance);
+        double top = topBelow <= maxBottomTop
+            ? topBelow
+            : Math.Clamp(topAbove, 14, maxBottomTop);
 
         LassoBarTranslate.X = left;
         LassoBarTranslate.Y = top;
@@ -2282,9 +2293,11 @@ public partial class MainWindow : Window
     {
         if (sender is Button btn)
         {
+            TouchNumericDrag.SetTouchLongPressDelay(btn, () => _settings.ColorSwatchHoldDelayMs);
             _longPressSwatch = btn;
             _colorLongPressFired = false;
             _colorLongPressTimer.Stop();
+            _colorLongPressTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_settings.ColorSwatchHoldDelayMs, 250, 1200));
             _colorLongPressTimer.Start();
         }
     }
@@ -2320,6 +2333,15 @@ public partial class MainWindow : Window
             string newHex = $"#FF{chosen.R:X2}{chosen.G:X2}{chosen.B:X2}";
             swatch.Tag = newHex;
             swatch.Background = new SolidColorBrush(chosen);
+            if (IsInsideElement(swatch, LassoColorPanel))
+            {
+                int count = InkCanvas.RecolorSelectedStrokes(chosen);
+                LassoColorPanel.Visibility = Visibility.Collapsed;
+                PositionLassoActionBar();
+                if (count > 0)
+                    ShowToast($"已将 {count} 项笔迹改为 {newHex}");
+                return;
+            }
             if (int.TryParse(swatch.Uid, out int qIdx) && qIdx >= 0 && qIdx < 4)
             {
                 EnsureDockQuickColorsList();
@@ -2329,6 +2351,19 @@ public partial class MainWindow : Window
             SettingsPersistence.Save(_settings);
             ShowToast($"已自定义颜色 {newHex}");
         }
+    }
+
+    private static bool IsInsideElement(DependencyObject element, DependencyObject ancestor)
+    {
+        for (DependencyObject? current = element; current != null;
+             current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                 ? VisualTreeHelper.GetParent(current)
+                 : LogicalTreeHelper.GetParent(current))
+        {
+            if (ReferenceEquals(current, ancestor))
+                return true;
+        }
+        return false;
     }
 
     private void ColorSwatch_Click(object sender, RoutedEventArgs e)

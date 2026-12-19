@@ -34,6 +34,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly DispatcherTimer _laserTimer;
     private readonly DispatcherTimer _holdShapeTimer;
+    private readonly DispatcherTimer _zoomAnimationTimer;
+    private double _zoomAnimationStart;
+    private double _zoomAnimationTarget;
+    private double _zoomAnimationStartedAtMs;
+    private Point _zoomAnimationAnchor;
+    private Vector _zoomAnimationStartPan;
+    private Vector _zoomAnimationTargetPan;
     private double _lastLaserRenderMs;
     private double _lastLassoOverlayMs;
     private readonly Dictionary<(string Text, Color Color, int SizeTenths), FormattedText> _formattedTextCache = new();
@@ -560,6 +567,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _holdShapeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         _holdShapeTimer.Tick += OnHoldShapeTimerTick;
+
+        _zoomAnimationTimer = new DispatcherTimer(DispatcherPriority.Render)
+        {
+            Interval = TimeSpan.FromMilliseconds(16)
+        };
+        _zoomAnimationTimer.Tick += OnZoomAnimationTick;
     }
 
     protected override int VisualChildrenCount => _visuals.Count;
@@ -574,6 +587,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void SetPage(WhiteboardPage page)
     {
+        _zoomAnimationTimer.Stop();
         _holdShapeTimer.Stop();
         GeometryTools?.ClearSnapFeedback();
         _activeStroke = null;
@@ -614,6 +628,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void ResetPanOffset()
     {
+        _zoomAnimationTimer.Stop();
         CurrentPage.PanOffset = new Vector(0, 0);
         CurrentPage.ZoomFactor = 1.0;
         ApplyPanTransform();
@@ -621,13 +636,74 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void SetZoom(double newZoom, Point? anchorScreen = null)
     {
+        _zoomAnimationTimer.Stop();
         ApplyZoomAndPan(newZoom, anchorScreen, default);
+    }
+
+    public void AnimateZoomTo(double newZoom, Point? anchorScreen = null, int durationMs = 190)
+    {
+        _zoomAnimationTimer.Stop();
+        _zoomAnimationStart = Math.Clamp(CurrentPage.ZoomFactor, 0.40, EffectiveMaxZoom);
+        _zoomAnimationTarget = Math.Clamp(newZoom, 0.40, EffectiveMaxZoom);
+        _zoomAnimationAnchor = anchorScreen ?? new Point(
+            (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth) * 0.5,
+            (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight) * 0.5);
+        _zoomAnimationStartPan = CurrentPage.PanOffset;
+        Point logicalAtAnchor = new(
+            (_zoomAnimationAnchor.X - _zoomAnimationStartPan.X) / Math.Max(0.40, _zoomAnimationStart),
+            (_zoomAnimationAnchor.Y - _zoomAnimationStartPan.Y) / Math.Max(0.40, _zoomAnimationStart));
+        _zoomAnimationTargetPan = new Vector(
+            _zoomAnimationAnchor.X - logicalAtAnchor.X * _zoomAnimationTarget,
+            _zoomAnimationAnchor.Y - logicalAtAnchor.Y * _zoomAnimationTarget);
+        _zoomAnimationStartedAtMs = _clock.Elapsed.TotalMilliseconds;
+        _zoomAnimationDurationMs = Math.Clamp(durationMs, 100, 500);
+
+        if (Math.Abs(_zoomAnimationTarget - _zoomAnimationStart) < 0.0005)
+            return;
+
+        _zoomAnimationTimer.Start();
+    }
+
+    public void AnimateViewportReset(int durationMs = 190)
+    {
+        _zoomAnimationTimer.Stop();
+        _zoomAnimationStart = Math.Clamp(CurrentPage.ZoomFactor, 0.40, EffectiveMaxZoom);
+        _zoomAnimationTarget = 1.0;
+        _zoomAnimationStartPan = CurrentPage.PanOffset;
+        _zoomAnimationTargetPan = default;
+        _zoomAnimationStartedAtMs = _clock.Elapsed.TotalMilliseconds;
+        _zoomAnimationDurationMs = Math.Clamp(durationMs, 100, 500);
+
+        if (Math.Abs(_zoomAnimationTarget - _zoomAnimationStart) < 0.0005 && _zoomAnimationStartPan.Length < 0.1)
+            return;
+
+        _zoomAnimationTimer.Start();
+    }
+
+    private int _zoomAnimationDurationMs = 190;
+
+    private void OnZoomAnimationTick(object? sender, EventArgs e)
+    {
+        double progress = Math.Clamp(
+            (_clock.Elapsed.TotalMilliseconds - _zoomAnimationStartedAtMs) / _zoomAnimationDurationMs,
+            0.0,
+            1.0);
+        double eased = 1.0 - Math.Pow(1.0 - progress, 3.0);
+        CurrentPage.ZoomFactor = _zoomAnimationStart + (_zoomAnimationTarget - _zoomAnimationStart) * eased;
+        CurrentPage.PanOffset = _zoomAnimationStartPan + (_zoomAnimationTargetPan - _zoomAnimationStartPan) * eased;
+        ApplyPanTransform();
+
+        if (progress >= 1.0)
+            _zoomAnimationTimer.Stop();
     }
 
     private double EffectiveMaxZoom => Math.Clamp(Settings.MaxZoomLimit, 3.5, MaxZoomFactor);
 
     private void ApplyZoomAndPan(double newZoom, Point? anchorScreen, Vector extraPanDelta, bool forceFreePan = true)
     {
+        if (_zoomAnimationTimer.IsEnabled)
+            _zoomAnimationTimer.Stop();
+
         double maxZ = EffectiveMaxZoom;
         double oldZoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, maxZ);
         double clamped = Math.Clamp(newZoom, 0.40, maxZ);

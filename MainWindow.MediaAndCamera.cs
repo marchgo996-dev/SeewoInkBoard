@@ -866,11 +866,7 @@ public partial class MainWindow
     private void BtnCameraZoomReset_Click(object sender, RoutedEventArgs e)
     {
         _cameraZoom = 1.0;
-        InkCanvas.SetZoom(1.0);
-        InkCanvas.ResetPanOffset();
-        CameraPanTransform.X = 0;
-        CameraPanTransform.Y = 0;
-        ApplyCameraTransform();
+        InkCanvas.AnimateViewportReset();
         ShowToast("已重置为自适应 1.0x");
     }
 
@@ -1478,12 +1474,12 @@ public partial class MainWindow
     private void BtnCameraZoomIn_Click(object sender, RoutedEventArgs e)
     {
         double maxZ = Math.Clamp(_settings.MaxZoomLimit, 3.5, SeewoInkCanvas.MaxZoomFactor);
-        InkCanvas.SetZoom(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.25, 2)));
+        InkCanvas.AnimateZoomTo(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.25, 2)));
     }
 
     private void BtnCameraZoomOut_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Max(0.45, Math.Round(InkCanvas.ZoomFactor - 0.25, 2)));
+        InkCanvas.AnimateZoomTo(Math.Max(0.45, Math.Round(InkCanvas.ZoomFactor - 0.25, 2)));
     }
 
     private void ApplyCameraTransform()

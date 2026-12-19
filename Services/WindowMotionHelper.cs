@@ -94,6 +94,18 @@ public static class WindowMotionHelper
     /// </summary>
     public static void AnimateSubPanelFade(UIElement el, int durationMs = 145)
     {
+        if (el is FrameworkElement root)
+        {
+            root.RenderTransformOrigin = new Point(0.5, 0.0);
+            var scale = new ScaleTransform(0.96, 0.96);
+            root.RenderTransform = scale;
+            var duration = TimeSpan.FromMilliseconds(durationMs);
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(0.96, 1.0, duration) { EasingFunction = EaseOutQuart });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(0.96, 1.0, duration) { EasingFunction = EaseOutQuart });
+        }
+
         el.Opacity = 0;
         el.BeginAnimation(UIElement.OpacityProperty,
             new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = EaseOutCubic });

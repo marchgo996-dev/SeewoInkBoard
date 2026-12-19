@@ -755,6 +755,11 @@
                                 <TextBlock x:Name="PopHoldDelayValueText" Text="420ms" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="44" TextAlignment="Right"/>
                                 <Slider x:Name="PopHoldDelaySlider" Minimum="150" Maximum="1500" IsSnapToTickEnabled="True" TickFrequency="10" Value="420" VerticalAlignment="Center" ValueChanged="PopHoldDelaySlider_ValueChanged"/>
                             </DockPanel>
+                            <DockPanel Margin="2,0,2,10">
+                                <TextBlock Text="颜色长按时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                                <TextBlock x:Name="PopColorHoldDelayValueText" Text="550ms" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Width="44" TextAlignment="Right"/>
+                                <Slider x:Name="PopColorHoldDelaySlider" Minimum="250" Maximum="1200" IsSnapToTickEnabled="True" TickFrequency="25" Value="550" VerticalAlignment="Center" ValueChanged="PopColorHoldDelaySlider_ValueChanged"/>
+                            </DockPanel>
                             <DockPanel Margin="2,0,2,6">
                                 <CheckBox x:Name="PopChkScribbleErase" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
                                 <TextBlock Text="涂抹清除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
@@ -2586,15 +2591,15 @@
                             <Rectangle Height="1" Fill="{DynamicResource IcaDividerBrush}" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                 <TextBlock Text="选色" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" Margin="2,0,6,0"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFEF4444" Tag="#FFEF4444" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFF97316" Tag="#FFF97316" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFACC15" Tag="#FFFACC15" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF22C55E" Tag="#FF22C55E" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF38BDF8" Tag="#FF38BDF8" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF3B82F6" Tag="#FF3B82F6" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFC084FC" Tag="#FFC084FC" Click="LassoColorSwatch_Click"/>
-                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF111827" Tag="#FF111827" Click="LassoColorSwatch_Click"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFEF4444" Tag="#FFEF4444" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFF97316" Tag="#FFF97316" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFFACC15" Tag="#FFFACC15" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF22C55E" Tag="#FF22C55E" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF38BDF8" Tag="#FF38BDF8" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF3B82F6" Tag="#FF3B82F6" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FFC084FC" Tag="#FFC084FC" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
+                                <Button Style="{StaticResource ColorSwatchStyle}" Width="24" Height="24" Background="#FF111827" Tag="#FF111827" Click="LassoColorSwatch_Click" PreviewMouseLeftButtonDown="ColorSwatch_PreviewMouseDown" PreviewMouseLeftButtonUp="ColorSwatch_PreviewMouseUp" MouseLeave="ColorSwatch_MouseLeave"/>
                                 <Button Width="26" Height="26" Margin="4,0,0,0" Padding="0" Style="{StaticResource PillButtonStyle}" Click="BtnLassoCustomColor_Click" ToolTip="打开 2D 选色板">
                                     <ic:SymbolIcon Symbol="Color" FontSize="15"/>
                                 </Button>

@@ -307,6 +307,12 @@ public partial class MainWindow
 
     private void LassoColorSwatch_Click(object sender, RoutedEventArgs e)
     {
+        if (_colorLongPressFired)
+        {
+            _colorLongPressFired = false;
+            return;
+        }
+
         if (sender is not Button btn || btn.Tag is not string hex)
             return;
         try

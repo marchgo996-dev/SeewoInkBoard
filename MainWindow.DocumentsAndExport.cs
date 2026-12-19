@@ -697,17 +697,17 @@ public partial class MainWindow
     private void BtnPdfZoomIn_Click(object sender, RoutedEventArgs e)
     {
         double maxZ = Math.Clamp(_settings.MaxZoomLimit * 0.8, 2.8, 5.6);
-        InkCanvas.SetZoom(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
+        InkCanvas.AnimateZoomTo(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnPdfZoomOut_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Max(0.45, Math.Round(InkCanvas.ZoomFactor - 0.15, 2)));
+        InkCanvas.AnimateZoomTo(Math.Max(0.45, Math.Round(InkCanvas.ZoomFactor - 0.15, 2)));
     }
 
     private void BtnPdfZoomReset_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.ResetPanOffset();
+        InkCanvas.AnimateViewportReset();
     }
 
     private void BtnPdfAddPage_Click(object sender, RoutedEventArgs e)
@@ -903,18 +903,18 @@ public partial class MainWindow
     private void BtnA4ZoomIn_Click(object sender, RoutedEventArgs e)
     {
         double maxZ = Math.Clamp(_settings.MaxZoomLimit * 0.8, 2.8, 5.6);
-        InkCanvas.SetZoom(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
+        InkCanvas.AnimateZoomTo(Math.Min(maxZ, Math.Round(InkCanvas.ZoomFactor + 0.15, 2)));
     }
 
     private void BtnA4ZoomOut_Click(object sender, RoutedEventArgs e)
     {
-        InkCanvas.SetZoom(Math.Max(0.40, Math.Round(InkCanvas.ZoomFactor - 0.12, 2)));
+        InkCanvas.AnimateZoomTo(Math.Max(0.40, Math.Round(InkCanvas.ZoomFactor - 0.12, 2)));
     }
 
     private void BtnA4ZoomReset_Click(object sender, RoutedEventArgs e)
     {
         _a4Zoom = 1.0;
-        InkCanvas.ResetPanOffset();
+        InkCanvas.AnimateViewportReset();
     }
 
     private void BtnExitA4Mode_Click(object sender, RoutedEventArgs e)

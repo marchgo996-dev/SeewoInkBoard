@@ -48,7 +48,22 @@ public static class TouchNumericDrag
 
     private static readonly ConditionalWeakTable<Window, Dictionary<int, TouchTapState>> WindowTouchTapStates = new();
     private static readonly ConditionalWeakTable<ButtonBase, StrongBox<long>> ButtonTouchDedupTicks = new();
+    private static readonly ConditionalWeakTable<ButtonBase, Func<int>> TouchLongPressDelays = new();
     private static readonly ConditionalWeakTable<Slider, object> BoundSwipeSliders = new();
+
+    public static void SetTouchLongPressDelay(ButtonBase button, Func<int> delayProvider)
+    {
+        TouchLongPressDelays.Remove(button);
+        TouchLongPressDelays.Add(button, delayProvider);
+    }
+
+    private sealed class TouchSliderDragState
+    {
+        public required Point StartPoint { get; init; }
+        public required double StartValue { get; init; }
+        public bool IsVerticalSwipe { get; set; }
+        public bool HasMoved { get; set; }
+    }
 
     private static void AttachDirectTouchButtonTap(Window window)
     {
@@ -82,8 +97,11 @@ public static class TouchNumericDrag
                 return;
 
             long elapsed = Environment.TickCount64 - state.DownTick;
-            // 超过 390ms 交给长按逻辑处理（如 420ms 色块长按打开选色板）
-            if (elapsed > 390)
+            // 长按色块由控件自己的计时器处理，其余按钮保留原有触控去抖阈值。
+            long longPressThreshold = TouchLongPressDelays.TryGetValue(state.Button, out var delayProvider)
+                ? Math.Clamp(delayProvider(), 250, 1200)
+                : 390;
+            if (elapsed >= longPressThreshold)
                 return;
 
             var btn = state.Button;
@@ -385,6 +403,64 @@ public static class TouchNumericDrag
         Stylus.SetIsPressAndHoldEnabled(slider, false);
         Stylus.SetIsTapFeedbackEnabled(slider, false);
 
+        var activeTouchDrags = new Dictionary<int, TouchSliderDragState>();
+
+        slider.PreviewTouchDown += (_, e) =>
+        {
+            if (activeTouchDrags.Count > 0)
+                return;
+
+            if (!e.TouchDevice.Capture(slider, CaptureMode.SubTree))
+                return;
+
+            Point start = e.GetTouchPoint(slider).Position;
+            activeTouchDrags[e.TouchDevice.Id] = new TouchSliderDragState
+            {
+                StartPoint = start,
+                StartValue = slider.Value
+            };
+
+            e.Handled = true;
+        };
+
+        slider.PreviewTouchMove += (_, e) =>
+        {
+            if (!activeTouchDrags.TryGetValue(e.TouchDevice.Id, out var state))
+                return;
+
+            Point current = e.GetTouchPoint(slider).Position;
+            double dx = Math.Abs(current.X - state.StartPoint.X);
+            double dy = state.StartPoint.Y - current.Y;
+            state.HasMoved |= dx > 3 || Math.Abs(dy) > 3;
+            if (!state.IsVerticalSwipe && Math.Abs(dy) > 10 && Math.Abs(dy) > dx * 1.35)
+                state.IsVerticalSwipe = true;
+
+            if (state.IsVerticalSwipe)
+            {
+                double range = Math.Max(0.001, slider.Maximum - slider.Minimum);
+                SetSliderValue(slider, state.StartValue + (dy / 160.0) * range);
+            }
+            else if (dx > 3)
+            {
+                SetSliderValueFromTouch(slider, current);
+            }
+
+            e.Handled = true;
+        };
+
+        slider.PreviewTouchUp += (_, e) =>
+        {
+            if (activeTouchDrags.Remove(e.TouchDevice.Id, out var state))
+            {
+                if (!state.HasMoved)
+                    SetSliderValueFromTouch(slider, e.GetTouchPoint(slider).Position);
+                e.TouchDevice.Capture(null);
+                e.Handled = true;
+            }
+        };
+
+        slider.LostTouchCapture += (_, e) => activeTouchDrags.Remove(e.TouchDevice.Id);
+
         // 在滑块上支持上下滑动同步调值（上滑增、下滑减），同时保留原本左右拖动
         bool isVerticalSwiping = false;
         Point startPt = default;
@@ -417,6 +493,50 @@ public static class TouchNumericDrag
             }
         };
         slider.PreviewMouseLeftButtonUp += (_, _) => isVerticalSwiping = false;
+    }
+
+    private static void SetSliderValueFromTouch(Slider slider, Point point)
+    {
+        double position;
+        slider.ApplyTemplate();
+        if (slider.Template.FindName("PART_Track", slider) is Track track && track.ActualWidth > 0 && track.ActualHeight > 0)
+        {
+            Rect trackBounds = track.TransformToAncestor(slider).TransformBounds(
+                new Rect(0, 0, track.ActualWidth, track.ActualHeight));
+            double thumbHalfSize = track.Thumb == null
+                ? 0
+                : (slider.Orientation == Orientation.Horizontal ? track.Thumb.ActualWidth : track.Thumb.ActualHeight) * 0.5;
+
+            if (slider.Orientation == Orientation.Horizontal)
+            {
+                double usableWidth = Math.Max(1.0, trackBounds.Width - thumbHalfSize * 2.0);
+                position = (point.X - trackBounds.Left - thumbHalfSize) / usableWidth;
+            }
+            else
+            {
+                double usableHeight = Math.Max(1.0, trackBounds.Height - thumbHalfSize * 2.0);
+                position = (trackBounds.Bottom - thumbHalfSize - point.Y) / usableHeight;
+            }
+        }
+        else
+        {
+            position = slider.Orientation == Orientation.Horizontal
+                ? point.X / Math.Max(1.0, slider.ActualWidth)
+                : 1.0 - point.Y / Math.Max(1.0, slider.ActualHeight);
+        }
+
+        if (slider.IsDirectionReversed)
+            position = 1.0 - position;
+
+        SetSliderValue(slider, slider.Minimum + Math.Clamp(position, 0.0, 1.0) * (slider.Maximum - slider.Minimum));
+    }
+
+    private static void SetSliderValue(Slider slider, double value)
+    {
+        double next = Math.Clamp(value, slider.Minimum, slider.Maximum);
+        if (slider.IsSnapToTickEnabled && slider.TickFrequency > 0)
+            next = slider.Minimum + Math.Round((next - slider.Minimum) / slider.TickFrequency) * slider.TickFrequency;
+        slider.Value = Math.Clamp(next, slider.Minimum, slider.Maximum);
     }
 
     private static void AttachVerticalSwipeToTextBox(TextBox tb)

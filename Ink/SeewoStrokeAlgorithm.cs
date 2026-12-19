@@ -296,21 +296,26 @@ public static class SeewoStrokeAlgorithm
 
         double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
         var fitted = CatmullRomFit(stroke.RawPoints, continuousDebounce);
-        // 激光笔起笔微收锋（GoodNotes 风格：长扫划首端也带灵动笔锋）
-        if (stroke.PenStyle == PenStyle.Laser && fitted.Count >= 4)
+        // 激光笔 & 希沃钢笔起笔自然入锋（激光笔较明显，钢笔微收斜入不鼓圆棒槌）
+        if ((stroke.PenStyle == PenStyle.Laser || stroke.PenStyle == PenStyle.SeewoCalligraphy) && fitted.Count >= 4)
         {
             var cum = new double[fitted.Count];
             for (int i = 1; i < fitted.Count; i++)
                 cum[i] = cum[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
             double totalLen = cum[^1];
-            if (totalLen >= 28.0)
+            bool isLaser = stroke.PenStyle == PenStyle.Laser;
+            double minLen = isLaser ? 28.0 : 18.0;
+            if (totalLen >= minLen)
             {
-                double startTaper = Math.Min(totalLen * 0.12, Math.Max(8.0, stroke.BaseThickness * 2.2));
+                double startTaper = isLaser
+                    ? Math.Min(totalLen * 0.12, Math.Max(8.0, stroke.BaseThickness * 2.2))
+                    : Math.Min(totalLen * 0.09, Math.Max(5.0, stroke.BaseThickness * 1.35));
+                double floorFactor = isLaser ? 0.52 : 0.80;
                 for (int i = 0; i < fitted.Count && cum[i] < startTaper; i++)
                 {
                     double u = cum[i] / startTaper;
                     double smoothU = u * u * (3.0 - 2.0 * u);
-                    double factor = 0.52 + 0.48 * smoothU;
+                    double factor = floorFactor + (1.0 - floorFactor) * smoothU;
                     fitted[i] = fitted[i] with { Radius = Math.Max(0.10, fitted[i].Radius * factor) };
                 }
             }
@@ -421,13 +426,13 @@ public static class SeewoStrokeAlgorithm
             1.0,
             0.4,
             outlinePasses,
-            seewoFountainCaps: stroke.PenStyle == PenStyle.SeewoCalligraphy);
+            seewoFountainCaps: true);
         stroke.CachedGeometry = geo;
         stroke.Bounds = geo?.Bounds ?? Rect.Empty;
     }
 
     /// <summary>
-    /// 按给定半径比例生成与主体笔锋完全同源的变宽闭合矢量轮廓（seewoFountainCaps=true 时参考希沃钢笔采用微斜紧凑起笔与克制顿笔切面，拒绝圆球状笔头）
+    /// 按给定半径比例生成与主体笔锋完全同源的变宽闭合矢量轮廓。主体宽度由压力与速度控制，起止端使用平滑圆弧封帽。
     /// </summary>
     public static Geometry? BuildScaledCalligraphyGeometry(
         List<InkSamplePoint> points,
@@ -451,26 +456,12 @@ public static class SeewoStrokeAlgorithm
                 return ell;
             }
 
-            // 希沃钢笔单点微斜扁平顿点（非纯圆球）
-            const double cosA = 0.8090; // -36°
-            const double sinA = -0.5878;
-            double a = r * 1.12;
-            double b = Math.Max(minRadiusFloor * 0.8, r * 0.68);
-            var c = p.Position;
-            (double lx, double ly)[] oct =
-            [
-                (a, b * 0.42), (a * 0.56, b), (-a * 0.56, b), (-a, b * 0.42),
-                (-a, -b * 0.42), (-a * 0.56, -b), (a * 0.56, -b), (a, -b * 0.42)
-            ];
-            var dotGeo = new StreamGeometry { FillRule = FillRule.Nonzero };
-            using (var ctx = dotGeo.Open())
-            {
-                Point TransformOct((double lx, double ly) pt) =>
-                    new(c.X + pt.lx * cosA - pt.ly * sinA, c.Y + pt.lx * sinA + pt.ly * cosA);
-                ctx.BeginFigure(TransformOct(oct[0]), true, true);
-                for (int i = 1; i < oct.Length; i++)
-                    ctx.LineTo(TransformOct(oct[i]), true, true);
-            }
+            // 希沃钢笔单点：顺滑微倾长圆水滴点（既不硬方也非臃肿纯圆）
+            var dotGeo = new EllipseGeometry(
+                p.Position,
+                r * 1.06,
+                Math.Max(minRadiusFloor * 0.85, r * 0.82),
+                new RotateTransform(-30.0, p.Position.X, p.Position.Y));
             dotGeo.Freeze();
             return dotGeo;
         }
@@ -531,7 +522,7 @@ public static class SeewoStrokeAlgorithm
         var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 16);
         poly.AddRange(smoothLeft);
 
-        // 头部与尾部封帽：希沃钢笔采用紧凑微斜顿挫切面（不鼓圆球）；其它笔型采用流线外凸封帽
+        // 头部与尾部封帽：希沃钢笔采用流线微收椭圆水滴冠（不方也不鼓胖圆球）；其它笔型采用标准半圆封帽
         Point endP = points[n - 1].Position;
         Point endPrev = points[Math.Max(0, n - 3)].Position;
         double endR = Math.Max(smoothR[n - 1] * radiusScale, minRadiusFloor);
@@ -547,13 +538,22 @@ public static class SeewoStrokeAlgorithm
 
             if (endR < bodyRefR * 0.42)
             {
-                poly.Add(new Point(endP.X + etx * (0.55 * endR), endP.Y + ety * (0.55 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.22 * endR) + enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) + eny * (0.42 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.62 * endR), endP.Y + ety * (0.62 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.22 * endR) - enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) - eny * (0.42 * endR)));
             }
             else
             {
-                poly.Add(new Point(endP.X + etx * (0.26 * endR) + enx * (0.74 * endR), endP.Y + ety * (0.26 * endR) + eny * (0.74 * endR)));
-                poly.Add(new Point(endP.X + etx * (0.36 * endR) + enx * (0.08 * endR), endP.Y + ety * (0.36 * endR) + eny * (0.08 * endR)));
-                poly.Add(new Point(endP.X + etx * (0.28 * endR) - enx * (0.74 * endR), endP.Y + ety * (0.28 * endR) - eny * (0.74 * endR)));
+                const int stopSteps = 6;
+                for (int i = 1; i < stopSteps; i++)
+                {
+                    double t = Math.PI / 2.0 - (Math.PI * i) / stopSteps;
+                    double cosT = Math.Max(0.0, Math.Cos(t));
+                    double sinT = Math.Sin(t);
+                    double axial = 0.72 * Math.Pow(cosT, 0.88) * endR;
+                    double lateral = sinT * (1.0 - 0.14 * cosT) * endR;
+                    poly.Add(new Point(endP.X + etx * axial + enx * lateral, endP.Y + ety * axial + eny * lateral));
+                }
             }
         }
         else
@@ -582,9 +582,16 @@ public static class SeewoStrokeAlgorithm
             double sty = Math.Sin(startAngle);
             double snx = -sty;
             double sny = stx;
-            poly.Add(new Point(startP.X - stx * (0.24 * startR) - snx * (0.72 * startR), startP.Y - sty * (0.24 * startR) - sny * (0.72 * startR)));
-            poly.Add(new Point(startP.X - stx * (0.38 * startR) - snx * (0.12 * startR), startP.Y - sty * (0.38 * startR) - sny * (0.12 * startR)));
-            poly.Add(new Point(startP.X - stx * (0.32 * startR) + snx * (0.68 * startR), startP.Y - sty * (0.32 * startR) + sny * (0.68 * startR)));
+            const int startSteps = 6;
+            for (int i = 1; i < startSteps; i++)
+            {
+                double t = -Math.PI / 2.0 + (Math.PI * i) / startSteps;
+                double cosT = Math.Max(0.0, Math.Cos(t));
+                double sinT = Math.Sin(t);
+                double axial = 0.68 * Math.Pow(cosT, 0.88) * startR;
+                double lateral = (sinT * (1.0 - 0.16 * cosT) - 0.06 * cosT) * startR;
+                poly.Add(new Point(startP.X - stx * axial + snx * lateral, startP.Y - sty * axial + sny * lateral));
+            }
         }
         else
         {
