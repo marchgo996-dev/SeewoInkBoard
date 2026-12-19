@@ -548,8 +548,8 @@ public static class SeewoStrokeAlgorithm
                 return ell;
             }
 
-            // 希沃单点：柔和圆润超椭圆点（微倾 -25°，略圆不方）
-            const double exp = 0.875;
+            // 希沃单点：柔和圆润超椭圆点（微倾 -25°，略圆不过方）
+            const double exp = 0.935;
             const double cosA = 0.9063; // -25°
             const double sinA = -0.4226;
             double rx = r * 1.05;
@@ -650,6 +650,26 @@ public static class SeewoStrokeAlgorithm
             Array.Copy(nyArr, tys, n);
         }
 
+        var cumLen = new double[n];
+        for (int i = 1; i < n; i++)
+            cumLen[i] = cumLen[i - 1] + Distance(points[i - 1].Position, points[i].Position);
+        double totalArcLen = cumLen[n - 1];
+
+        // 方向不变书法斜切（WPF Y 轴向下）：
+        // 偏移 = slantRatio * lateral * (tx, ty) —— 不随笔顺反转，确保：
+        //   横笔（→ 或 ←）：上边偏左、下边偏右（上左下右）
+        //   竖笔（↓ 或 ↑）：左边偏低、右边偏高（左低右高）
+        const double calliSlantRatio = 0.24;
+        double startRVal = Math.Max(smoothR[0] * radiusScale, minRadiusFloor);
+        double endRVal = Math.Max(smoothR[n - 1] * radiusScale, minRadiusFloor);
+        double bodyRefRVal = Math.Max(smoothR[Math.Max(0, n - 6)] * radiusScale, minRadiusFloor);
+        bool endIsFastFlick = endRVal < bodyRefRVal * 0.44;
+        double slantLenScale = Math.Clamp(totalArcLen / Math.Max(1.0, 1.4 * (startRVal + endRVal)), 0.0, 1.0);
+        double startSlantRatio = seewoFountainCaps ? calliSlantRatio * slantLenScale : 0.0;
+        double endSlantRatio = (seewoFountainCaps && !endIsFastFlick) ? calliSlantRatio * slantLenScale : 0.0;
+        double blendStartLen = Math.Max(6.0, startRVal * 1.4);
+        double blendEndLen = Math.Max(6.0, endRVal * 1.4);
+
         var leftPts = new List<Point>(n);
         var rightPts = new List<Point>(n);
 
@@ -660,8 +680,14 @@ public static class SeewoStrokeAlgorithm
             var p = points[i].Position;
             double r = Math.Max(smoothR[i] * radiusScale, minRadiusFloor);
 
-            Point lp = new(p.X + nx * r, p.Y + ny * r);
-            Point rp = new(p.X - nx * r, p.Y - ny * r);
+            double wStart = startSlantRatio > 0 ? Math.Clamp(1.0 - cumLen[i] / blendStartLen, 0.0, 1.0) : 0.0;
+            double wEnd = endSlantRatio > 0 ? Math.Clamp(1.0 - (totalArcLen - cumLen[i]) / blendEndLen, 0.0, 1.0) : 0.0;
+            double effSlant = Math.Max(startSlantRatio * wStart, endSlantRatio * wEnd);
+            double slantX = effSlant * r * txs[i];
+            double slantY = effSlant * r * tys[i];
+
+            Point lp = new(p.X + nx * r + slantX, p.Y + ny * r + slantY);
+            Point rp = new(p.X - nx * r - slantX, p.Y - ny * r - slantY);
 
             // 毛笔方润折肩：急弯外侧沿角平分线适度外撑，避免折笔圆成弯通心粉
             if (seewoFountainCaps && i > 0 && i < n - 1)
@@ -726,21 +752,20 @@ public static class SeewoStrokeAlgorithm
         foreach (var pt in smoothLeft)
             AppendUnique(poly, pt);
 
-        // 头部与尾部封帽：希沃参考柔和微圆超椭圆弧度（不过方也非大圆球）；快挑收笔保持锐利；其它笔型标准半圆封帽
+        // 头部与尾部封帽：希沃参考偏圆润微方超椭圆弧度（不过方也非正圆）+ 方向不变书法斜切；快挑收笔保持锐利
         Point endP = points[n - 1].Position;
         Point endPrev = points[Math.Max(0, n - 3)].Position;
-        double endR = Math.Max(smoothR[n - 1] * radiusScale, minRadiusFloor);
+        double endR = endRVal;
         double endAngle = Math.Atan2(endP.Y - endPrev.Y, endP.X - endPrev.X);
 
         if (seewoFountainCaps)
         {
-            double bodyRefR = Math.Max(smoothR[Math.Max(0, n - 6)] * radiusScale, minRadiusFloor);
-            double etx = Math.Cos(endAngle);
-            double ety = Math.Sin(endAngle);
+            double etx = txs[n - 1];
+            double ety = tys[n - 1];
             double enx = -ety;
             double eny = etx;
 
-            if (endR < bodyRefR * 0.44)
+            if (endIsFastFlick)
             {
                 AppendUnique(poly, new Point(endP.X + etx * (0.22 * endR) + enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) + eny * (0.42 * endR)));
                 AppendUnique(poly, new Point(endP.X + etx * (0.62 * endR), endP.Y + ety * (0.62 * endR)));
@@ -749,15 +774,16 @@ public static class SeewoStrokeAlgorithm
             else
             {
                 const int capStepsSq = 6;
-                const double sqExp = 0.875; // 较之前略圆润一点，自然舒展
+                const double sqExp = 0.935; // 再圆润一点，不过方
                 for (int i = 1; i < capStepsSq; i++)
                 {
                     double t = Math.PI / 2.0 - (Math.PI * i) / capStepsSq;
                     double cosT = Math.Max(0.0, Math.Cos(t));
                     double sinT = Math.Sin(t);
-                    double axial = 0.66 * Math.Pow(cosT, sqExp) * endR;
+                    double axial = 0.74 * Math.Pow(cosT, sqExp) * endR;
                     double lateral = Math.Sign(sinT) * Math.Pow(Math.Abs(sinT), sqExp) * endR;
-                    AppendUnique(poly, new Point(endP.X + etx * axial + enx * lateral, endP.Y + ety * axial + eny * lateral));
+                    double slant = endSlantRatio * lateral;
+                    AppendUnique(poly, new Point(endP.X + etx * (axial + slant) + enx * lateral, endP.Y + ety * (axial + slant) + eny * lateral));
                 }
             }
         }
@@ -778,25 +804,26 @@ public static class SeewoStrokeAlgorithm
 
         Point startP = points[0].Position;
         Point startNext = points[Math.Min(n - 1, 2)].Position;
-        double startR = Math.Max(smoothR[0] * radiusScale, minRadiusFloor);
+        double startR = startRVal;
         double startAngle = Math.Atan2(startNext.Y - startP.Y, startNext.X - startP.X);
 
         if (seewoFountainCaps)
         {
-            double stx = Math.Cos(startAngle);
-            double sty = Math.Sin(startAngle);
+            double stx = txs[0];
+            double sty = tys[0];
             double snx = -sty;
             double sny = stx;
             const int capStepsSq = 6;
-            const double sqExp = 0.875;
+            const double sqExp = 0.935;
             for (int i = 1; i < capStepsSq; i++)
             {
                 double t = -Math.PI / 2.0 + (Math.PI * i) / capStepsSq;
                 double cosT = Math.Max(0.0, Math.Cos(t));
                 double sinT = Math.Sin(t);
-                double axial = 0.66 * Math.Pow(cosT, sqExp) * startR;
+                double axial = 0.74 * Math.Pow(cosT, sqExp) * startR;
                 double lateral = Math.Sign(sinT) * Math.Pow(Math.Abs(sinT), sqExp) * startR;
-                AppendUnique(poly, new Point(startP.X - stx * axial + snx * lateral, startP.Y - sty * axial + sny * lateral));
+                double slant = startSlantRatio * lateral;
+                AppendUnique(poly, new Point(startP.X + stx * (-axial + slant) + snx * lateral, startP.Y + sty * (-axial + slant) + sny * lateral));
             }
         }
         else
