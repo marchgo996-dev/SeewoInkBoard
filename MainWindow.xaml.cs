@@ -82,7 +82,20 @@ public partial class MainWindow : Window
     private bool _isPdfScrollMode = true;
     private int _pdfCurrentPageIndex;
     private double _pdfZoom = 1.0;
-    private readonly List<BitmapSource> _pdfPageBitmaps = new();
+    // 所有页（原始 PDF 页 + 当前文档中插入的模板页）的轻量描述；位图仅为可丢弃的按需显示缓存
+    private readonly List<PdfWorkspacePage> _pdfPages = new();
+    // 逻辑页码起点：索引 < 该值的页面为不计页码的卷首页，从该页起重新标为第 1 页
+    private int _pdfFirstNumberedPageIndex;
+    private readonly Dictionary<PdfWorkspacePage, Image> _pdfScrollPageImages = new();
+    private readonly Dictionary<PdfWorkspacePage, Image> _pdfSidebarThumbImages = new();
+    private readonly List<int> _pdfRenderQueue = new();
+    private readonly HashSet<int> _pdfRenderQueued = new();
+    private readonly Queue<PdfWorkspacePage> _pdfThumbQueue = new();
+    private readonly HashSet<PdfWorkspacePage> _pdfThumbRequested = new();
+    private bool _pdfRenderPumpRunning;
+    private bool _pdfThumbPumpRunning;
+    private int _pdfDocumentGeneration;
+    private const int PdfFullBitmapCacheLimit = 24;
     private readonly Dictionary<int, WhiteboardPage> _pdfSingleInkPages = new();
     private readonly WhiteboardPage _pdfScrollInkPage = new();
     private readonly HashSet<int> _pdfManualStarredPages = new();
@@ -93,6 +106,7 @@ public partial class MainWindow : Window
     private bool _isA4ScrollMode;
     private readonly List<BitmapSource> _a4SheetBitmaps = new();
     private readonly List<Color> _a4SheetColors = new();
+    private readonly List<PaperTemplate> _a4SheetTemplates = new();
     private readonly WhiteboardPage _a4ScrollInkPage = new();
     private int _a4CurrentPageIndex;
     private double _a4Zoom = 1.0;

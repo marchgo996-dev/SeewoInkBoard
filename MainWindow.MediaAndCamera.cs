@@ -968,7 +968,7 @@ public partial class MainWindow
             double cw = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
             double ch = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
             Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Colors.White;
-            var specs = new List<PdfExportService.ExportPageSpec>();
+            var specs = new List<PdfExportService.VectorExportPage>();
 
             for (int i = 0; i < exportBitmaps.Count; i++)
             {
@@ -986,11 +986,20 @@ public partial class MainWindow
                 double dispH = bmp.PixelHeight * fitScale;
                 var mapRect = new Rect((cw - dispW) * 0.5, (ch - dispH) * 0.5, dispW, dispH);
 
-                var composited = PdfExportService.CompositePageWithInk(bmp, bg, strokes, cw, ch, mapRect);
-                specs.Add(new PdfExportService.ExportPageSpec { PageBitmap = composited, PdfWidthPt = ptW, PdfHeightPt = ptH });
+                // 照片/扫描增强底图天然是位图，作为图像对象嵌入；其上批注笔迹以矢量路径叠加，不再整页栅格化为 JPEG。
+                specs.Add(new PdfExportService.VectorExportPage
+                {
+                    RasterBackground = bmp,
+                    Template = PaperTemplate.FreeCanvas,
+                    BackgroundColor = bg,
+                    PdfWidthPt = ptW,
+                    PdfHeightPt = ptH,
+                    MapRect = mapRect,
+                    Strokes = strokes
+                });
             }
 
-            PdfExportService.ExportToPdfFile(dlg.FileName, specs);
+            PdfExportService.ExportToPdfFile(dlg.FileName, specs, srcTitle);
             ShowToast(applyScan
                 ? $"已导出扫描增强 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）"
                 : $"已高清导出原图 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）");

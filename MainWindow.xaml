@@ -512,6 +512,10 @@
                 <!-- 底部精简打标区（无套娃卡片，细分隔线过渡） -->
                 <StackPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,9"/>
+                    <Button x:Name="BtnPdfSetFirstPage" Content="将本页设为第一页" Click="BtnPdfSetFirstPage_Click"
+                            Cursor="Hand" FontSize="11.5" FontWeight="SemiBold" Padding="8,6" Margin="0,0,0,8"
+                            HorizontalAlignment="Stretch" Background="{DynamicResource IcaActiveBgBrush}" Foreground="{DynamicResource AccentBrush}" BorderThickness="0"
+                            ToolTip="把当前页重新标记为第 1 页；位于本页之前的页面不编页码，导出 PDF 时同样不显示页码"/>
                     <DockPanel Margin="2,0,2,6">
                         <TextBlock x:Name="PdfSidebarCurrentPageTitle" Text="第 1 页标签" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center"/>
                     </DockPanel>
@@ -1863,7 +1867,7 @@
                                     <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出高清 PDF">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出矢量 PDF（纸张底纹与笔迹均为矢量）">
                                 <StackPanel>
                                     <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="18" HorizontalAlignment="Center"/>
                                     <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -1932,7 +1936,7 @@
                                     <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注的高清 PDF">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注的矢量 PDF（原页保真，笔迹矢量）">
                                 <StackPanel>
                                     <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="18" HorizontalAlignment="Center"/>
                                     <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -1991,7 +1995,7 @@
                                     <TextBlock Text="旋转" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </Button>
-                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出高清 PDF">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出 PDF（照片底图，笔迹矢量）">
                                 <StackPanel>
                                     <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="18" HorizontalAlignment="Center"/>
                                     <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -2222,7 +2226,7 @@
                             </StackPanel>
                         </Button>
 
-                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出高清 PDF">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出 PDF（照片底图，笔迹矢量）">
                             <StackPanel>
                                 <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="17" HorizontalAlignment="Center"/>
                                 <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -2324,7 +2328,7 @@
                                 <TextBlock x:Name="CameraFitLabelRight" Text="自适应" FontSize="9.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Button>
-                        <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出高清 PDF">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPhoneCastPdf_Click" ToolTip="导出 PDF（照片底图，笔迹矢量）">
                             <StackPanel>
                                 <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="17" HorizontalAlignment="Center"/>
                                 <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -2397,7 +2401,7 @@
                             <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注高清 PDF">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注的矢量 PDF（原页保真，笔迹矢量）">
                         <StackPanel>
                             <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="17" HorizontalAlignment="Center"/>
                             <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -2468,7 +2472,7 @@
                             <TextBlock Text="加页" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                         </StackPanel>
                     </Button>
-                    <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注高清 PDF">
+                            <Button Style="{StaticResource IcaDockButtonStyle}" Click="BtnExportPdf_Click" ToolTip="导出带批注的矢量 PDF（原页保真，笔迹矢量）">
                         <StackPanel>
                             <ic:SymbolIcon Symbol="ArrowExportUp" FontSize="17" HorizontalAlignment="Center"/>
                             <TextBlock Text="导出" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
@@ -2803,4 +2807,3 @@
         </Canvas>
     </Grid>
 </Window>
-

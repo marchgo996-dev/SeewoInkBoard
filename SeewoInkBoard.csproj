@@ -24,6 +24,7 @@
   <ItemGroup>
     <PackageReference Include="FlashCap" Version="1.14.0" />
     <PackageReference Include="FluentIcons.Wpf" Version="2.1.345" />
+    <PackageReference Include="PDFsharp" Version="6.2.4" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
   </ItemGroup>
 
