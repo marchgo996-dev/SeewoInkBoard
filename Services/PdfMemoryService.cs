@@ -71,7 +71,7 @@ public static class PdfMemoryService
     }
 
     /// <summary>读取与当前 PDF 页数兼容的记忆；无档案/损坏/源文件页数已变化时返回 null。</summary>
-    public static PdfMemorySnapshot? Load(string pdfPath, int currentSourcePageCount)
+    public static PdfMemorySnapshot? Load(string pdfPath, int currentSourcePageCount, bool requireMatchingFileIdentity = false)
     {
         try
         {
@@ -84,6 +84,13 @@ public static class PdfMemoryService
                 return null;
             if (snapshot.SourcePageCount != currentSourcePageCount || currentSourcePageCount <= 0)
                 return null;
+            if (requireMatchingFileIdentity)
+            {
+                // 覆盖保存同名导出 PDF 后，旧文件留下的记忆必须失效；文件大小与最后写入时间都一致才视为本次导出的新鲜记忆。
+                var fi = new FileInfo(pdfPath);
+                if (!fi.Exists || snapshot.SourceLength != fi.Length || snapshot.SourceLastWriteUtcTicks != fi.LastWriteTimeUtc.Ticks)
+                    return null;
+            }
             snapshot.ManualStarredPages ??= new();
             snapshot.PageTags ??= new();
             snapshot.WorkspacePages ??= new();

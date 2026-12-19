@@ -50,7 +50,27 @@ public partial class MainWindow
 
             ShowToast("正在加载 PDF 讲义...");
             _pdfService ??= new PdfDocumentService();
-            bool ok = await _pdfService.LoadAsync(filePath);
+            // 若打开的是 InkFlow 自己导出的可编辑 PDF：提取内嵌干净底稿供屏幕渲染/再次导出，批注由内嵌工程还原为活笔迹。
+            PdfEditableProject? embeddedProject = null;
+            string renderContentPath = filePath;
+            string exportSourcePath = filePath;
+            if (PdfProjectEmbedService.TryReadExportedProject(filePath, out var embedded, out var embeddedBaseBytes) &&
+                embedded != null && embeddedBaseBytes != null)
+            {
+                try
+                {
+                    renderContentPath = PdfProjectEmbedService.WriteExtractedBase(embeddedBaseBytes, filePath);
+                    exportSourcePath = renderContentPath;
+                    embeddedProject = embedded;
+                }
+                catch
+                {
+                    renderContentPath = filePath;
+                    exportSourcePath = filePath;
+                    embeddedProject = null;
+                }
+            }
+            bool ok = await _pdfService.LoadAsync(filePath, renderContentPath);
             if (!ok)
             {
                 ThemedMessageBox.Show(this, "该 PDF 文件没有可显示的页面。", "PDF 加载提示", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -62,6 +82,7 @@ public partial class MainWindow
             _isPdfMemoryReady = false;
             _pdfDocumentGeneration++;
             _hasPdfLoaded = true;
+            _pdfExportSourcePath = exportSourcePath;
             _isA4ScrollMode = false;
             A4ControlBar.Visibility = Visibility.Collapsed;
             _isPdfScrollMode = _settings.PdfDefaultScrollMode;
@@ -99,7 +120,24 @@ public partial class MainWindow
             }
 
             // 尝试恢复该 PDF 专属记忆：星标、标签、第一页起点、插入页结构以及可编辑的原生笔迹。
-            bool memoryRestored = TryRestorePdfMemory(filePath, total, originalPages, out int restoredStrokeCount);
+            // 导出 PDF 优先采用与该导出文件大小/修改时间完全匹配的新鲜记忆（导出后在 InkFlow 中继续编辑的内容）；
+            // 没有新鲜记忆时，直接使用 PDF 内嵌的可编辑工程还原批注。
+            bool memoryRestored;
+            bool restoredFromExportProject = false;
+            int restoredStrokeCount;
+            if (embeddedProject != null)
+            {
+                memoryRestored = TryRestorePdfMemory(filePath, total, originalPages, out restoredStrokeCount, requireFreshFileIdentity: true);
+                if (!memoryRestored)
+                {
+                    memoryRestored = TryRestoreEmbeddedExportedProject(embeddedProject, total, originalPages, out restoredStrokeCount);
+                    restoredFromExportProject = memoryRestored;
+                }
+            }
+            else
+            {
+                memoryRestored = TryRestorePdfMemory(filePath, total, originalPages, out restoredStrokeCount);
+            }
             int restoredStars = _pdfManualStarredPages.Count;
             if (!memoryRestored)
             {
@@ -135,7 +173,9 @@ public partial class MainWindow
                 SyncPdfAutoStarsFromInk(silent: true);
                 UpdatePdfIndicator();
             }
-            if (memoryRestored && (restoredStrokeCount > 0 || restoredStars > 0 || _pdfFirstNumberedPageIndex > 0))
+            if (restoredFromExportProject)
+                ShowToast($"已打开导出的可编辑 PDF：{_pdfPages.Count} 页 · 原批注 {restoredStrokeCount} 条已还原为可继续擦除/编辑的活笔迹");
+            else if (memoryRestored && (restoredStrokeCount > 0 || restoredStars > 0 || _pdfFirstNumberedPageIndex > 0))
                 ShowToast($"已打开 PDF 并恢复记忆（{_pdfPages.Count} 页 · {restoredStrokeCount} 条可编辑笔迹 · {restoredStars} 个星标 · 第一页第 {_pdfFirstNumberedPageIndex + 1} 张）");
             else
                 ShowToast($"已打开 PDF（共 {_pdfPages.Count} 页，{(_isPdfScrollMode ? "连续滚动模式，滚轮/双指即可上下翻阅" : "单页翻页模式")}）");
@@ -1085,6 +1125,7 @@ public partial class MainWindow
         string? savedPdfInk = InkArchiveService.ArchiveSnapshot("pdf", pdfInkToSave);
 
         _hasPdfLoaded = false;
+        _pdfExportSourcePath = string.Empty;
         _pdfDocumentGeneration++;
         InkCanvas.IsScrollDocumentActive = _isA4ScrollMode;
         _pdfService?.Close();
@@ -1553,7 +1594,7 @@ public partial class MainWindow
                 {
                     specs.Add(new PdfExportService.VectorExportPage
                     {
-                        SourcePdfPath = _pdfService!.FilePath,
+                        SourcePdfPath = string.IsNullOrWhiteSpace(_pdfExportSourcePath) ? _pdfService!.FilePath : _pdfExportSourcePath,
                         SourcePageIndex = model.OriginalPageIndex,
                         MapRect = mapRect,
                         Strokes = strokes,
@@ -1688,8 +1729,19 @@ public partial class MainWindow
         try
         {
             var specs = BuildCurrentExportPdfSpecs(out string title);
-            PdfExportService.ExportToPdfFile(dlg.FileName, specs, title);
-            ShowToast($"已导出矢量 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）");
+            var editableSnapshot = _hasPdfLoaded && _isPdfMemoryReady ? BuildCurrentPdfMemorySnapshot() : null;
+            if (editableSnapshot != null)
+            {
+                editableSnapshot.SourcePath = dlg.FileName;
+                var project = new PdfEditableProject { Title = title, Memory = editableSnapshot };
+                PdfExportService.ExportEditableProjectToFile(dlg.FileName, specs, title, project);
+                ShowToast($"已导出可编辑矢量 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（{specs.Count} 页，再次打开原批注仍可编辑）");
+            }
+            else
+            {
+                PdfExportService.ExportToPdfFile(dlg.FileName, specs, title);
+                ShowToast($"已导出矢量 PDF：{System.IO.Path.GetFileName(dlg.FileName)}（共 {specs.Count} 页）");
+            }
         }
         catch (Exception ex)
         {

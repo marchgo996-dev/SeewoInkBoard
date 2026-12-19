@@ -25,10 +25,12 @@ public sealed class PdfDocumentService
     public int PageCount => (int)(_doc?.PageCount ?? 0);
     public bool IsLoaded => _doc != null && PageCount > 0;
 
-    public async Task<bool> LoadAsync(string filePath)
+    public async Task<bool> LoadAsync(string filePath, string? renderContentFilePath = null)
     {
         Close();
-        var file = await StorageFile.GetFileFromPathAsync(filePath);
+        // 对 InkFlow 导出的可编辑 PDF：对外身份仍是用户打开的导出文件，实际屏幕渲染使用内嵌提取的干净底稿，批注由记忆层恢复为活墨迹。
+        string actualContentPath = string.IsNullOrWhiteSpace(renderContentFilePath) ? filePath : renderContentFilePath;
+        var file = await StorageFile.GetFileFromPathAsync(actualContentPath);
         _doc = await PdfDocument.LoadFromFileAsync(file);
         FilePath = filePath;
         return PageCount > 0;

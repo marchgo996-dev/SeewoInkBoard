@@ -19,6 +19,8 @@ namespace SeewoInkBoard.Services;
 /// </summary>
 public static class PdfExportService
 {
+    public sealed record PdfEmbeddedAttachment(string Name, byte[] Data);
+
     /// <summary>
     /// 导出文档中的一页矢量描述。
     /// </summary>
@@ -132,16 +134,36 @@ public static class PdfExportService
         return ms.ToArray();
     }
 
-    public static void ExportToPdfFile(string filePath, IReadOnlyList<VectorExportPage> pages, string? title = null)
+    public static void ExportToPdfFile(string filePath, IReadOnlyList<VectorExportPage> pages, string? title = null, IReadOnlyList<PdfEmbeddedAttachment>? attachments = null)
     {
         if (pages.Count == 0)
             throw new InvalidOperationException("没有可导出的页面。");
 
-        byte[] bytes = ExportToPdfBytes(pages, title);
+        byte[] bytes = ExportToPdfBytes(pages, title, includeAnnotations: true, attachments);
         File.WriteAllBytes(filePath, bytes);
     }
 
-    public static byte[] ExportToPdfBytes(IReadOnlyList<VectorExportPage> pages, string? title = null)
+    /// <summary>
+    /// 导出可再次编辑的 PDF：最终文件含完整矢量批注 + 内嵌干净底稿与归一化批注工程。
+    /// 其它阅读器看到完整批注；InkFlow 再次打开时自动还原为可擦除/移动的原生活笔迹。
+    /// </summary>
+    public static void ExportEditableProjectToFile(string filePath, IReadOnlyList<VectorExportPage> pages, string? title, PdfEditableProject project)
+    {
+        if (pages.Count == 0)
+            throw new InvalidOperationException("没有可导出的页面。");
+        // 先构建不含任何批注/页码的干净矢量底稿，作为再次打开时的真实页面背景。
+        byte[] basePdf = ExportToPdfBytes(pages, title, includeAnnotations: false, attachments: null);
+        byte[] metaJson = PdfProjectEmbedService.SerializeProject(project);
+        var attachments = new List<PdfEmbeddedAttachment>
+        {
+            new(PdfProjectEmbedService.BaseEntryName, basePdf),
+            new(PdfProjectEmbedService.MetadataEntryName, metaJson)
+        };
+        byte[] finalPdf = ExportToPdfBytes(pages, title, includeAnnotations: true, attachments);
+        File.WriteAllBytes(filePath, finalPdf);
+    }
+
+    public static byte[] ExportToPdfBytes(IReadOnlyList<VectorExportPage> pages, string? title = null, bool includeAnnotations = true, IReadOnlyList<PdfEmbeddedAttachment>? attachments = null)
     {
         if (pages.Count == 0)
             throw new InvalidOperationException("没有可导出的页面。");
@@ -194,25 +216,37 @@ public static class PdfExportService
                             DrawVectorPaper(gfx, pw, ph, spec.Template, spec.BackgroundColor);
                     }
 
-                    // 笔迹永远以矢量路径叠加（即使底图是展台照片，笔迹层仍是矢量）。
-                    if (spec.IsOriginalPdfPage)
+                    if (includeAnnotations)
                     {
-                        // 原页可能带 /Rotate（横置扫描件等）：XGraphics 的坐标基于未旋转的原始 MediaBox，
-                        // 而画布显示与批注坐标基于旋转后的页面，因此需按 /Rotate 逆变换后追加。
-                        int rotation = ((page.Rotate % 360) + 360) % 360;
-                        double unrotatedW = pw, unrotatedH = ph;
-                        double displayW = rotation is 90 or 270 ? unrotatedH : unrotatedW;
-                        double displayH = rotation is 90 or 270 ? unrotatedW : unrotatedH;
-                        PdfVectorInkRenderer.DrawStrokes(gfx, spec.Strokes, spec.MapRect, displayW, displayH, rotation, unrotatedW, unrotatedH);
-                        if (spec.PrintedPageNumber is int rotatedNumber)
-                            PdfVectorInkRenderer.DrawPageNumber(gfx, rotatedNumber, displayW, displayH, spec.PageNumberColor, rotation, unrotatedW, unrotatedH);
+                        // 笔迹永远以矢量路径叠加（即使底图是展台照片，笔迹层仍是矢量）。
+                        if (spec.IsOriginalPdfPage)
+                        {
+                            // 原页可能带 /Rotate（横置扫描件等）：XGraphics 的坐标基于未旋转的原始 MediaBox，
+                            // 而画布显示与批注坐标基于旋转后的页面，因此需按 /Rotate 逆变换后追加。
+                            int rotation = ((page.Rotate % 360) + 360) % 360;
+                            double unrotatedW = pw, unrotatedH = ph;
+                            double displayW = rotation is 90 or 270 ? unrotatedH : unrotatedW;
+                            double displayH = rotation is 90 or 270 ? unrotatedW : unrotatedH;
+                            PdfVectorInkRenderer.DrawStrokes(gfx, spec.Strokes, spec.MapRect, displayW, displayH, rotation, unrotatedW, unrotatedH);
+                            if (spec.PrintedPageNumber is int rotatedNumber)
+                                PdfVectorInkRenderer.DrawPageNumber(gfx, rotatedNumber, displayW, displayH, spec.PageNumberColor, rotation, unrotatedW, unrotatedH);
+                        }
+                        else
+                        {
+                            PdfVectorInkRenderer.DrawStrokes(gfx, spec.Strokes, spec.MapRect, pw, ph);
+                            if (spec.PrintedPageNumber is int number)
+                                PdfVectorInkRenderer.DrawPageNumber(gfx, number, pw, ph, spec.PageNumberColor);
+                        }
                     }
-                    else
-                    {
-                        PdfVectorInkRenderer.DrawStrokes(gfx, spec.Strokes, spec.MapRect, pw, ph);
-                        if (spec.PrintedPageNumber is int number)
-                            PdfVectorInkRenderer.DrawPageNumber(gfx, number, pw, ph, spec.PageNumberColor);
-                    }
+                }
+            }
+
+            if (attachments != null)
+            {
+                foreach (var attachment in attachments)
+                {
+                    using var payload = new MemoryStream(attachment.Data, writable: false);
+                    output.AddEmbeddedFile(attachment.Name, payload);
                 }
             }
 

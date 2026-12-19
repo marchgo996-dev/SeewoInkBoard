@@ -83,6 +83,8 @@ public partial class MainWindow : Window
     private bool _isPdfScrollMode = true;
     private int _pdfCurrentPageIndex;
     private double _pdfZoom = 1.0;
+    /// <summary>矢量导出时实际导入的干净底稿路径：普通 PDF 即原文件；InkFlow 导出的可编辑 PDF 为内嵌提取的底稿。</summary>
+    private string _pdfExportSourcePath = string.Empty;
     // 所有页（原始 PDF 页 + 当前文档中插入的模板页）的轻量描述；位图仅为可丢弃的按需显示缓存
     private readonly List<PdfWorkspacePage> _pdfPages = new();
     // 逻辑页码起点：索引 < 该值的页面为不计页码的卷首页，从该页起重新标为第 1 页

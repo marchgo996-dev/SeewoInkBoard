@@ -31,15 +31,14 @@ public partial class MainWindow
         _pdfMemorySaveTimer.Start();
     }
 
-    /// <summary>立即把当前 PDF 的星标、标签、首页起点、插入页与全部可编辑笔迹写入该文档专属记忆档案。</summary>
-    private void SavePdfMemoryNow()
+    /// <summary>构建当前 PDF 工作区的完整可编辑快照（星标、标签、首页起点、插入页结构、归一化原生笔迹）；记忆落盘与导出内嵌工程共用。</summary>
+    private PdfMemoryService.PdfMemorySnapshot? BuildCurrentPdfMemorySnapshot()
     {
-        _pdfMemorySaveTimer?.Stop();
         if (!_hasPdfLoaded || !_isPdfMemoryReady || _pdfService == null || _pdfPages.Count == 0)
-            return;
+            return null;
         string sourcePath = _pdfService.FilePath;
         if (string.IsNullOrWhiteSpace(sourcePath))
-            return;
+            return null;
 
         try
         {
@@ -133,20 +132,30 @@ public partial class MainWindow
                     snapshot.SingleInk.Add(new PdfMemoryService.PdfMemoryInkPage { PageIndex = kv.Key, Strokes = list });
             }
 
-            if (PdfMemoryService.Save(sourcePath, snapshot))
-                _isPdfMemoryDirty = false;
+            return snapshot;
         }
-        catch { }
+        catch { return null; }
+    }
+
+    /// <summary>立即把当前 PDF 的星标、标签、首页起点、插入页与全部可编辑笔迹写入该文档专属记忆档案。</summary>
+    private void SavePdfMemoryNow()
+    {
+        _pdfMemorySaveTimer?.Stop();
+        var snapshot = BuildCurrentPdfMemorySnapshot();
+        if (snapshot == null)
+            return;
+        if (PdfMemoryService.Save(snapshot.SourcePath, snapshot))
+            _isPdfMemoryDirty = false;
     }
 
     /// <summary>
     /// 在已加载原 PDF 页信息后调用：若存在页数兼容的记忆档案，恢复插入页结构、星标、标签、首页起点及两种模式笔迹。
     /// 笔迹重建为普通 InkStrokeData 并直接加入画布页面，因此恢复后就是可继续编辑的原生笔迹。
     /// </summary>
-    private bool TryRestorePdfMemory(string filePath, int sourcePageCount, List<PdfWorkspacePage> originalPages, out int restoredStrokeCount)
+    private bool TryRestorePdfMemory(string filePath, int sourcePageCount, List<PdfWorkspacePage> originalPages, out int restoredStrokeCount, bool requireFreshFileIdentity = false)
     {
         restoredStrokeCount = 0;
-        var snapshot = PdfMemoryService.Load(filePath, sourcePageCount);
+        var snapshot = PdfMemoryService.Load(filePath, sourcePageCount, requireFreshFileIdentity);
         if (snapshot == null)
             return false;
 
@@ -279,6 +288,79 @@ public partial class MainWindow
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// 打开 InkFlow 导出的 PDF：从内嵌工程恢复为活墨迹。底稿由内嵌干净 PDF 提供（_pdfPages 每页对应底稿原始页），
+    /// 这里把归一化笔迹、星标、标签、首页起点恢复到当前窗口布局，之后可继续擦除/移动/再导出。
+    /// </summary>
+    private bool TryRestoreEmbeddedExportedProject(PdfEditableProject project, int basePageCount, List<PdfWorkspacePage> basePages, out int restoredStrokeCount)
+    {
+        restoredStrokeCount = 0;
+        var snapshot = project.Memory;
+        if (snapshot == null || basePageCount <= 0 || basePages.Count != basePageCount)
+            return false;
+        try
+        {
+            _pdfPages.Clear();
+            _pdfPages.AddRange(basePages);
+            int count = _pdfPages.Count;
+            _isPdfScrollMode = snapshot.WasScrollMode;
+            _pdfFirstNumberedPageIndex = Math.Clamp(snapshot.FirstNumberedPageIndex, 0, Math.Max(0, count - 1));
+            _pdfCurrentPageIndex = 0;
+            foreach (int star in snapshot.ManualStarredPages)
+                if (star >= 0 && star < count)
+                    _pdfManualStarredPages.Add(star);
+            foreach (var kv in snapshot.PageTags)
+                if (kv.Key >= 0 && kv.Key < count && kv.Value is { Count: > 0 })
+                    _pdfPageTags[kv.Key] = kv.Value.Where(t => !string.IsNullOrWhiteSpace(t)).Distinct().ToList();
+
+            var scrollRects = GetPdfScrollLogicalRectsForMemory();
+            foreach (var inkPage in snapshot.ScrollInk)
+            {
+                if (inkPage == null || inkPage.PageIndex < 0 || inkPage.PageIndex >= scrollRects.Count || inkPage.Strokes == null)
+                    continue;
+                Rect rect = scrollRects[inkPage.PageIndex];
+                foreach (var dto in inkPage.Strokes)
+                {
+                    if (dto == null) continue;
+                    try
+                    {
+                        PdfMemoryService.DenormalizeStroke(dto, rect);
+                        var stroke = InkArchiveService.FromStrokeDto(dto);
+                        if (stroke != null)
+                        {
+                            _pdfScrollInkPage.Strokes.Add(stroke);
+                            restoredStrokeCount++;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            foreach (var inkPage in snapshot.SingleInk)
+            {
+                if (inkPage == null || inkPage.PageIndex < 0 || inkPage.PageIndex >= count || inkPage.Strokes == null)
+                    continue;
+                Rect rect = GetPdfSingleLogicalRectForMemory(inkPage.PageIndex);
+                foreach (var dto in inkPage.Strokes)
+                {
+                    if (dto == null) continue;
+                    try
+                    {
+                        PdfMemoryService.DenormalizeStroke(dto, rect);
+                        var stroke = InkArchiveService.FromStrokeDto(dto);
+                        if (stroke != null)
+                        {
+                            GetOrCreatePdfSinglePage(inkPage.PageIndex).Strokes.Add(stroke);
+                            restoredStrokeCount++;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return true;
+        }
+        catch { return false; }
     }
 
     private List<Rect> GetPdfScrollLogicalRectsForMemory()
