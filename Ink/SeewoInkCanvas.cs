@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -2117,7 +2117,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         double pressure = pts.Count > 0 ? pts[0].PressureFactor : 0.5;
         BeginInput(SnapAndToLogical(rawScreen, true), pressure);
-        CaptureStylus();
+        // 三点圆是逐点点击工具：每次落笔只记录一个点，不捕获/不保持持续输入，避免抬笔后仍被笔捕获而“停不下来”。
+        if (ToolMode != ToolMode.ShapeThreePointCircle)
+            CaptureStylus();
         e.Handled = true;
     }
 
@@ -2189,7 +2191,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         if (!IsAnyInputActive)
+        {
+            if (ToolMode == ToolMode.ShapeThreePointCircle)
+            {
+                ReleaseStylusCapture();
+                e.Handled = true;
+            }
             return;
+        }
 
         EndInput();
         ReleaseStylusCapture();
@@ -2274,7 +2283,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        BeginInput(SnapAndToLogical(e.GetPosition(this), true), 0.5);
+        Point clickPos = SnapAndToLogical(e.GetPosition(this), true);
+        if (ToolMode == ToolMode.ShapeThreePointCircle)
+        {
+            // 逐点点击：每次按下只落一个点并立即结束本次输入，不调用 CaptureMouse，不进入连续笔迹状态。
+            BeginInput(clickPos, 0.5);
+            if (IsMouseCaptured)
+                ReleaseMouseCapture();
+            e.Handled = true;
+            return;
+        }
+        BeginInput(clickPos, 0.5);
         CaptureMouse();
         e.Handled = true;
     }
@@ -2367,7 +2386,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         if (!IsAnyInputActive)
+        {
+            if (ToolMode == ToolMode.ShapeThreePointCircle || IsMouseCaptured)
+            {
+                ReleaseMouseCapture();
+                e.Handled = true;
+            }
             return;
+        }
 
         EndInput();
         ReleaseMouseCapture();

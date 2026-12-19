@@ -1382,6 +1382,19 @@ public partial class MainWindow
         _countdownWindow.Show();
     }
 
+    private void BtnOpenFlipClock_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (_flipClockWindow != null && _flipClockWindow.IsLoaded)
+        {
+            _flipClockWindow.Activate();
+            return;
+        }
+        _flipClockWindow = new FlipClockWindow { Owner = this };
+        _flipClockWindow.Closed += (_, _) => _flipClockWindow = null;
+        _flipClockWindow.Show();
+    }
+
     private void BtnOpenScoreboard_Click(object sender, RoutedEventArgs e)
     {
         CloseAllPopovers();

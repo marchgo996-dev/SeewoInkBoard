@@ -424,6 +424,8 @@ public sealed class AppSettings
     public bool EnablePalmGroupDetection { get; set; } = true;
     public bool EnablePptSync { get; set; } = true;
     public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
+    /// <summary>自动查杀希沃品课（Pinco）相关进程树，防止抢占屏幕批注与课堂声音</summary>
+    public bool AutoKillSeewoPincoProcess { get; set; } = true;
     /// <summary>检测到希沃白板 (EasiNote) 打开时自动接管并切换至本白板</summary>
     public bool AutoReplaceSeewoWhiteboard { get; set; } = true;
     /// <summary>检测到希沃展台 (EasiCamera) 打开时自动接管并开启本展台</summary>

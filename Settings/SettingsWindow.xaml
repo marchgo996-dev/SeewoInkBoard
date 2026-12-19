@@ -1,4 +1,4 @@
-﻿<Window x:Class="SeewoInkBoard.Settings.SettingsWindow"
+<Window x:Class="SeewoInkBoard.Settings.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:ic="clr-namespace:FluentIcons.Wpf;assembly=FluentIcons.Wpf"
@@ -1311,6 +1311,13 @@
                                         <StackPanel>
                                             <TextBlock Text="每次启动将希沃品课批注接管为本工具" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="开启后每次启动自动后台监听：在希沃品课点开批注时，自动隐藏品课自带批注并切换为本工具批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkAutoKillPinco" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="自动查杀希沃品课（Pinco）进程" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="后台持续检测，一旦发现品课或品课批注相关进程立即强制结束整个进程树，防止抢占批注；默认开启" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">

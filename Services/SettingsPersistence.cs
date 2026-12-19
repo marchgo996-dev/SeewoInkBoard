@@ -73,6 +73,7 @@ public static class SettingsPersistence
         public bool EnablePalmGroupDetection { get; set; } = true;
         public bool EnablePptSync { get; set; } = true;
         public bool AutoCloseSeewoPincoAnnotation { get; set; } = false;
+        public bool AutoKillSeewoPincoProcess { get; set; } = true;
         public bool AutoReplaceSeewoWhiteboard { get; set; } = true;
         public bool AutoReplaceSeewoCamera { get; set; } = true;
         public bool EnableMultiUserInk { get; set; } = true;
@@ -193,6 +194,7 @@ public static class SettingsPersistence
         settings.EnablePalmGroupDetection = dto.EnablePalmGroupDetection;
         settings.EnablePptSync = dto.EnablePptSync;
         settings.AutoCloseSeewoPincoAnnotation = dto.AutoCloseSeewoPincoAnnotation;
+        settings.AutoKillSeewoPincoProcess = dto.AutoKillSeewoPincoProcess;
         settings.AutoReplaceSeewoWhiteboard = dto.AutoReplaceSeewoWhiteboard;
         settings.AutoReplaceSeewoCamera = dto.AutoReplaceSeewoCamera;
         settings.EnableMultiUserInk = dto.EnableMultiUserInk;
@@ -301,6 +303,7 @@ public static class SettingsPersistence
                 EnablePalmGroupDetection = settings.EnablePalmGroupDetection,
                 EnablePptSync = settings.EnablePptSync,
                 AutoCloseSeewoPincoAnnotation = settings.AutoCloseSeewoPincoAnnotation,
+                AutoKillSeewoPincoProcess = settings.AutoKillSeewoPincoProcess,
                 AutoReplaceSeewoWhiteboard = settings.AutoReplaceSeewoWhiteboard,
                 AutoReplaceSeewoCamera = settings.AutoReplaceSeewoCamera,
                 EnableMultiUserInk = settings.EnableMultiUserInk,

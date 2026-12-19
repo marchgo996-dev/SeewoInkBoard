@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Media;
@@ -47,7 +48,7 @@ public static class InkArchiveService
         public List<StrokeDto> Strokes { get; set; } = new();
     }
 
-    private sealed class StrokeDto
+    public sealed class StrokeDto
     {
         public string ColorHex { get; set; } = "#FFEF4444";
         public double BaseThickness { get; set; } = 6.5;
@@ -63,6 +64,9 @@ public static class InkArchiveService
         public bool IsCustomPathClosed { get; set; }
         public bool IsRecognizedPerfectCircle { get; set; }
         public bool ShowCircleCenterO { get; set; }
+        public bool ShowAxesPositiveDirection { get; set; } = true;
+        public AxesTickMode AxesTickMode { get; set; }
+        public double AxesPxPerUnit { get; set; }
         public double AxesOriginRatioX { get; set; } = 0.5;
         public double AxesOriginRatioY { get; set; } = 0.5;
         public double AxesXMin { get; set; } = -10.0;
@@ -72,7 +76,11 @@ public static class InkArchiveService
         public string? FillColorHex { get; set; }
         public byte FillAlpha { get; set; } = 96;
         public double StickerRotationDeg { get; set; }
+        public bool StickerFlipX { get; set; }
+        public bool StickerFlipY { get; set; }
         public string? StickerPngBase64 { get; set; }
+        /// <summary>矢量切分橡皮擦后产生的无采样点布尔轮廓（WPF PathGeometry 路径数据），用于记忆恢复后继续编辑。</summary>
+        public string? GeometryPathData { get; set; }
         public List<double[]> Points { get; set; } = new();
         public List<double[]>? CustomPath { get; set; }
     }
@@ -239,7 +247,7 @@ public static class InkArchiveService
         return page;
     }
 
-    private static StrokeDto ToStrokeDto(InkStrokeData st)
+    internal static StrokeDto ToStrokeDto(InkStrokeData st)
     {
         var dto = new StrokeDto
         {
@@ -257,6 +265,9 @@ public static class InkArchiveService
             IsCustomPathClosed = st.IsCustomPathClosed,
             IsRecognizedPerfectCircle = st.IsRecognizedPerfectCircle,
             ShowCircleCenterO = st.ShowCircleCenterO,
+            ShowAxesPositiveDirection = st.ShowAxesPositiveDirection,
+            AxesTickMode = st.AxesTickMode,
+            AxesPxPerUnit = st.AxesPxPerUnit,
             AxesOriginRatioX = st.AxesOriginRatioX,
             AxesOriginRatioY = st.AxesOriginRatioY,
             AxesXMin = st.AxesXMin,
@@ -265,7 +276,9 @@ public static class InkArchiveService
             AxesYMax = st.AxesYMax,
             FillColorHex = st.FillColor.HasValue ? ColorToHex(st.FillColor.Value) : null,
             FillAlpha = st.FillAlpha,
-            StickerRotationDeg = st.StickerRotationDeg
+            StickerRotationDeg = st.StickerRotationDeg,
+            StickerFlipX = st.StickerFlipX,
+            StickerFlipY = st.StickerFlipY
         };
 
         foreach (var pt in st.RawPoints)
@@ -287,10 +300,26 @@ public static class InkArchiveService
             catch { }
         }
 
+        // 精准矢量切分擦除后的笔迹片段只有布尔运算后的闭合轮廓、没有 RawPoints；单独保存轮廓路径，
+        // 这样期末复习等场景下擦掉一部分的笔迹在下次打开时也能完整恢复并继续擦除/移动。
+        if (!st.IsShape && st.RawPoints.Count == 0 && st.CachedGeometry != null)
+        {
+            try
+            {
+                // GetFlattenedPathGeometry 会把套索移动/缩放/旋转后挂在 Geometry.Transform 上的矩阵一并烘焙进坐标，
+                // 再以极细容差写出矢量路径（ToString 单独不会包含 Transform）。
+                var baked = PathGeometry.CreateFromGeometry(st.CachedGeometry);
+                var flat = baked.GetFlattenedPathGeometry(0.02, ToleranceType.Absolute);
+                flat.Freeze();
+                dto.GeometryPathData = flat.ToString(CultureInfo.InvariantCulture);
+            }
+            catch { }
+        }
+
         return dto;
     }
 
-    private static InkStrokeData? FromStrokeDto(StrokeDto dto)
+    internal static InkStrokeData? FromStrokeDto(StrokeDto dto)
     {
         var st = new InkStrokeData
         {
@@ -306,6 +335,9 @@ public static class InkArchiveService
             IsCustomPathClosed = dto.IsCustomPathClosed,
             IsRecognizedPerfectCircle = dto.IsRecognizedPerfectCircle,
             ShowCircleCenterO = dto.ShowCircleCenterO,
+            ShowAxesPositiveDirection = dto.ShowAxesPositiveDirection,
+            AxesTickMode = dto.AxesTickMode,
+            AxesPxPerUnit = dto.AxesPxPerUnit,
             AxesOriginRatioX = dto.AxesOriginRatioX,
             AxesOriginRatioY = dto.AxesOriginRatioY,
             AxesXMin = dto.AxesXMin,
@@ -315,6 +347,8 @@ public static class InkArchiveService
             FillColor = TryParseColor(dto.FillColorHex),
             FillAlpha = dto.FillAlpha,
             StickerRotationDeg = dto.StickerRotationDeg,
+            StickerFlipX = dto.StickerFlipX,
+            StickerFlipY = dto.StickerFlipY,
             IsFinalized = true
         };
 
@@ -328,6 +362,22 @@ public static class InkArchiveService
 
         if (dto.CustomPath != null && dto.CustomPath.Count > 0)
             st.CustomPathPoints = dto.CustomPath.Where(a => a.Length >= 2).Select(a => new Point(a[0], a[1])).ToList();
+
+        if (!st.IsShape && !string.IsNullOrWhiteSpace(dto.GeometryPathData))
+        {
+            try
+            {
+                Geometry? parsed = Geometry.Parse(dto.GeometryPathData);
+                if (parsed != null)
+                {
+                    parsed.Freeze();
+                    st.CachedGeometry = parsed;
+                    st.Bounds = parsed.Bounds;
+                    return st;
+                }
+            }
+            catch { }
+        }
 
         if (st.ShapeMode == ToolMode.StickerImage && !string.IsNullOrEmpty(dto.StickerPngBase64))
         {

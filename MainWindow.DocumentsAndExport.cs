@@ -57,6 +57,9 @@ public partial class MainWindow
                 return;
             }
 
+            _pdfMemorySaveTimer?.Stop();
+            _isPdfMemoryDirty = false;
+            _isPdfMemoryReady = false;
             _pdfDocumentGeneration++;
             _hasPdfLoaded = true;
             _isA4ScrollMode = false;
@@ -79,18 +82,29 @@ public partial class MainWindow
             _pdfSidebarFilter = 0;
             _pdfScrollInkPage.Strokes.Clear();
             _pdfScrollInkPage.PanOffset = new Vector(0, 0);
+            _pdfScrollInkPage.ZoomFactor = 1.0;
 
             // 为全部页面建立轻量描述（不再限制 40 页）：仅记录原页索引与宽高比，不一次性解码全部大图。
             int total = _pdfService.PageCount;
+            var originalPages = new List<PdfWorkspacePage>(total);
             for (int i = 0; i < total; i++)
             {
                 var metrics = _pdfService.GetPageMetrics(i);
-                _pdfPages.Add(new PdfWorkspacePage
+                originalPages.Add(new PdfWorkspacePage
                 {
                     OriginalPageIndex = i,
                     AspectRatio = metrics.AspectRatio,
                     PaperColor = Colors.White
                 });
+            }
+
+            // 尝试恢复该 PDF 专属记忆：星标、标签、第一页起点、插入页结构以及可编辑的原生笔迹。
+            bool memoryRestored = TryRestorePdfMemory(filePath, total, originalPages, out int restoredStrokeCount);
+            int restoredStars = _pdfManualStarredPages.Count;
+            if (!memoryRestored)
+            {
+                _pdfPages.Clear();
+                _pdfPages.AddRange(originalPages);
             }
 
             // 先快速渲染前几页，实现秒开体验
@@ -100,7 +114,7 @@ public partial class MainWindow
                 var bmp = await _pdfService.RenderPageAsync(i, 1600);
                 if (bmp != null)
                 {
-                    var page = _pdfPages[i];
+                    var page = originalPages[i];
                     page.Bitmap = bmp;
                     page.LastAccessTick = Environment.TickCount64;
                 }
@@ -113,7 +127,18 @@ public partial class MainWindow
 
             SetWhiteboardMode(true);
             ApplyPdfViewMode();
-            ShowToast($"已打开 PDF（共 {total} 页，{(_isPdfScrollMode ? "连续滚动模式，滚轮/双指即可上下翻阅" : "单页翻页模式")}）");
+            _isPdfMemoryReady = true;
+            _isPdfMemoryDirty = false;
+            if (memoryRestored)
+            {
+                // 自动星标由笔迹几何识别得到：恢复笔迹后静默重算，手动画星与自动星标都能回来。
+                SyncPdfAutoStarsFromInk(silent: true);
+                UpdatePdfIndicator();
+            }
+            if (memoryRestored && (restoredStrokeCount > 0 || restoredStars > 0 || _pdfFirstNumberedPageIndex > 0))
+                ShowToast($"已打开 PDF 并恢复记忆（{_pdfPages.Count} 页 · {restoredStrokeCount} 条可编辑笔迹 · {restoredStars} 个星标 · 第一页第 {_pdfFirstNumberedPageIndex + 1} 张）");
+            else
+                ShowToast($"已打开 PDF（共 {_pdfPages.Count} 页，{(_isPdfScrollMode ? "连续滚动模式，滚轮/双指即可上下翻阅" : "单页翻页模式")}）");
         }
         catch (Exception ex)
         {
@@ -582,6 +607,7 @@ public partial class MainWindow
         if (_isPdfSidebarOpen)
             RefreshPdfSidebar();
         SchedulePdfPrefetchAround(_pdfCurrentPageIndex);
+        SchedulePdfMemorySave();
     }
 
     private void UpdatePdfSidebarButtonStyle()
@@ -693,6 +719,7 @@ public partial class MainWindow
             _pdfPageTags.Remove(pageIdx);
 
         RefreshPdfSidebar();
+        SchedulePdfMemorySave();
     }
 
     private void JumpToPdfPage(int pageIdx)
@@ -1045,6 +1072,12 @@ public partial class MainWindow
 
     private void ClosePdfDocument()
     {
+        // 关闭前立即落盘该 PDF 的记忆（星标、第一页、全部笔迹），下次打开同文件自动恢复。
+        try { SavePdfMemoryNow(); } catch { }
+        _isPdfMemoryReady = false;
+        _pdfMemorySaveTimer?.Stop();
+        _isPdfMemoryDirty = false;
+
         var pdfInkToSave = new List<WhiteboardPage>();
         if (_pdfScrollInkPage.Strokes.Count > 0) pdfInkToSave.Add(_pdfScrollInkPage);
         foreach (var kv in _pdfSingleInkPages.OrderBy(k => k.Key))
@@ -1079,7 +1112,7 @@ public partial class MainWindow
         if (!_hasCameraActive && !_hasPhoneCastActive)
             MediaBackdropBorder.Visibility = Visibility.Collapsed;
         if (savedPdfInk != null)
-            ShowToast("已自动保存 PDF 批注笔迹，可在「工具 → 导入笔迹」恢复");
+            ShowToast("已记住本 PDF 的星标、页码起点与批注笔迹，下次打开自动恢复并可继续编辑");
     }
 
     #endregion
@@ -1493,7 +1526,10 @@ public partial class MainWindow
 
                 if (_isPdfScrollMode)
                 {
-                    double cardW = Math.Clamp(cw * 0.78, 560, 1280) * _pdfZoom;
+                    // 笔迹 RawPoints 始终保存在“未缩放逻辑画布”坐标系中（InkCanvas 输入时已按 (screen-pan)/zoom 反算），
+                    // 页面卡片布局也是缩放前的逻辑尺寸；_pdfZoom 只作用于屏幕 RenderTransform，绝不能乘进导出映射，
+                    // 否则放大书写后的笔迹会被缩成极小点甚至落到页面外，看起来就像“导出的 PDF 没有笔记”。
+                    double cardW = Math.Clamp(cw * 0.78, 560, 1280);
                     double cardH = cardW / aspect;
                     double cardX = (cw - cardW) * 0.5;
                     mapRect = new Rect(cardX, accumY, cardW, cardH);
@@ -1505,7 +1541,8 @@ public partial class MainWindow
                     // 单页模式：PdfSinglePageImage 居中 Uniform 显示在 Margin(0,12,0,92) 区域内
                     double availW = cw;
                     double availH = Math.Max(100, ch - 104);
-                    double dispH = Math.Min(availH, availW / aspect) * _pdfZoom;
+                    // 同上：单页笔迹坐标为未缩放逻辑坐标，映射矩形固定按 100% 页面布局计算。
+                    double dispH = Math.Min(availH, availW / aspect);
                     double dispW = dispH * aspect;
                     mapRect = new Rect((availW - dispW) * 0.5, 12 + (availH - dispH) * 0.5, dispW, dispH);
                     strokes = _pdfSingleInkPages.TryGetValue(i, out var sp) ? sp.Strokes : Array.Empty<InkStrokeData>();

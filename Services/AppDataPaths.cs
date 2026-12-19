@@ -53,6 +53,7 @@ public static class AppDataPaths
     public static string StickersDir => Path.Combine(DataRoot, "Stickers");
     public static string FlashcardsFile => Path.Combine(DataRoot, "flashcards.json");
     public static string AutosaveDir => Path.Combine(DataRoot, "Autosave");
+    public static string PdfMemoryDir => Path.Combine(DataRoot, "PdfMemory");
     public static string CustomColorsFile => Path.Combine(DataRoot, "custom_colors.json");
     public static string ScoreboardFile => Path.Combine(DataRoot, "scoreboard.json");
     public static string ForceSwFlagFile => Path.Combine(DataRoot, "force_sw.flag");

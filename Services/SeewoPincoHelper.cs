@@ -43,13 +43,17 @@ public sealed class SeewoPincoHelper : IDisposable
     private DateTime _lastTakeoverUtc = DateTime.MinValue;
     private DateTime _lastWhiteboardTakeoverUtc = DateTime.MinValue;
     private DateTime _lastCameraTakeoverUtc = DateTime.MinValue;
+    private DateTime _lastPincoKillUtc = DateTime.MinValue;
     private int _isChecking;
 
     public bool IsEnabled { get; set; }
+    /// <summary>后台发现希沃品课（Pinco）相关进程时自动强制结束整个进程树。</summary>
+    public bool AutoKillPincoProcess { get; set; }
     public bool AutoReplaceWhiteboard { get; set; } = true;
     public bool AutoReplaceCamera { get; set; } = true;
 
     public event EventHandler<int>? PincoAnnotationIntercepted;
+    public event EventHandler<int>? PincoProcessesKilled;
     public event EventHandler<int>? SeewoWhiteboardIntercepted;
     public event EventHandler<int>? SeewoCameraIntercepted;
 
@@ -68,24 +72,30 @@ public sealed class SeewoPincoHelper : IDisposable
 
     public void Stop() => _timer.Stop();
 
-    private readonly record struct PollResult(int PincoCount, int WhiteboardCount, int CameraCount);
+    private readonly record struct PollResult(int PincoCount, int WhiteboardCount, int CameraCount, int PincoKilledCount);
 
     private async Task PollOnceAsync()
     {
-        if (!IsEnabled && !AutoReplaceWhiteboard && !AutoReplaceCamera) return;
+        if (!IsEnabled && !AutoKillPincoProcess && !AutoReplaceWhiteboard && !AutoReplaceCamera) return;
         if (Interlocked.Exchange(ref _isChecking, 1) == 1) return;
 
         bool checkPinco = IsEnabled;
+        bool autoKillPinco = AutoKillPincoProcess;
         bool checkWb = AutoReplaceWhiteboard;
         bool checkCam = AutoReplaceCamera;
 
         try
         {
-            var res = await Task.Run(() => PollAll(checkPinco, checkWb, checkCam));
+            var res = await Task.Run(() => PollAll(checkPinco, checkWb, checkCam, autoKillPinco));
             if (res.PincoCount > 0 && (DateTime.UtcNow - _lastTakeoverUtc).TotalMilliseconds > 1200)
             {
                 _lastTakeoverUtc = DateTime.UtcNow;
                 PincoAnnotationIntercepted?.Invoke(this, res.PincoCount);
+            }
+            if (res.PincoKilledCount > 0 && (DateTime.UtcNow - _lastPincoKillUtc).TotalMilliseconds > 1200)
+            {
+                _lastPincoKillUtc = DateTime.UtcNow;
+                PincoProcessesKilled?.Invoke(this, res.PincoKilledCount);
             }
             if (res.CameraCount > 0 && (DateTime.UtcNow - _lastCameraTakeoverUtc).TotalMilliseconds > 1800)
             {
@@ -104,14 +114,15 @@ public sealed class SeewoPincoHelper : IDisposable
         }
     }
 
-    private PollResult PollAll(bool checkPinco, bool checkWb, bool checkCam)
+    private PollResult PollAll(bool checkPinco, bool checkWb, bool checkCam, bool autoKillPinco)
     {
         int pinco = checkPinco ? HideOrClosePincoAnnotations() : 0;
+        int pincoKilled = autoKillPinco ? KillPincoProcesses() : 0;
         int wb = 0;
         int cam = 0;
 
         if (!checkWb && !checkCam)
-            return new PollResult(pinco, 0, 0);
+            return new PollResult(pinco, 0, 0, pincoKilled);
 
         uint selfPid = (uint)Environment.ProcessId;
         var now = DateTime.UtcNow;
@@ -172,7 +183,72 @@ public sealed class SeewoPincoHelper : IDisposable
             foreach (var p in wbProcs) try { p.Dispose(); } catch { }
         }
 
-        return new PollResult(pinco, wb, cam);
+        return new PollResult(pinco, wb, cam, pincoKilled);
+    }
+
+    private static bool IsPincoProcessName(string name)
+    {
+        return name.Contains("Pinco", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("SeewoPinco", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("PinKe", StringComparison.OrdinalIgnoreCase)
+            || name.Contains("SeewoAnnotation", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// 立即强制结束所有希沃品课（Pinco / 品课批注）相关进程及其子进程。
+    /// 返回成功发起结束的进程数；不触碰希沃白板、展台或其它无关程序。
+    /// </summary>
+    public static int KillPincoProcesses()
+    {
+        int killed = 0;
+        uint selfPid = (uint)Environment.ProcessId;
+        Process[]? snapshot = null;
+        try { snapshot = Process.GetProcesses(); } catch { return 0; }
+        foreach (var proc in snapshot)
+        {
+            bool keep = false;
+            try
+            {
+                if ((uint)proc.Id == selfPid)
+                    continue;
+                if (!IsPincoProcessName(proc.ProcessName))
+                    continue;
+                keep = true;
+                if (proc.HasExited)
+                    continue;
+                try
+                {
+                    proc.Kill(entireProcessTree: true);
+                    killed++;
+                }
+                catch
+                {
+                    // 部分保护进程可能禁止 Kill；退回先关主窗口再强杀，失败则等待下次轮询重试。
+                    try { proc.CloseMainWindow(); } catch { }
+                    try
+                    {
+                        if (!proc.HasExited && proc.WaitForExit(120) == false)
+                        {
+                            proc.Kill();
+                            killed++;
+                        }
+                    }
+                    catch { }
+                }
+            }
+            catch { }
+            finally
+            {
+                if (!keep)
+                    try { proc.Dispose(); } catch { }
+            }
+        }
+        if (snapshot != null)
+        {
+            foreach (var p in snapshot)
+                try { p.Dispose(); } catch { }
+        }
+        return killed;
     }
 
     private int InterceptTargetProcesses(List<Process> procs, DateTime now)
@@ -237,10 +313,7 @@ public sealed class SeewoPincoHelper : IDisposable
                 {
                     if ((uint)proc.Id == selfPid) continue;
                     string name = proc.ProcessName;
-                    if (name.Contains("Pinco", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("SeewoPinco", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("PinKe", StringComparison.OrdinalIgnoreCase) ||
-                        name.Contains("SeewoAnnotation", StringComparison.OrdinalIgnoreCase))
+                    if (IsPincoProcessName(name))
                     {
                         pincoPids.Add((uint)proc.Id);
                     }

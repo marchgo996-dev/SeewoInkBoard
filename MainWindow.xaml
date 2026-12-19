@@ -1300,6 +1300,12 @@
                                     <TextBlock Text="计分板" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
+                            <Button Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenFlipClock_Click" ToolTip="翻页时钟：全屏醒目 HH:MM:SS 分体翻牌动效，每秒翻页，可拖动置顶显示">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="CalendarClock" FontSize="20" Foreground="#FF0EA5E9" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="翻页时钟" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
                         </UniformGrid>
 
                         <TextBlock Text="数学与文档" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,8,0,4"/>
@@ -2778,7 +2784,6 @@
             <Border x:Name="FloatingBall"
                     Visibility="Collapsed"
                     Canvas.Right="0"
-                    Canvas.Top="360"
                     Width="44"
                     Height="72"
                     CornerRadius="16,0,0,16"

@@ -135,6 +135,7 @@ public partial class SettingsWindow : Window
         ChkCursorSingleFingerPan.IsChecked = _settings.EnableCursorModeSingleFingerPan;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
+        ChkAutoKillPinco.IsChecked = _settings.AutoKillSeewoPincoProcess;
         ChkAutoReplaceSeewoWb.IsChecked = _settings.AutoReplaceSeewoWhiteboard;
         ChkAutoReplaceSeewoCam.IsChecked = _settings.AutoReplaceSeewoCamera;
         ChkConfirmDeleteSticker.IsChecked = _settings.ConfirmBeforeDeleteSticker;
@@ -397,6 +398,7 @@ public partial class SettingsWindow : Window
         ChkMultiUserInk.IsChecked = _settings.EnableMultiUserInk;
         ChkPptSync.IsChecked = _settings.EnablePptSync;
         ChkAutoClosePinco.IsChecked = _settings.AutoCloseSeewoPincoAnnotation;
+        ChkAutoKillPinco.IsChecked = _settings.AutoKillSeewoPincoProcess;
         ChkAutoReplaceSeewoWb.IsChecked = _settings.AutoReplaceSeewoWhiteboard;
         ChkAutoReplaceSeewoCam.IsChecked = _settings.AutoReplaceSeewoCamera;
         ChkConfirmDeleteSticker.IsChecked = _settings.ConfirmBeforeDeleteSticker;
@@ -797,6 +799,7 @@ public partial class SettingsWindow : Window
         _settings.EnableOutsideClickClosePopover = ChkOutsideClickClosePopover.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
+        _settings.AutoKillSeewoPincoProcess = ChkAutoKillPinco.IsChecked == true;
         _settings.AutoReplaceSeewoWhiteboard = ChkAutoReplaceSeewoWb.IsChecked == true;
         _settings.AutoReplaceSeewoCamera = ChkAutoReplaceSeewoCam.IsChecked == true;
         _settings.MinimizeToTray = ChkMinimizeToTray.IsChecked == true;
@@ -1192,10 +1195,13 @@ public partial class SettingsWindow : Window
 
     private void BtnClosePincoNow_Click(object sender, RoutedEventArgs e)
     {
+        int killed = Services.SeewoPincoHelper.KillPincoProcesses();
         int count = Services.SeewoPincoHelper.HideOrClosePincoAnnotations();
         ThemedMessageBox.Show(this,
-            count > 0 ? $"已关闭/隐藏 {count} 个希沃品课批注窗口。" : "未检测到正在显示的希沃品课批注窗口。",
-            "希沃品课批注联动", MessageBoxButton.OK, MessageBoxImage.Information);
+            killed > 0 || count > 0
+                ? $"已查杀 {killed} 个希沃品课相关进程，并处理 {count} 个品课批注窗口。"
+                : "未检测到正在运行的希沃品课进程或批注窗口。",
+            "希沃品课自动查杀", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void PalmThreshold_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1243,6 +1249,7 @@ public partial class SettingsWindow : Window
         _settings.PalmEraserSensitivity = defaults.PalmEraserSensitivity;
         _settings.EnablePptSync = defaults.EnablePptSync;
         _settings.AutoCloseSeewoPincoAnnotation = defaults.AutoCloseSeewoPincoAnnotation;
+        _settings.AutoKillSeewoPincoProcess = defaults.AutoKillSeewoPincoProcess;
         _settings.AutoReplaceSeewoWhiteboard = defaults.AutoReplaceSeewoWhiteboard;
         _settings.AutoReplaceSeewoCamera = defaults.AutoReplaceSeewoCamera;
         _settings.EnableMultiUserInk = defaults.EnableMultiUserInk;

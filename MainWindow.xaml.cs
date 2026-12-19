@@ -32,6 +32,7 @@ public partial class MainWindow : Window
     private PdfDocumentService? _pdfService;
     private SettingsWindow? _settingsWindow;
     private CountdownWindow? _countdownWindow;
+    private FlipClockWindow? _flipClockWindow;
     private RandomPickerWindow? _randomPickerWindow;
     private PhoneCastWindow? _phoneCastWindow;
     private FlashcardWindow? _flashcardWindow;
@@ -95,6 +96,9 @@ public partial class MainWindow : Window
     private bool _pdfRenderPumpRunning;
     private bool _pdfThumbPumpRunning;
     private int _pdfDocumentGeneration;
+    private DispatcherTimer? _pdfMemorySaveTimer;
+    private bool _isPdfMemoryDirty;
+    private bool _isPdfMemoryReady;
     private const int PdfFullBitmapCacheLimit = 24;
     private readonly Dictionary<int, WhiteboardPage> _pdfSingleInkPages = new();
     private readonly WhiteboardPage _pdfScrollInkPage = new();
@@ -280,7 +284,10 @@ public partial class MainWindow : Window
             UpdateToolbarState();
             ScheduleInkAutoSave();
             if (_hasPdfLoaded)
+            {
                 SyncPdfAutoStarsFromInk();
+                SchedulePdfMemorySave();
+            }
         };
         InkCanvas.ReplayStateChanged += (_, active) =>
         {
@@ -434,6 +441,10 @@ public partial class MainWindow : Window
         TouchNumericDrag.AttachToWindow(this);
 
         _pptSync.StateChanged += OnPptStateChanged;
+        _pincoWatcher.PincoProcessesKilled += (_, count) =>
+        {
+            ShowToast($"已自动查杀 {count} 个希沃品课（Pinco）进程，讲台批注环境已清爽");
+        };
         _pincoWatcher.PincoAnnotationIntercepted += (_, _) =>
         {
             // 检测到希沃品课打开了自带批注：自动展开本工具并切换到屏幕批注画笔！
@@ -803,9 +814,10 @@ public partial class MainWindow : Window
         _pptSync.Start();
 
         _pincoWatcher.IsEnabled = _settings.AutoCloseSeewoPincoAnnotation;
+        _pincoWatcher.AutoKillPincoProcess = _settings.AutoKillSeewoPincoProcess;
         _pincoWatcher.AutoReplaceWhiteboard = _settings.AutoReplaceSeewoWhiteboard;
         _pincoWatcher.AutoReplaceCamera = _settings.AutoReplaceSeewoCamera;
-        if (_pincoWatcher.IsEnabled || _pincoWatcher.AutoReplaceWhiteboard || _pincoWatcher.AutoReplaceCamera)
+        if (_pincoWatcher.IsEnabled || _pincoWatcher.AutoKillPincoProcess || _pincoWatcher.AutoReplaceWhiteboard || _pincoWatcher.AutoReplaceCamera)
             _pincoWatcher.Start();
 
         if (_settings.AutoCheckUpdateOnStartup)
@@ -1142,6 +1154,13 @@ public partial class MainWindow : Window
             _lastSessionFlushUtc = DateTime.UtcNow;
         }
         catch { }
+
+        try
+        {
+            if (_hasPdfLoaded && _isPdfMemoryReady && (_isPdfMemoryDirty || force))
+                SavePdfMemoryNow();
+        }
+        catch { }
     }
 
     private void ScheduleSettingsSave()
@@ -1164,6 +1183,7 @@ public partial class MainWindow : Window
         SystemEvents.SessionEnding -= OnSystemSessionEnding;
         _inkAutoSaveTimer?.Stop();
         _settingsSaveDebounceTimer?.Stop();
+        _pdfMemorySaveTimer?.Stop();
         if (_isInkDirty || (DateTime.UtcNow - _lastSessionFlushUtc).TotalMilliseconds > 300)
             FlushPersistentStateNow(force: true);
         StopPerfMonitorSampling();
@@ -1183,6 +1203,7 @@ public partial class MainWindow : Window
         _phoneCastWindow?.Close();
         _settingsWindow?.Close();
         _countdownWindow?.Close();
+        _flipClockWindow?.Close();
         _randomPickerWindow?.Close();
         _flashcardWindow?.Close();
         _scoreboardWindow?.Close();
@@ -1491,9 +1512,10 @@ public partial class MainWindow : Window
         {
             _pptSync.IsEnabled = _settings.EnablePptSync;
             _pincoWatcher.IsEnabled = _settings.AutoCloseSeewoPincoAnnotation;
+            _pincoWatcher.AutoKillPincoProcess = _settings.AutoKillSeewoPincoProcess;
             _pincoWatcher.AutoReplaceWhiteboard = _settings.AutoReplaceSeewoWhiteboard;
             _pincoWatcher.AutoReplaceCamera = _settings.AutoReplaceSeewoCamera;
-            if (_pincoWatcher.IsEnabled || _pincoWatcher.AutoReplaceWhiteboard || _pincoWatcher.AutoReplaceCamera)
+            if (_pincoWatcher.IsEnabled || _pincoWatcher.AutoKillPincoProcess || _pincoWatcher.AutoReplaceWhiteboard || _pincoWatcher.AutoReplaceCamera)
                 _pincoWatcher.Start();
             else
                 _pincoWatcher.Stop();
@@ -2768,7 +2790,9 @@ public partial class MainWindow : Window
             if (double.IsNaN(Canvas.GetTop(FloatingBall)))
             {
                 Canvas.SetBottom(FloatingBall, double.NaN);
-                Canvas.SetTop(FloatingBall, Math.Max(40, (h - FloatingBall.Height) * 0.5));
+                // 侧边画笔悬浮按钮默认停在屏幕下端三分之一分界线附近（垂直中心 = 屏高 × 2/3），不遮挡中部课件。
+                double lowerThirdTop = h * (2.0 / 3.0) - FloatingBall.Height * 0.5;
+                Canvas.SetTop(FloatingBall, Math.Clamp(lowerThirdTop, 40, Math.Max(40, h - FloatingBall.Height - 24)));
             }
             FloatingBall.Visibility = Visibility.Visible;
             var pop = new DoubleAnimation(0.72, 1.0, TimeSpan.FromMilliseconds(200))
@@ -2807,8 +2831,14 @@ public partial class MainWindow : Window
         if (double.IsNaN(top))
         {
             double bottom = Canvas.GetBottom(FloatingBall);
-            if (double.IsNaN(bottom)) bottom = 28;
-            top = h - FloatingBall.Height - bottom;
+            if (double.IsNaN(bottom))
+            {
+                top = Math.Clamp(h * (2.0 / 3.0) - FloatingBall.Height * 0.5, 40, Math.Max(40, h - FloatingBall.Height - 24));
+            }
+            else
+            {
+                top = h - FloatingBall.Height - bottom;
+            }
             Canvas.SetBottom(FloatingBall, double.NaN);
             Canvas.SetTop(FloatingBall, top);
         }
