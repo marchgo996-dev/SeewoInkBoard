@@ -356,7 +356,7 @@ public static class SeewoStrokeAlgorithm
         var mul = new double[n];
         Array.Fill(mul, 1.0);
 
-        // 1. 起笔饱满轻顿（1.18× 平滑回落至 1.0×）
+        // 1. 起笔轻顿（1.06× 平滑回落至 1.0×，粗细更统一）
         if (totalLen >= 10.0)
         {
             double releaseLen = Math.Min(totalLen * 0.18, Math.Max(8.0, baseThickness * 1.8));
@@ -364,7 +364,7 @@ public static class SeewoStrokeAlgorithm
             {
                 double u = Math.Clamp(cumLen[i] / Math.Max(1.0, releaseLen), 0.0, 1.0);
                 double smoothU = u * u * (3.0 - 2.0 * u);
-                mul[i] = 1.18 - 0.18 * smoothU;
+                mul[i] = 1.06 - 0.06 * smoothU;
             }
         }
 
@@ -385,7 +385,7 @@ public static class SeewoStrokeAlgorithm
                 if (turnDeg <= 30.0)
                     continue;
 
-                double cornerStrength = 0.22 * Math.Clamp((turnDeg - 30.0) / 60.0, 0.0, 1.0);
+                double cornerStrength = 0.09 * Math.Clamp((turnDeg - 30.0) / 60.0, 0.0, 1.0);
                 double centerLen = cumLen[i];
                 for (int j = i; j >= 0 && centerLen - cumLen[j] <= turnInfluence; j--)
                 {
@@ -404,7 +404,7 @@ public static class SeewoStrokeAlgorithm
         double sens = Math.Clamp(dwellSensitivity, 0.40, 2.00);
         double dwell = enableDwellShorten ? Math.Clamp((endDwellMs - 32.0) * sens / 105.0, 0.0, 1.0) : 0.0;
         double slow = Math.Clamp((0.45 - endVelocity) / 0.45, 0.0, 1.0);
-        double endBoost = 0.22 * Math.Max(dwell, slow * 0.85);
+        double endBoost = 0.08 * Math.Max(dwell, slow * 0.85);
         if (totalLen >= 10.0 && endBoost > 0.02)
         {
             double endLen = Math.Min(totalLen * 0.20, Math.Max(8.0, baseThickness * 1.9));

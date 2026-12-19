@@ -196,22 +196,22 @@ public sealed class BrushCurveConfig
     public int OutlineSmoothPasses { get; set; } = 2;
 
     /// <summary>高速书写时的最细宽度比例 (0.15 ~ 0.85)</summary>
-    public double MinWidthRatio { get; set; } = 0.42;
+    public double MinWidthRatio { get; set; } = 0.68;
 
     /// <summary>低速顿笔时的最粗宽度比例 (0.95 ~ 1.50)</summary>
-    public double MaxWidthRatio { get; set; } = 1.18;
+    public double MaxWidthRatio { get; set; } = 1.08;
 
     /// <summary>速度压感敏感度 (0.4 ~ 2.5)</summary>
-    public double VelocitySensitivity { get; set; } = 1.25;
+    public double VelocitySensitivity { get; set; } = 0.90;
 
     /// <summary>速度响应幂次 Gamma (0.4 ~ 2.0)</summary>
-    public double CurveGamma { get; set; } = 1.15;
+    public double CurveGamma { get; set; } = 1.10;
 
     /// <summary>收笔笔锋锐度 (0.0 ~ 0.96，越大收笔越细尖)</summary>
-    public double EndTaperStrength { get; set; } = 0.86;
+    public double EndTaperStrength { get; set; } = 0.84;
 
     /// <summary>收笔笔锋占比长度 (0.10 ~ 0.45)</summary>
-    public double EndTaperLengthRatio { get; set; } = 0.28;
+    public double EndTaperLengthRatio { get; set; } = 0.24;
 
     public BrushCurveConfig Clone() => new()
     {
@@ -251,12 +251,12 @@ public sealed class BrushCurveConfig
         DebouncePasses = 2,
         MinSampleDistance = 3.2,
         OutlineSmoothPasses = 2,
-        MinWidthRatio = 0.42,
-        MaxWidthRatio = 1.18,
-        VelocitySensitivity = 1.25,
-        CurveGamma = 1.15,
-        EndTaperStrength = 0.88,
-        EndTaperLengthRatio = 0.30
+        MinWidthRatio = 0.68,
+        MaxWidthRatio = 1.08,
+        VelocitySensitivity = 0.90,
+        CurveGamma = 1.10,
+        EndTaperStrength = 0.84,
+        EndTaperLengthRatio = 0.24
     };
 
     public static BrushCurveConfig SharpCalligraphy() => new()
