@@ -934,22 +934,6 @@ public static class SeewoStrokeAlgorithm
                 for (int i = 1; i < m; i++)
                     ctx.LineTo(poly[i], isStroked: true, isSmoothJoin: true);
             }
-
-            // 急折处（>45°）填入干净圆角连接盘（Nonzero 填充）：杜绝内弯发丝裂缝，且零尖刺毛边
-            for (int i = 1; i < n - 1; i++)
-            {
-                double dot = Math.Clamp(rawTx[i - 1] * rawTx[i + 1] + rawTy[i - 1] * rawTy[i + 1], -1.0, 1.0);
-                double turnDeg = Math.Acos(dot) * 180.0 / Math.PI;
-                if (turnDeg <= 45.0)
-                    continue;
-                double jr = Math.Max(smoothR[i] * radiusScale, minRadiusFloor);
-                if (jr < 0.3)
-                    continue;
-                Point c = points[i].Position;
-                ctx.BeginFigure(new Point(c.X - jr, c.Y), isFilled: true, isClosed: true);
-                ctx.ArcTo(new Point(c.X + jr, c.Y), new Size(jr, jr), 0, false, SweepDirection.Clockwise, false, false);
-                ctx.ArcTo(new Point(c.X - jr, c.Y), new Size(jr, jr), 0, false, SweepDirection.Clockwise, false, false);
-            }
         }
 
         geo.Freeze();

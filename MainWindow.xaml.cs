@@ -741,11 +741,12 @@ public partial class MainWindow : Window
         _isUiReady = true;
         InkCanvas.PenThickness = ThicknessSlider.Value;
 
-        // 记忆上次画笔样式，且启动时默认直接打开画笔模式
+        // 记忆上次画笔样式，且启动时默认直接打开画笔模式并加载该笔独占配置
         PenStyle startupPenStyle = Enum.IsDefined(_settings.LastPenStyle)
             ? _settings.LastPenStyle
             : PenStyle.SeewoCalligraphy;
         InkCanvas.PenStyle = startupPenStyle;
+        ApplyPenStyleProfile(startupPenStyle);
         BtnStyleCalligraphy.IsChecked = startupPenStyle == PenStyle.SeewoCalligraphy;
         BtnStyleBallpoint.IsChecked = startupPenStyle == PenStyle.Ballpoint;
         BtnStyleHighlighter.IsChecked = startupPenStyle == PenStyle.Highlighter;
@@ -1660,7 +1661,7 @@ public partial class MainWindow : Window
         BtnRedo.IsEnabled = InkCanvas.CurrentPage.CanRedo;
         BtnDeletePage.IsEnabled = _boardPages.Count > 1;
         PageIndicatorText.Text = $"{_currentBoardPageIndex + 1} / {_boardPages.Count}";
-        PptPageIndicatorText.Text = $"PPT {_currentPptSlide}/{_totalPptSlides}";
+        PptPageIndicatorText.Text = $"{_currentPptSlide}/{_totalPptSlides}";
 
         bool isPen = InkCanvas.ToolMode == ToolMode.Pen;
         bool isEraser = InkCanvas.ToolMode == ToolMode.Eraser;
@@ -1777,6 +1778,12 @@ public partial class MainWindow : Window
 
         if (_isPptActive)
         {
+            if (DockContainer.Visibility != Visibility.Visible)
+            {
+                FloatingBall.Visibility = Visibility.Collapsed;
+                DockContainer.Visibility = Visibility.Visible;
+                PlayDockEntranceAnimation();
+            }
             if (_isWhiteboardMode)
                 SetWhiteboardMode(false);
             InkCanvas.SetPage(GetOrCreatePptPage(_currentPptSlide));
@@ -2090,6 +2097,7 @@ public partial class MainWindow : Window
         {
             InkCanvas.PenStyle = style;
             _settings.LastPenStyle = style;
+            ApplyPenStyleProfile(style);
             SettingsPersistence.Save(_settings);
             BtnStyleCalligraphy.IsChecked = style == PenStyle.SeewoCalligraphy;
             BtnStyleBallpoint.IsChecked = style == PenStyle.Ballpoint;
@@ -2099,6 +2107,41 @@ public partial class MainWindow : Window
             SyncPenPopoverFromSettings();
             ApplyToolMode(ToolMode.Pen);
         }
+    }
+
+    private void ApplyPenStyleProfile(PenStyle style)
+    {
+        var profile = _settings.GetPenProfile(style);
+        double thickness = Math.Clamp(profile.Thickness, 0.3, 26.0);
+        Color color;
+        try
+        {
+            color = (Color)ColorConverter.ConvertFromString(profile.ColorHex);
+        }
+        catch
+        {
+            color = style == PenStyle.Highlighter ? Color.FromRgb(250, 204, 21) : Color.FromRgb(239, 68, 68);
+        }
+
+        _isUiReady = false;
+        ThicknessSlider.Value = thickness;
+        ThicknessValueText.Text = $"{thickness:0.0}px";
+        GnThickThin.IsChecked = Math.Abs(thickness - 3.5) < 0.5;
+        GnThickMed.IsChecked = Math.Abs(thickness - 6.5) < 0.5;
+        GnThickBold.IsChecked = Math.Abs(thickness - 13.0) < 0.5;
+        _isUiReady = true;
+
+        InkCanvas.PenThickness = thickness;
+        InkCanvas.PenColor = color;
+        _settings.LastPenThickness = thickness;
+        _settings.LastPenColorHex = $"#{color.A:X2}{color.R:X2}{color.G:X2}{color.B:X2}";
+        if (style == PenStyle.Laser)
+        {
+            _settings.Laser.Color = color;
+            _settings.Laser.Size = thickness;
+        }
+        PenColorDot.Fill = new SolidColorBrush(color);
+        SyncDockQuickColorHighlights();
     }
 
     private void CalligraphyEngine_Click(object sender, RoutedEventArgs e)
@@ -2511,11 +2554,15 @@ public partial class MainWindow : Window
         if (InkCanvas.HasSelection)
             InkCanvas.ClearSelection();
         InkCanvas.PenColor = chosen;
-        _settings.Laser.Color = chosen;
+        var profile = _settings.GetPenProfile(InkCanvas.PenStyle);
+        profile.ColorHex = hex;
+        if (InkCanvas.PenStyle == PenStyle.Laser)
+            _settings.Laser.Color = chosen;
         _settings.LastPenColorHex = hex;
         PenColorDot.Fill = new SolidColorBrush(chosen);
         RefreshPenPopoverPreview();
         SyncDockQuickColorHighlights();
+        ScheduleSettingsSave();
     }
 
     private void EnsureDockQuickColorsList()
@@ -2586,8 +2633,11 @@ public partial class MainWindow : Window
             return;
 
         InkCanvas.PenThickness = e.NewValue;
+        var profile = _settings.GetPenProfile(InkCanvas.PenStyle);
+        profile.Thickness = e.NewValue;
+        if (InkCanvas.PenStyle == PenStyle.Laser)
+            _settings.Laser.Size = e.NewValue;
         _settings.LastPenThickness = e.NewValue;
-        _settings.Laser.Size = e.NewValue;
         ThicknessValueText.Text = $"{e.NewValue:0.0}px";
         RefreshPenPopoverPreview();
         ScheduleSettingsSave();

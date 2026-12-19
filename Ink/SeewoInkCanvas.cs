@@ -29,7 +29,14 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private readonly ContainerVisual _laserCorePlane = new();
     private readonly ContainerVisual _laserTrailCoreLayer = new();
     private readonly DrawingVisual _activeLaserLiveCore = new();
+    private const int MaxLaserTrails = 24;
     private readonly BlurEffect _laserHaloBlurEffect = new()
+    {
+        Radius = 11.0,
+        KernelType = KernelType.Gaussian,
+        RenderingBias = RenderingBias.Performance
+    };
+    private readonly BlurEffect _activeLaserHaloBlurEffect = new()
     {
         Radius = 11.0,
         KernelType = KernelType.Gaussian,
@@ -562,7 +569,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         _laserHaloPlane.Children.Add(_laserTrailHaloLayer);
         _laserHaloPlane.Children.Add(_activeLaserLiveHalo);
-        _laserHaloPlane.Effect = _laserHaloBlurEffect;
+        _activeLaserLiveHalo.Effect = _activeLaserHaloBlurEffect;
 
         _laserBodyPlane.Children.Add(_laserTrailBodyLayer);
         _laserBodyPlane.Children.Add(_activeLaserLiveBody);
@@ -600,7 +607,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         IsManipulationEnabled = false;
         Services.TouchNumericDrag.DisableSystemTouchInterference(this);
 
-        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(20) };
+        _laserTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
         _laserTimer.Tick += OnLaserTick;
 
         _holdShapeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
@@ -2977,8 +2984,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _activeStroke.EndDwellMs = 0;
                 if (_activeStroke.PenStyle == PenStyle.Laser)
                 {
-                    // O(1) 分段烘焙渲染：只重算末尾 ≤36 个点的笔尾，画再长也不卡顿
-                    if (nowMs - _lastLaserRenderMs >= 14.0)
+                    // O(1) 分段烘焙渲染：限制刷新频率并避免长轨迹实时重建全笔轮廓造成卡顿
+                    if (nowMs - _lastLaserRenderMs >= 22.0)
                     {
                         _lastLaserRenderMs = nowMs;
                         RenderActiveLaserIncremental();
@@ -3271,6 +3278,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
             var haloVisual = new DrawingVisual();
             using (var hdc = haloVisual.RenderOpen())
                 DrawLaserStrokeHalo(hdc, finished, trimCoreTail: true);
+            if (_laserHaloBlurEffect.Radius > 0.1)
+            {
+                var trailBlur = new BlurEffect
+                {
+                    Radius = _laserHaloBlurEffect.Radius,
+                    KernelType = KernelType.Gaussian,
+                    RenderingBias = RenderingBias.Performance
+                };
+                trailBlur.Freeze();
+                haloVisual.Effect = trailBlur;
+            }
+            haloVisual.CacheMode = new BitmapCache();
 
             var bodyVisual = new DrawingVisual();
             using (var bdc = bodyVisual.RenderOpen())
@@ -3279,6 +3298,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
             var coreVisual = new DrawingVisual();
             using (var cdc = coreVisual.RenderOpen())
                 DrawLaserStrokeCore(cdc, finished, trimCoreTail: true);
+
+            while (_laserTrails.Count >= MaxLaserTrails)
+            {
+                var oldest = _laserTrails[0];
+                _laserTrailHaloLayer.Children.Remove(oldest.HaloVisual);
+                _laserTrailBodyLayer.Children.Remove(oldest.BodyVisual);
+                _laserTrailCoreLayer.Children.Remove(oldest.CoreVisual);
+                _laserTrails.RemoveAt(0);
+            }
 
             _laserTrailHaloLayer.Children.Add(haloVisual);
             _laserTrailBodyLayer.Children.Add(bodyVisual);
@@ -3628,6 +3656,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         double blurRadius = intensity > 0.01 ? Math.Clamp(baseW * (1.25 + spread * 0.65), 8.0, 28.0) : 0.0;
         if (Math.Abs(_laserHaloBlurEffect.Radius - blurRadius) > 0.1)
             _laserHaloBlurEffect.Radius = blurRadius;
+        if (Math.Abs(_activeLaserHaloBlurEffect.Radius - blurRadius) > 0.1)
+            _activeLaserHaloBlurEffect.Radius = blurRadius;
 
         var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(255 * eff, 0, 255), c.R, c.G, c.B));
         haloBrush.Freeze();
@@ -3694,14 +3724,36 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (total == 0)
             return;
 
-        // 实时重算单层高斯柔光晕 + 饱和色霓虹主边 + 纯白亮芯（全部带笔锋变化）
+        // 实时重算单层高斯柔光晕 + 饱和色霓虹主边 + 纯白亮芯（超长连续笔迹实时走轻量中心线，抬笔再补全笔锋）
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         EnsureLaserResources(_activeStroke.Color, _activeStroke.BaseThickness, intensity, spread);
+
+        Geometry? centerGeo = null;
+        if (total > 160)
+        {
+            centerGeo = BuildSmoothCenterGeometry(_activeStroke.RawPoints);
+            using (var hdc = _activeLaserLiveHalo.RenderOpen())
+            {
+                if (intensity > 0.01 && centerGeo != null)
+                    hdc.DrawGeometry(null, _cachedLaserOuterPen, centerGeo);
+            }
+            using (var bdc = _activeLaserLiveBody.RenderOpen())
+            {
+                if (centerGeo != null)
+                    bdc.DrawGeometry(null, _cachedLaserBodyPen, centerGeo);
+            }
+            using (var cdc = _activeLaserLiveCore.RenderOpen())
+            {
+                if (centerGeo != null)
+                    cdc.DrawGeometry(null, _cachedLaserCorePen, centerGeo);
+            }
+            return;
+        }
+
         SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: true);
         EnsureLaserCalligraphicGeometries(_activeStroke, spread);
 
-        Geometry? centerGeo = null;
         if (_activeStroke.CachedGeometry == null || _activeStroke.CachedLaserCoreGeometry == null)
         {
             var pts = _activeStroke.SmoothedPoints.Count >= 1 ? _activeStroke.SmoothedPoints : _activeStroke.RawPoints;

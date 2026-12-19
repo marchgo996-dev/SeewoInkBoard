@@ -349,6 +349,12 @@ public sealed class LaserConfig
 /// <summary>
 /// 统一应用设置模型
 /// </summary>
+public sealed class PenStyleProfile
+{
+    public double Thickness { get; set; } = 6.5;
+    public string ColorHex { get; set; } = "#FFEF4444";
+}
+
 public sealed class AppSettings
 {
     public BrushCurveConfig Brush { get; set; } = BrushCurveConfig.SeewoClassic();
@@ -493,6 +499,29 @@ public sealed class AppSettings
     // 记忆上次使用的画笔与白板状态
     public string LastPenColorHex { get; set; } = "#FFEF4444";
     public double LastPenThickness { get; set; } = 6.5;
+    /// <summary>每种笔型独占的粗细与颜色配置</summary>
+    public Dictionary<PenStyle, PenStyleProfile> PerPenProfiles { get; set; } = CreateDefaultPerPenProfiles();
+
+    public static Dictionary<PenStyle, PenStyleProfile> CreateDefaultPerPenProfiles() => new()
+    {
+        [PenStyle.SeewoCalligraphy] = new PenStyleProfile { Thickness = 6.5, ColorHex = "#FFEF4444" },
+        [PenStyle.Ballpoint] = new PenStyleProfile { Thickness = 4.5, ColorHex = "#FF3B82F6" },
+        [PenStyle.Highlighter] = new PenStyleProfile { Thickness = 18.0, ColorHex = "#FFFACC15" },
+        [PenStyle.Tape] = new PenStyleProfile { Thickness = 22.0, ColorHex = "#FFC084FC" },
+        [PenStyle.Laser] = new PenStyleProfile { Thickness = 6.0, ColorHex = "#FFEF4444" }
+    };
+
+    public PenStyleProfile GetPenProfile(PenStyle style)
+    {
+        PerPenProfiles ??= CreateDefaultPerPenProfiles();
+        if (!PerPenProfiles.TryGetValue(style, out var profile) || profile == null)
+        {
+            var defaults = CreateDefaultPerPenProfiles();
+            profile = defaults.TryGetValue(style, out var d) ? d : new PenStyleProfile();
+            PerPenProfiles[style] = profile;
+        }
+        return profile;
+    }
     public PenStyle LastPenStyle { get; set; } = PenStyle.SeewoCalligraphy;
     public string LastBoardColorHex { get; set; } = "#FF1D3C34";
 }
