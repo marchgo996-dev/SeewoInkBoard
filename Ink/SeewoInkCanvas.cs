@@ -5052,7 +5052,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             var penBrush = GetCachedStrokeBrush(renderColor);
             var pen = GetCachedShapePen(renderColor, stroke.BaseThickness, stroke.IsDashedShape);
-            dc.DrawGeometry(fillBrush, pen, stroke.CachedGeometry);
+            Geometry axesGeometry = stroke.CachedGeometry;
+            if (stroke.ShapeMode == ToolMode.ShapeAxes && stroke.AxesTickMode == AxesTickMode.UnitAndKey && stroke.AxesPxPerUnit > 2.0)
+            {
+                // 兼容旧版已保存/记忆恢复的坐标轴：旧几何里烙有 2、5、10、15… 等距短刻度；
+                // 重绘时按新规则重建显示几何，只保留单位刻度 1，重要刻度由智能引擎动态补上。
+                var legacyAxesRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+                if (legacyAxesRect.Width >= 10 && legacyAxesRect.Height >= 10)
+                    axesGeometry = Dialogs.FunctionPlotWindow.BuildAxesGeometry(legacyAxesRect, GetAxesOriginPoint(stroke), stroke.AxesPxPerUnit, 12, stroke.AxesTickMode);
+            }
+            dc.DrawGeometry(fillBrush, pen, axesGeometry);
 
             if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.ShowCircleCenterO)
             {
@@ -5072,8 +5081,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     rAxes = stroke.Bounds;
                 Point origin = GetAxesOriginPoint(stroke);
                 double fontSize = Math.Clamp(14.5 + stroke.BaseThickness * 1.1, 15.0, 26.0);
-                var smartCallouts = AxisSmartAnnotationEngine.Analyze(stroke, CurrentPage.Strokes);
-                bool hasSmartCallouts = smartCallouts.Count > 0;
+                var smartTickLabels = AxisSmartAnnotationEngine.Analyze(stroke, CurrentPage.Strokes);
+                bool hasSmartTicks = smartTickLabels.Count > 0;
 
                 if (stroke.ShowCircleCenterO)
                 {
@@ -5109,7 +5118,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         if (Math.Abs(tx - origin.X) < 12.0 || (tx - lastDrawnX) < 18.0 && Math.Abs(n) != 1)
                             continue;
                         var ftNum = GetCachedFormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), penBrush, tickFont);
-                        if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, tx - ftNum.Width * 0.5, origin.Y + 6.0, ftNum.Width, ftNum.Height)))
+                        if (hasSmartTicks)
                             continue;
                         dc.DrawText(ftNum, new Point(tx - ftNum.Width * 0.5, origin.Y + 6.0));
                         lastDrawnX = tx;
@@ -5122,15 +5131,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         if (Math.Abs(ty - origin.Y) < 12.0 || (lastDrawnY - ty) < 16.0 && Math.Abs(n) != 1)
                             continue;
                         var ftNum = GetCachedFormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), penBrush, tickFont);
-                        if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, origin.X - ftNum.Width - 7.0, ty - ftNum.Height * 0.5, ftNum.Width, ftNum.Height)))
+                        if (hasSmartTicks)
                             continue;
                         dc.DrawText(ftNum, new Point(origin.X - ftNum.Width - 7.0, ty - ftNum.Height * 0.5));
                         lastDrawnY = ty;
                     }
                 }
 
-                if (hasSmartCallouts)
-                    DrawSmartAxisCallouts(dc, smartCallouts);
+                if (hasSmartTicks)
+                    DrawSmartAxisTicks(dc, pen, origin, stroke.BaseThickness, smartTickLabels);
             }
             return;
         }
@@ -5145,68 +5154,34 @@ public sealed class SeewoInkCanvas : FrameworkElement
         dc.DrawGeometry(brush, null, stroke.CachedGeometry);
     }
 
-    private static bool SmartLabelCollides(IReadOnlyList<AxisSmartCallout> callouts, double x, double y, double w, double h)
+    /// <summary>
+    /// 智能重要刻度与普通刻度完全同款：同一轴笔颜色、同款 Times 斜体小字、同长度短刻度线。
+    /// 不绘制胶囊、彩色圆点或对称轴虚线，只把重要坐标作为普通数字标到 x/y 轴上。
+    /// </summary>
+    private void DrawSmartAxisTicks(DrawingContext dc, Pen axisPen, Point origin, double baseThickness, IReadOnlyList<AxisSmartTickLabel> labels)
     {
-        var r = new Rect(x, y, w, h);
-        r.Inflate(3.0, 3.0);
-        foreach (var c in callouts)
+        double tickFont = Math.Clamp(11.0 + baseThickness * 0.65, 11.5, 19.0);
+        const double tickHalf = 5.0;
+        Brush textBrush = axisPen.Brush ?? Brushes.Black;
+        foreach (var label in labels)
         {
-            if (c.HasMarker && c.Bounds.IntersectsWith(r))
-                return true;
-        }
-        return false;
-    }
-
-    private static void DrawSmartAxisCallouts(DrawingContext dc, IReadOnlyList<AxisSmartCallout> callouts)
-    {
-        // 1) 对称轴竖直虚线参考线
-        var guidePen = new Pen(new SolidColorBrush(Color.FromArgb(185, AxisSmartAnnotationEngine.AccentSymmetry.R, AxisSmartAnnotationEngine.AccentSymmetry.G, AxisSmartAnnotationEngine.AccentSymmetry.B)), 1.6)
-        {
-            DashStyle = new DashStyle(new[] { 5.0, 4.0 }, 0),
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round
-        };
-        guidePen.Freeze();
-        foreach (var c in callouts)
-        {
-            if (c.Kind != AxisSmartKind.SymmetryAxis || double.IsNaN(c.GuideX))
+            var ft = GetCachedFormattedText(label.Text, textBrush, tickFont);
+            dc.DrawText(ft, label.Bounds.TopLeft);
+            // +1 的刻度线已经由坐标轴几何本身画出，避免重复描一遍变深。
+            if (Math.Abs(label.Value - 1.0) < 1e-7)
                 continue;
-            dc.DrawLine(guidePen, new Point(c.GuideX, c.GuideTop), new Point(c.GuideX, c.GuideBottom));
-        }
-
-        // 2) 标记点 + 深色胶囊标签（浅色/深色课件上都清晰）
-        var outlinePen = new Pen(new SolidColorBrush(AxisSmartAnnotationEngine.MarkerOutline), 1.5);
-        outlinePen.Freeze();
-        var pillBrush = new SolidColorBrush(AxisSmartAnnotationEngine.PillBackground);
-        pillBrush.Freeze();
-        var markerBrushes = new Dictionary<Color, SolidColorBrush>();
-        foreach (var c in callouts)
-        {
-            if (c.HasMarker)
+            if (label.Axis == AxisSmartAxis.X)
             {
-                if (!markerBrushes.TryGetValue(c.Accent, out var mb))
-                {
-                    mb = new SolidColorBrush(c.Accent);
-                    mb.Freeze();
-                    markerBrushes[c.Accent] = mb;
-                }
-                dc.DrawEllipse(mb, outlinePen, c.Marker, 4.2, 4.2);
-                dc.DrawEllipse(Brushes.White, null, c.Marker, 1.25, 1.25);
+                double tx = label.Bounds.Left + label.Bounds.Width * 0.5;
+                dc.DrawLine(axisPen, new Point(tx, origin.Y - tickHalf), new Point(tx, origin.Y + tickHalf));
+            }
+            else
+            {
+                double ty = label.Bounds.Top + label.Bounds.Height * 0.5;
+                dc.DrawLine(axisPen, new Point(origin.X - tickHalf, ty), new Point(origin.X + tickHalf, ty));
             }
         }
-        foreach (var c in callouts)
-        {
-            var accentBrush = new SolidColorBrush(Color.FromArgb(235, c.Accent.R, c.Accent.G, c.Accent.B));
-            accentBrush.Freeze();
-            var pillPen = new Pen(accentBrush, 1.05);
-            pillPen.Freeze();
-            double radius = c.Bounds.Height * 0.5;
-            dc.DrawRoundedRectangle(pillBrush, pillPen, c.Bounds, radius, radius);
-            var ft = AxisSmartAnnotationEngine.CreateText(c.Text, accentBrush);
-            dc.DrawText(ft, new Point(c.Bounds.X + 7.0, c.Bounds.Y + 3.2));
-        }
     }
-
     private static void ClearVisual(DrawingVisual visual)
     {
         using var _ = visual.RenderOpen();

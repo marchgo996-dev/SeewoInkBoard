@@ -135,7 +135,15 @@ internal static class PdfVectorInkRenderer
 
         if (stroke.IsShape)
         {
-            var path = BuildPdfPath(stroke.CachedGeometry, map);
+            Geometry pdfGeometry = stroke.CachedGeometry;
+            if (stroke.ShapeMode == ToolMode.ShapeAxes && stroke.AxesTickMode == AxesTickMode.UnitAndKey && stroke.AxesPxPerUnit > 2.0)
+            {
+                // 旧归档/记忆中的坐标轴几何带有 2、5、10… 等距短刻度；导出时按新规则只保留单位刻度1。
+                var legacyAxesRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+                if (legacyAxesRect.Width >= 10 && legacyAxesRect.Height >= 10)
+                    pdfGeometry = FunctionPlotWindow.BuildAxesGeometry(legacyAxesRect, SeewoInkCanvas.GetAxesOriginPoint(stroke), stroke.AxesPxPerUnit, 12, stroke.AxesTickMode);
+            }
+            var path = BuildPdfPath(pdfGeometry, map);
             if (path == null)
                 return;
 
@@ -359,8 +367,8 @@ internal static class PdfVectorInkRenderer
                 rAxes = stroke.Bounds;
             WpfPoint origin = SeewoInkCanvas.GetAxesOriginPoint(stroke);
             double fontSize = Math.Clamp(14.5 + stroke.BaseThickness * 1.1, 15.0, 26.0);
-            var smartCallouts = AxisSmartAnnotationEngine.Analyze(stroke, pageStrokes);
-            bool hasSmartCallouts = smartCallouts.Count > 0;
+            var smartTickLabels = AxisSmartAnnotationEngine.Analyze(stroke, pageStrokes);
+            bool hasSmartTicks = smartTickLabels.Count > 0;
 
             if (stroke.ShowCircleCenterO)
             {
@@ -394,7 +402,7 @@ internal static class PdfVectorInkRenderer
                         continue;
                     string text = n.ToString(CultureInfo.InvariantCulture);
                     var ft = MeasureMathText(text, tickFont);
-                    if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, tx - ft.Width * 0.5, origin.Y + 6.0, ft.Width, ft.Height)))
+                    if (hasSmartTicks)
                         continue;
                     DrawMathText(gfx, map, text, tx - ft.Width * 0.5, origin.Y + 6.0, tickFont, color, ft);
                     lastDrawnX = tx;
@@ -408,87 +416,52 @@ internal static class PdfVectorInkRenderer
                         continue;
                     string text = n.ToString(CultureInfo.InvariantCulture);
                     var ft = MeasureMathText(text, tickFont);
-                    if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, origin.X - ft.Width - 7.0, ty - ft.Height * 0.5, ft.Width, ft.Height)))
+                    if (hasSmartTicks)
                         continue;
                     DrawMathText(gfx, map, text, origin.X - ft.Width - 7.0, ty - ft.Height * 0.5, tickFont, color, ft);
                     lastDrawnY = ty;
                 }
             }
 
-            if (hasSmartCallouts)
-                DrawSmartAxisCallouts(gfx, map, smartCallouts);
+            if (hasSmartTicks)
+                DrawSmartAxisTicks(gfx, map, origin, stroke.BaseThickness, color, smartTickLabels);
         }
     }
 
-    private static bool SmartLabelCollides(IReadOnlyList<AxisSmartCallout> callouts, double x, double y, double w, double h)
+    /// <summary>矢量导出与屏幕同款：重要坐标只用普通刻度字体画在轴上，并补一条同粗细的短刻度线，无胶囊/圆点/虚线。</summary>
+    private static void DrawSmartAxisTicks(XGraphics gfx, in PdfPageMap map, WpfPoint origin, double baseThickness, Color color, IReadOnlyList<AxisSmartTickLabel> labels)
     {
-        var r = new Rect(x, y, w, h);
-        r.Inflate(3.0, 3.0);
-        foreach (var c in callouts)
-        {
-            if (c.HasMarker && c.Bounds.IntersectsWith(r))
-                return true;
-        }
-        return false;
-    }
-
-    /// <summary>矢量导出智能要点：虚线对称轴、实心标记点、圆角胶囊底与文字轮廓全部是 PDF 路径。</summary>
-    private static void DrawSmartAxisCallouts(XGraphics gfx, in PdfPageMap map, IReadOnlyList<AxisSmartCallout> callouts)
-    {
-        double scale = map.AverageScale;
-        var violet = AxisSmartAnnotationEngine.AccentSymmetry;
-        var guidePen = new XPen(XColor.FromArgb(185, violet.R, violet.G, violet.B), Math.Max(0.1, 1.6 * scale))
-        {
-            DashStyle = XDashStyle.Dash,
-            LineCap = XLineCap.Round
-        };
-        foreach (var c in callouts)
-        {
-            if (c.Kind != AxisSmartKind.SymmetryAxis || double.IsNaN(c.GuideX))
-                continue;
-            XPoint p1 = map.MapPoint(new WpfPoint(c.GuideX, c.GuideTop));
-            XPoint p2 = map.MapPoint(new WpfPoint(c.GuideX, c.GuideBottom));
-            gfx.DrawLine(guidePen, p1, p2);
-        }
-
-        var darkPen = new XPen(XColor.FromArgb(255, AxisSmartAnnotationEngine.MarkerOutline.R, AxisSmartAnnotationEngine.MarkerOutline.G, AxisSmartAnnotationEngine.MarkerOutline.B), Math.Max(0.12, 1.5 * scale))
+        if (color.A <= 0)
+            return;
+        double tickFont = Math.Clamp(11.0 + baseThickness * 0.65, 11.5, 19.0);
+        const double tickHalf = 5.0;
+        var tickPen = new XPen(ToXColor(color), Math.Max(0.05, baseThickness * map.AverageScale))
         {
             LineCap = XLineCap.Round
         };
-        foreach (var c in callouts)
+        foreach (var label in labels)
         {
-            if (!c.HasMarker)
+            var ft = MeasureMathText(label.Text, tickFont);
+            DrawMathText(gfx, map, label.Text, label.Bounds.X, label.Bounds.Y, tickFont, color, ft);
+            // +1 的刻度线已在坐标轴几何中，避免重复描深。
+            if (Math.Abs(label.Value - 1.0) < 1e-7)
                 continue;
-            XPoint center = map.MapPoint(c.Marker);
-            double r = 4.2 * scale;
-            gfx.DrawEllipse(darkPen, new XSolidBrush(XColor.FromArgb(255, c.Accent.R, c.Accent.G, c.Accent.B)), center.X - r, center.Y - r, r * 2, r * 2);
-            double ri = 1.25 * scale;
-            gfx.DrawEllipse(new XSolidBrush(XColor.FromArgb(255, 255, 255, 255)), center.X - ri, center.Y - ri, ri * 2, ri * 2);
-        }
-
-        var pillColor = AxisSmartAnnotationEngine.PillBackground;
-        var pillBrush = new XSolidBrush(XColor.FromArgb(pillColor.A, pillColor.R, pillColor.G, pillColor.B));
-        foreach (var c in callouts)
-        {
-            double radius = c.Bounds.Height * 0.5;
-            Geometry pillGeo = new RectangleGeometry(c.Bounds, radius, radius);
-            var pillPath = BuildPdfPath(pillGeo, map);
-            if (pillPath != null)
+            if (label.Axis == AxisSmartAxis.X)
             {
-                gfx.DrawPath(pillBrush, pillPath);
-                var pillPen = new XPen(XColor.FromArgb(235, c.Accent.R, c.Accent.G, c.Accent.B), Math.Max(0.1, 1.05 * scale));
-                gfx.DrawPath(pillPen, pillPath);
+                double tx = label.Bounds.Left + label.Bounds.Width * 0.5;
+                XPoint p1 = map.MapPoint(new WpfPoint(tx, origin.Y - tickHalf));
+                XPoint p2 = map.MapPoint(new WpfPoint(tx, origin.Y + tickHalf));
+                gfx.DrawLine(tickPen, p1, p2);
             }
-            try
+            else
             {
-                var ft = AxisSmartAnnotationEngine.CreateText(c.Text, Brushes.Black);
-                var outline = ft.BuildGeometry(new WpfPoint(c.Bounds.X + 7.0, c.Bounds.Y + 3.2));
-                FillOutline(gfx, outline, map, Color.FromArgb(255, c.Accent.R, c.Accent.G, c.Accent.B));
+                double ty = label.Bounds.Top + label.Bounds.Height * 0.5;
+                XPoint p1 = map.MapPoint(new WpfPoint(origin.X - tickHalf, ty));
+                XPoint p2 = map.MapPoint(new WpfPoint(origin.X + tickHalf, ty));
+                gfx.DrawLine(tickPen, p1, p2);
             }
-            catch { }
         }
     }
-
     private static void DrawDisc(XGraphics gfx, in PdfPageMap map, WpfPoint center, double radiusCanvas, Color color)
     {
         if (color.A <= 0)

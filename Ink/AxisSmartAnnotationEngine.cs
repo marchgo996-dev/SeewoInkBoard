@@ -14,21 +14,24 @@ public enum AxisSmartKind
     SymmetryAxis
 }
 
-/// <summary>坐标轴上的智能要点标注（全部使用画布逻辑坐标，屏幕与矢量 PDF 导出共用同一布局结果）。</summary>
-public sealed class AxisSmartCallout
+public enum AxisSmartAxis
+{
+    X,
+    Y
+}
+
+/// <summary>
+/// 坐标轴上的一个「重要刻度」：只是普通刻度样式的短刻度线与斜体数字，不使用彩色胶囊、圆点或虚线。
+/// 重要点的 x/y 坐标分别投影到 x/y 轴；同一个数值只出现一次（含普通的单位刻度 1）。
+/// 全部使用画布逻辑坐标，屏幕与矢量 PDF 导出共用同一布局结果。
+/// </summary>
+public sealed class AxisSmartTickLabel
 {
     public required string Text { get; init; }
-    public required AxisSmartKind Kind { get; init; }
-    /// <summary>数据点（或对称轴与坐标轴交点）在画布上的锚点。</summary>
-    public Point Marker { get; init; }
-    /// <summary>整枚胶囊标签在画布逻辑坐标中的外框。</summary>
+    public required AxisSmartAxis Axis { get; init; }
+    public double Value { get; init; }
+    /// <summary>与普通刻度数字相同字体与颜色的文字外框（画布逻辑坐标）。</summary>
     public Rect Bounds { get; init; }
-    public bool HasMarker { get; init; } = true;
-    /// <summary>对称轴竖直虚线参考线（画布坐标），非对称轴标注为 NaN。</summary>
-    public double GuideX { get; init; } = double.NaN;
-    public double GuideTop { get; init; }
-    public double GuideBottom { get; init; }
-    public Color Accent { get; init; }
 }
 
 /// <summary>
@@ -41,27 +44,15 @@ public sealed class AxisSmartCallout
 /// </summary>
 public static class AxisSmartAnnotationEngine
 {
-    public const double CalloutFontSize = 12.5;
-    private const double PadX = 7.0;
-    private const double PadY = 3.2;
-
-    private static readonly Typeface CalloutTypeface = new(
-        new FontFamily("Microsoft YaHei UI, Microsoft YaHei, Segoe UI"),
-        FontStyles.Normal,
+    // 与坐标轴普通刻度数字完全相同的字体：Times New Roman 斜体半粗。
+    private static readonly Typeface TickTypeface = new(
+        new FontFamily("Times New Roman, Cambria Math, Georgia"),
+        FontStyles.Italic,
         FontWeights.SemiBold,
         FontStretches.Normal);
 
-    private static readonly CultureInfo ZhCulture = CultureInfo.GetCultureInfo("zh-CN");
-
-    public static readonly Color AccentIntercept = Color.FromRgb(251, 191, 36);   // amber
-    public static readonly Color AccentExtremum = Color.FromRgb(34, 211, 238);    // cyan
-    public static readonly Color AccentIntersection = Color.FromRgb(251, 113, 133); // rose
-    public static readonly Color AccentSymmetry = Color.FromRgb(167, 139, 250);   // violet
-    public static readonly Color PillBackground = Color.FromArgb(234, 15, 23, 42);
-    public static readonly Color MarkerOutline = Color.FromRgb(15, 23, 42);
-
-    public static FormattedText CreateText(string text, Brush brush, double fontSize = CalloutFontSize)
-        => new(text, ZhCulture, FlowDirection.LeftToRight, CalloutTypeface, fontSize, brush, 1.0);
+    public static FormattedText CreateTickText(string text, Brush brush, double fontSize)
+        => new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, TickTypeface, fontSize, brush, 1.0);
 
     private sealed class CurveInfo
     {
@@ -79,6 +70,9 @@ public static class AxisSmartAnnotationEngine
         public required string Text { get; init; }
         public Point Marker { get; init; }
         public double GuideX { get; init; } = double.NaN;
+        /// <summary>该重要点需要投影到 x 轴 / y 轴的数值坐标（无则 NaN）。</summary>
+        public double XValue { get; init; } = double.NaN;
+        public double YValue { get; init; } = double.NaN;
         public int Priority { get; init; }
         /// <summary>来自周期函数等拥有大量重复特征的对象；跨函数汇总时每类最多保留一两个代表。</summary>
         public bool IsRepeated { get; init; }
@@ -86,9 +80,9 @@ public static class AxisSmartAnnotationEngine
 
     private readonly record struct ExtremumPoint(double X, double Y, bool IsMax);
 
-    public static List<AxisSmartCallout> Analyze(InkStrokeData axesStroke, IReadOnlyList<InkStrokeData>? allStrokes)
+    public static List<AxisSmartTickLabel> Analyze(InkStrokeData axesStroke, IReadOnlyList<InkStrokeData>? allStrokes)
     {
-        var result = new List<AxisSmartCallout>();
+        var result = new List<AxisSmartTickLabel>();
         try
         {
             if (axesStroke.ShapeMode != ToolMode.ShapeAxes || allStrokes == null || allStrokes.Count == 0)
@@ -166,11 +160,11 @@ public static class AxisSmartAnnotationEngine
             raw = DeduplicateRawMarks(raw);
             if (raw.Count == 0)
                 return result;
-            // 标签总量上限，优先保留交点、顶点、根与对称轴；极端复杂表达式也不会铺满画布。
-            if (raw.Count > 8)
-                raw = raw.OrderByDescending(m => m.Priority).Take(8).ToList();
+            // 投影后的刻度会按数值去重；此处保留足够的重要点代表，极端复杂表达式仍然受上面的重复特征限制。
+            if (raw.Count > 16)
+                raw = raw.OrderByDescending(m => m.Priority).Take(16).ToList();
 
-            LayoutCallouts(raw, axesRect, origin, result);
+            LayoutTickLabels(raw, axesRect, origin, ppu, axesStroke.BaseThickness, result);
         }
         catch { }
         return result;
@@ -236,13 +230,11 @@ public static class AxisSmartAnnotationEngine
         var selectedSym = symmetricExtrema.Count <= 2 || symmetricExtrema.Count <= 4 && symmetricExtrema.Count == extrema.Count
             ? symmetricExtrema
             : SelectRepresentatives(symmetricExtrema, e => e.X, 2, 2, 1e-5 * (1 + span), preferNonZeroOnlyWhenRepeated: true);
-        // 周期函数：极值众多时对称轴与极值点本来就重合，只保留对称轴参考线与标签，极值不再重复标注。
+        // 周期函数的极值点与对称轴常常同 x：x 刻度会按数值去重，但极值的 y 值仍是重要的 y 轴刻度。
         bool manyRepeatedFeatures = extrema.Count > 4 || roots.Count > 4;
-        bool extremaCoincideWithSymmetry = extrema.Count > 4 && symmetricExtrema.Count > 0;
 
         var selectedExtSet = new List<ExtremumPoint>();
-        if (!extremaCoincideWithSymmetry)
-            selectedExtSet.AddRange(selectedExtrema);
+        selectedExtSet.AddRange(selectedExtrema);
 
         double xtolRoot = Math.Max(1e-5, span * 3e-4);
         foreach (var root in selectedRoots)
@@ -260,6 +252,7 @@ public static class AxisSmartAnnotationEngine
                 Kind = AxisSmartKind.XIntercept,
                 Text = $"({FormatNumber(root)}, 0)",
                 Marker = new Point(sx, sy),
+                XValue = root,
                 Priority = 70,
                 IsRepeated = repeatedRoots
             });
@@ -276,6 +269,8 @@ public static class AxisSmartAnnotationEngine
                 Kind = isVertex ? AxisSmartKind.Vertex : AxisSmartKind.Extremum,
                 Text = $"{prefix} ({FormatNumber(e.X)}, {FormatNumber(e.Y)})",
                 Marker = new Point(sx, sy),
+                XValue = e.X,
+                YValue = e.Y,
                 Priority = isVertex ? 92 : 86,
                 IsRepeated = extrema.Count > 4
             });
@@ -290,6 +285,7 @@ public static class AxisSmartAnnotationEngine
                 Text = $"对称轴 x = {FormatNumber(e.X)}",
                 Marker = new Point(sx, axesRect.Top),
                 GuideX = sx,
+                XValue = e.X,
                 Priority = 98,
                 IsRepeated = symmetricExtrema.Count > 4
             });
@@ -306,6 +302,7 @@ public static class AxisSmartAnnotationEngine
                     Kind = AxisSmartKind.YIntercept,
                     Text = $"(0, {FormatNumber(y0)})",
                     Marker = new Point(origin.X, origin.Y - y0 * ppu),
+                    YValue = y0,
                     Priority = 64
                 });
             }
@@ -385,6 +382,8 @@ public static class AxisSmartAnnotationEngine
                 Kind = AxisSmartKind.Intersection,
                 Text = $"交点 ({FormatNumber(p.X)}, {FormatNumber(p.Y)})",
                 Marker = new Point(origin.X + p.X * ppu, origin.Y - p.Y * ppu),
+                XValue = p.X,
+                YValue = p.Y,
                 Priority = 96,
                 IsRepeated = repeatedIntersections
             });
@@ -771,151 +770,85 @@ public static class AxisSmartAnnotationEngine
         return result;
     }
 
-    private static void LayoutCallouts(List<RawMark> raw, Rect axesRect, Point origin, List<AxisSmartCallout> output)
-    {
-        var placed = new List<Rect>();
-        foreach (var m in raw.OrderByDescending(x => x.Priority))
-        {
-            var measure = CreateText(m.Text, Brushes.Black);
-            double w = Math.Ceiling(measure.Width) + PadX * 2;
-            double h = Math.Ceiling(measure.Height) + PadY * 2;
-            var options = BuildPlacementOptions(m, w, h, axesRect, origin.Y);
-            Rect? best = null;
-            double bestPenalty = double.PositiveInfinity;
-            Rect fallback = default;
-            foreach (var opt in options)
-            {
-                Rect candidate = new(opt.X, opt.Y, w, h);
-                double penalty = 0;
-                if (candidate.Left < 2 || candidate.Top < 2)
-                    penalty += 10000;
-                if (m.Kind != AxisSmartKind.SymmetryAxis)
-                {
-                    // Point labels should stay near their coordinate system rectangle.
-                    if (candidate.Left < axesRect.Left - 4 || candidate.Right > axesRect.Right + 4 ||
-                        candidate.Top < axesRect.Top - 4 || candidate.Bottom > axesRect.Bottom + 4)
-                        penalty += 5000 + (candidate.Left < axesRect.Left - 4 ? axesRect.Left - 4 - candidate.Left : 0) +
-                                   (candidate.Top < axesRect.Top - 4 ? axesRect.Top - 4 - candidate.Top : 0) +
-                                   (candidate.Right > axesRect.Right + 4 ? candidate.Right - axesRect.Right - 4 : 0) +
-                                   (candidate.Bottom > axesRect.Bottom + 4 ? candidate.Bottom - axesRect.Bottom - 4 : 0);
-                }
-                else
-                {
-                    if (candidate.Left < axesRect.Left - 30 || candidate.Right > axesRect.Right + 30)
-                        penalty += 2000;
-                }
-                foreach (var p in placed)
-                {
-                    Rect inter = Rect.Intersect(candidate, p);
-                    if (!inter.IsEmpty && inter.Width > 0 && inter.Height > 0)
-                        penalty += 500 + inter.Width * inter.Height;
-                }
-                if (penalty < bestPenalty)
-                {
-                    bestPenalty = penalty;
-                    best = candidate;
-                    fallback = candidate;
-                }
-                if (penalty == 0)
-                {
-                    best = candidate;
-                    break;
-                }
-            }
-            Rect bounds = best ?? fallback;
-            placed.Add(bounds);
-            Color accent = m.Kind switch
-            {
-                AxisSmartKind.Vertex or AxisSmartKind.Extremum => AccentExtremum,
-                AxisSmartKind.Intersection => AccentIntersection,
-                AxisSmartKind.SymmetryAxis => AccentSymmetry,
-                _ => AccentIntercept
-            };
-            bool isSym = m.Kind == AxisSmartKind.SymmetryAxis;
-            output.Add(new AxisSmartCallout
-            {
-                Text = m.Text,
-                Kind = m.Kind,
-                Marker = m.Marker,
-                Bounds = bounds,
-                HasMarker = !isSym,
-                GuideX = m.GuideX,
-                GuideTop = axesRect.Top + 3,
-                GuideBottom = axesRect.Bottom - 3,
-                Accent = accent
-            });
-        }
-    }
+    // ---------------------------------------------------------------------
+    // Plain axis tick layout: same typography as ordinary ticks, only 1 + key coordinate values
+    // ---------------------------------------------------------------------
 
-    private static List<Point> BuildPlacementOptions(RawMark m, double w, double h, Rect axesRect, double axisY)
+    private readonly record struct TickCandidate(AxisSmartAxis Axis, double Value, string Text, int Priority);
+
+    private static void LayoutTickLabels(List<RawMark> raw, Rect axesRect, Point origin, double ppu, double baseThickness, List<AxisSmartTickLabel> output)
     {
-        var opts = new List<Point>();
-        double ax = m.Marker.X, ay = m.Marker.Y;
-        if (m.Kind == AxisSmartKind.SymmetryAxis)
+        double tickFont = Math.Clamp(11.0 + baseThickness * 0.65, 11.5, 19.0);
+        var candidates = new List<TickCandidate>();
+
+        // 普通单位刻度：只标正方向的「1」，与「仅标1」的简单刻度一致。
+        if (ppu > 2.0)
         {
-            double gx = m.GuideX;
-            double topY = axesRect.Top - h - 3;
-            if (topY < 2) topY = axesRect.Top + 5;
-            double x = Math.Clamp(gx - w * 0.5, axesRect.Left - 18, Math.Max(axesRect.Left - 18, axesRect.Right - w + 18));
-            x = Math.Max(2, x);
-            opts.Add(new Point(x, topY));
-            opts.Add(new Point(Math.Max(2, Math.Clamp(gx - w * 0.5, axesRect.Left + 2, Math.Max(2, axesRect.Right - w - 2))), axesRect.Top + 6));
-            opts.Add(new Point(Math.Max(2, Math.Clamp(gx + 10, axesRect.Left + 2, Math.Max(2, axesRect.Right - w - 2))), ay + 12));
-            return opts;
+            candidates.Add(new TickCandidate(AxisSmartAxis.X, 1.0, "1", 1000));
+            candidates.Add(new TickCandidate(AxisSmartAxis.Y, 1.0, "1", 1000));
         }
-        switch (m.Kind)
+
+        // 重要点的坐标分别投影到两条轴：根/对称轴/极值/交点的 x -> x轴；y截距/极值/交点的 y -> y轴。
+        // 例如顶点(1,-4) 只在 x轴标 1、y轴标 -4，不再出现「顶点」胶囊。
+        foreach (var m in raw)
         {
-            case AxisSmartKind.XIntercept:
-                opts.Add(new Point(ax - w * 0.5, ay + 10));
-                opts.Add(new Point(ax - w * 0.5, ay - h - 10));
-                opts.Add(new Point(ax + 7, ay + 9));
-                opts.Add(new Point(ax - w - 7, ay + 9));
-                opts.Add(new Point(ax + 8, ay - h - 8));
-                opts.Add(new Point(ax - w - 8, ay - h - 8));
-                break;
-            case AxisSmartKind.YIntercept:
-                opts.Add(new Point(ax + 9, ay - h * 0.5));
-                opts.Add(new Point(ax - w - 9, ay - h * 0.5));
-                opts.Add(new Point(ax + 9, ay - h - 4));
-                opts.Add(new Point(ax + 9, ay + 4));
-                opts.Add(new Point(ax - w - 9, ay - h - 4));
-                opts.Add(new Point(ax - w - 9, ay + 4));
-                break;
-            case AxisSmartKind.Vertex:
-            case AxisSmartKind.Extremum:
-                opts.Add(new Point(ax + 9, ay - h - 4));
-                opts.Add(new Point(ax - w - 9, ay - h - 4));
-                opts.Add(new Point(ax + 9, ay + 5));
-                opts.Add(new Point(ax - w - 9, ay + 5));
-                opts.Add(new Point(ax + 9, ay - h * 0.5));
-                opts.Add(new Point(ax - w - 9, ay - h * 0.5));
-                opts.Add(new Point(ax - w * 0.5, ay - h - 10));
-                opts.Add(new Point(ax - w * 0.5, ay + 10));
-                break;
-            case AxisSmartKind.Intersection:
-                if (ay > axisY + 2.0)
-                {
-                    // 交点位于 x 轴下方时优先向下方外侧展开，不挤压 x 轴刻度与零点标签。
-                    opts.Add(new Point(ax + 9, ay + 5));
-                    opts.Add(new Point(ax - w - 9, ay + 5));
-                    opts.Add(new Point(ax + 9, ay - h * 0.5));
-                    opts.Add(new Point(ax - w - 9, ay - h * 0.5));
-                    opts.Add(new Point(ax + 9, ay - h - 4));
-                    opts.Add(new Point(ax - w - 9, ay - h - 4));
-                }
-                else
-                {
-                    opts.Add(new Point(ax + 9, ay - h - 4));
-                    opts.Add(new Point(ax - w - 9, ay - h - 4));
-                    opts.Add(new Point(ax + 9, ay + 5));
-                    opts.Add(new Point(ax - w - 9, ay + 5));
-                }
-                opts.Add(new Point(ax + 9, ay - h * 0.5));
-                opts.Add(new Point(ax - w - 9, ay - h * 0.5));
-                opts.Add(new Point(ax - w * 0.5, ay - h - 11));
-                opts.Add(new Point(ax - w * 0.5, ay + 11));
-                break;
+            if (IsFinite(m.XValue) && Math.Abs(m.XValue) > 1e-7)
+                candidates.Add(new TickCandidate(AxisSmartAxis.X, m.XValue, FormatNumber(m.XValue), m.Priority));
+            if (IsFinite(m.YValue) && Math.Abs(m.YValue) > 1e-7)
+                candidates.Add(new TickCandidate(AxisSmartAxis.Y, m.YValue, FormatNumber(m.YValue), m.Priority));
         }
-        return opts;
+
+        var seen = new List<(AxisSmartAxis Axis, double Value, string Text)>();
+        var placed = new List<Rect>();
+        foreach (var c in candidates
+                     .OrderByDescending(c => c.Priority)
+                     .ThenBy(c => Math.Abs(c.Value))
+                     .ThenBy(c => c.Axis)
+                     .ThenBy(c => c.Text, StringComparer.Ordinal))
+        {
+            // 同一数值/同一显示文字只标一次；普通刻度1与重要点投影值1自然合并。
+            bool duplicate = seen.Any(s => s.Axis == c.Axis &&
+                (string.Equals(s.Text, c.Text, StringComparison.Ordinal) ||
+                 Math.Abs(s.Value - c.Value) <= 1e-5 * (1.0 + Math.Abs(c.Value))));
+            if (duplicate)
+                continue;
+            seen.Add((c.Axis, c.Value, c.Text));
+
+            double coord = c.Axis == AxisSmartAxis.X
+                ? origin.X + c.Value * ppu
+                : origin.Y - c.Value * ppu;
+            double originCoord = c.Axis == AxisSmartAxis.X ? origin.X : origin.Y;
+            if (Math.Abs(coord - originCoord) < 12.0)
+                continue;
+
+            // 与普通刻度的可用范围一致，避开坐标轴箭头/字母「x / y」。
+            if (c.Axis == AxisSmartAxis.X)
+            {
+                if (coord < axesRect.Left + 16.0 || coord > axesRect.Right - 22.0)
+                    continue;
+            }
+            else
+            {
+                if (coord < axesRect.Top + 22.0 || coord > axesRect.Bottom - 14.0)
+                    continue;
+            }
+
+            FormattedText ft = CreateTickText(c.Text, Brushes.Black, tickFont);
+            double w = ft.Width, h = ft.Height;
+            Rect bounds = c.Axis == AxisSmartAxis.X
+                ? new Rect(coord - w * 0.5, origin.Y + 6.0, w, h)
+                : new Rect(origin.X - w - 7.0, coord - h * 0.5, w, h);
+            if (bounds.Left < axesRect.Left - 4.0 || bounds.Right > axesRect.Right + 4.0 ||
+                bounds.Top < axesRect.Top - 4.0 || bounds.Bottom > axesRect.Bottom + 4.0)
+                continue;
+
+            // 普通刻度样式只有文字；不同重要数值距离过近时，只保留优先级更高的那一个数字。
+            var test = bounds;
+            test.Inflate(3.0, 2.0);
+            if (placed.Any(r => r.IntersectsWith(test)))
+                continue;
+            placed.Add(test);
+            output.Add(new AxisSmartTickLabel { Text = c.Text, Axis = c.Axis, Value = c.Value, Bounds = bounds });
+        }
     }
 }

@@ -237,6 +237,13 @@ public partial class FunctionPlotWindow : Window
             if (1 >= minN && 1 <= maxN) list.Add(1);
             return list;
         }
+        if (mode == AxesTickMode.UnitAndKey)
+        {
+            // 「1 与智能要点」的普通刻度只保留单位刻度 1；其它短刻度/数字由智能引擎按重要坐标动态补充，
+            // 不再铺 10、15、20 这类等距数字（它们仍可在「全部整数刻度」模式中显示）。
+            if (1 >= minN && 1 <= maxN && pxPerUnit >= 8.0) list.Add(1);
+            return list;
+        }
 
         int keyStep = PickKeyTickStep(pxPerUnit);
         int allStep = pxPerUnit < 16.0 ? PickKeyTickStep(pxPerUnit) : 1;
@@ -304,8 +311,6 @@ public partial class FunctionPlotWindow : Window
         foreach (int n in EnumerateAxisTickValues(rect.Left + 14, rect.Right - 16, ox, pxPerUnit, tickMode, positiveIsUp: false))
         {
             double x = ox + n * pxPerUnit;
-            if (tickMode == AxesTickMode.UnitAndKey && Math.Abs(n) == 1 && PickKeyTickStep(pxPerUnit) == 2 && pxPerUnit < 16)
-                continue;
             AddLbl(n.ToString(CultureInfo.InvariantCulture), x - (n < 0 ? 6 : 3), oy + 4);
         }
 
