@@ -569,8 +569,6 @@ public sealed class InkStrokeData
 
     public Geometry? CachedGeometry { get; set; }
     public Geometry? CachedLaserOuterHaloGeometry { get; set; }
-    public Geometry? CachedLaserMidHaloGeometry { get; set; }
-    public Geometry? CachedLaserInnerHaloGeometry { get; set; }
     public Geometry? CachedLaserCoreGeometry { get; set; }
     public int CachedLaserCorePointCount { get; set; }
     public Rect Bounds { get; set; } = Rect.Empty;

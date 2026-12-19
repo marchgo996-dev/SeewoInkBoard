@@ -2074,6 +2074,7 @@ public partial class MainWindow : Window
         PenPopoverPreviewSampleText.Visibility = (style == PenStyle.Highlighter || style == PenStyle.Tape)
             ? Visibility.Visible : Visibility.Collapsed;
         PenPopoverPreviewGlowOuter.Visibility = Visibility.Collapsed;
+        PenPopoverPreviewGlowOuter.Effect = null;
         PenPopoverPreviewGlowInner.Visibility = Visibility.Collapsed;
         PenPopoverPreviewCore.Visibility = Visibility.Collapsed;
         PenPopoverPreviewDot.Visibility = Visibility.Collapsed;
@@ -2144,7 +2145,7 @@ public partial class MainWindow : Window
             PenPopoverPreviewPath.StrokeDashArray = null;
         }
 
-        // 激光笔·拖尾模式：GoodNotes 风格外晕/内晕/纯白高亮核心全程同源带笔锋
+        // 激光笔·拖尾模式：单层高斯柔光晕（无分层圈边）+ 饱和霓虹边 + 纯白亮芯
         if (style == PenStyle.Laser && previewStroke.SmoothedPoints.Count >= 3)
         {
             var pts = previewStroke.SmoothedPoints;
@@ -2155,24 +2156,21 @@ public partial class MainWindow : Window
             if (intensity > 0.01)
             {
                 double eff = Math.Max(intensity, 0.45);
-                double outerScale = Math.Clamp(2.0 + spread * 0.38, 2.15, 3.25);
-                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(80 * eff, 0, 130), c.R, c.G, c.B));
-                outerBrush.Freeze();
-                PenPopoverPreviewGlowOuter.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, outerScale, 0.20, outlinePasses);
+                var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(230 * eff, 0, 255), c.R, c.G, c.B));
+                haloBrush.Freeze();
+                PenPopoverPreviewGlowOuter.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, 1.22, 0.16, outlinePasses);
                 PenPopoverPreviewGlowOuter.Stroke = null;
-                PenPopoverPreviewGlowOuter.Fill = outerBrush;
+                PenPopoverPreviewGlowOuter.Fill = haloBrush;
+                PenPopoverPreviewGlowOuter.Effect = new System.Windows.Media.Effects.BlurEffect
+                {
+                    Radius = Math.Clamp(previewThickness * (0.85 + spread * 0.42), 5.0, 18.0),
+                    KernelType = System.Windows.Media.Effects.KernelType.Gaussian,
+                    RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
+                };
                 PenPopoverPreviewGlowOuter.Visibility = Visibility.Visible;
-
-                double innerScale = Math.Clamp(1.38 + spread * 0.16, 1.48, 2.15);
-                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(195 * eff, 0, 235), c.R, c.G, c.B));
-                innerBrush.Freeze();
-                PenPopoverPreviewGlowInner.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, innerScale, 0.14, outlinePasses);
-                PenPopoverPreviewGlowInner.Stroke = null;
-                PenPopoverPreviewGlowInner.Fill = innerBrush;
-                PenPopoverPreviewGlowInner.Visibility = Visibility.Visible;
             }
 
-            double coreScale = 0.34;
+            double coreScale = 0.36;
             var coreBrush = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
             coreBrush.Freeze();
             PenPopoverPreviewCore.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, coreScale, 0.05, outlinePasses);

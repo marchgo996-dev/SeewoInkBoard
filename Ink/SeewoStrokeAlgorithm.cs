@@ -332,8 +332,6 @@ public static class SeewoStrokeAlgorithm
 
         stroke.SmoothedPoints = fitted;
         stroke.CachedLaserOuterHaloGeometry = null;
-        stroke.CachedLaserMidHaloGeometry = null;
-        stroke.CachedLaserInnerHaloGeometry = null;
         stroke.CachedLaserCoreGeometry = null;
         stroke.CachedLaserCorePointCount = 0;
         BuildGeometryFromFittedPoints(stroke, fitted);
@@ -2588,8 +2586,6 @@ public static class SeewoStrokeAlgorithm
             Bounds = src.Bounds,
             CachedGeometry = src.CachedGeometry,
             CachedLaserOuterHaloGeometry = src.CachedLaserOuterHaloGeometry,
-            CachedLaserMidHaloGeometry = src.CachedLaserMidHaloGeometry,
-            CachedLaserInnerHaloGeometry = src.CachedLaserInnerHaloGeometry,
             CachedLaserCoreGeometry = src.CachedLaserCoreGeometry,
             CachedLaserCorePointCount = src.CachedLaserCorePointCount
         };
