@@ -71,7 +71,7 @@ public static class SeewoStrokeAlgorithm
 
         // 可调稳定性 (0 ~ 100%) 连续影响采样最小间距与速度/半径 EMA 平滑强度
         double stab = Math.Clamp(cfg.StabilityPercent, 0.0, 100.0) / 100.0;
-        double minDist = Math.Clamp(cfg.MinSampleDistance * (0.65 + stab * 0.70), 0.8, 9.5);
+        double minDist = Math.Clamp(cfg.MinSampleDistance * (0.45 + stab * 0.55), 0.8, 5.5);
         if (dist < minDist)
             return false;
 
@@ -169,7 +169,8 @@ public static class SeewoStrokeAlgorithm
             for (int i = 1; i < n - 1; i++)
             {
                 double turnDeg = ComputeTurnDeg(cur[i - 1].Position, cur[i].Position, cur[i + 1].Position);
-                double cornerFactor = 1.0 - Math.Clamp((turnDeg - 36.0) / 48.0, 0.0, 0.78);
+                // >=52° 真急折 100% 锁定到手指折前最远顶点，零回缩
+                double cornerFactor = 1.0 - Math.Clamp((turnDeg - 28.0) / 24.0, 0.0, 1.0);
                 double lx = cur[i - 1].Position.X * 0.25 + cur[i].Position.X * 0.5 + cur[i + 1].Position.X * 0.25;
                 double ly = cur[i - 1].Position.Y * 0.25 + cur[i].Position.Y * 0.5 + cur[i + 1].Position.Y * 0.25;
                 double x = cur[i].Position.X + (lx - cur[i].Position.X) * cornerFactor;
@@ -186,7 +187,7 @@ public static class SeewoStrokeAlgorithm
             for (int i = 1; i < n - 1; i++)
             {
                 double turnDeg = ComputeTurnDeg(cur[i - 1].Position, cur[i].Position, cur[i + 1].Position);
-                double posFrac = frac * (1.0 - Math.Clamp((turnDeg - 36.0) / 48.0, 0.0, 0.78));
+                double posFrac = frac * (1.0 - Math.Clamp((turnDeg - 28.0) / 24.0, 0.0, 1.0));
                 double lx = cur[i - 1].Position.X * 0.25 + cur[i].Position.X * 0.5 + cur[i + 1].Position.X * 0.25;
                 double ly = cur[i - 1].Position.Y * 0.25 + cur[i].Position.Y * 0.5 + cur[i + 1].Position.Y * 0.25;
                 double lr = cur[i - 1].Radius * 0.25 + cur[i].Radius * 0.5 + cur[i + 1].Radius * 0.25;
@@ -258,9 +259,9 @@ public static class SeewoStrokeAlgorithm
             double t2 = Tj(t1, p1.Position, p2.Position);
             double t3 = Tj(t2, p2.Position, p3.Position);
 
-            // 仅对明显真折角适度向线性段靠拢，避免过度锐化放大抖动毛刺
-            double c1 = i > 0 ? Math.Clamp((ComputeTurnDeg(p0.Position, p1.Position, p2.Position) - 50.0) / 45.0, 0.0, 0.65) : 0.0;
-            double c2 = i + 2 < n ? Math.Clamp((ComputeTurnDeg(p1.Position, p2.Position, p3.Position) - 50.0) / 45.0, 0.0, 0.65) : 0.0;
+            // 急折（>=52°）直接贴合手指折前最远顶点，不切内角
+            double c1 = i > 0 ? Math.Clamp((ComputeTurnDeg(p0.Position, p1.Position, p2.Position) - 38.0) / 14.0, 0.0, 1.0) : 0.0;
+            double c2 = i + 2 < n ? Math.Clamp((ComputeTurnDeg(p1.Position, p2.Position, p3.Position) - 38.0) / 14.0, 0.0, 1.0) : 0.0;
 
             for (int s = 0; s < steps; s++)
             {
@@ -389,7 +390,8 @@ public static class SeewoStrokeAlgorithm
                 stroke.BaseThickness,
                 stroke.EndDwellMs,
                 stroke.EnableDwellTaperShorten,
-                stroke.DwellTaperSensitivity);
+                stroke.DwellTaperSensitivity,
+                isFinalized: applyTailTaper);
         }
         else if (stroke.PenStyle == PenStyle.Laser && fitted.Count >= 4)
         {
@@ -428,7 +430,8 @@ public static class SeewoStrokeAlgorithm
         double baseThickness,
         double endDwellMs,
         bool enableDwellShorten,
-        double dwellSensitivity)
+        double dwellSensitivity,
+        bool isFinalized = true)
     {
         int n = fitted.Count;
         if (n < 2)
@@ -442,10 +445,10 @@ public static class SeewoStrokeAlgorithm
         var mul = new double[n];
         Array.Fill(mul, 1.0);
 
-        // 1. 起笔利落轻顿（1.10× 平滑回落至 1.0×，干脆无鼓包）
-        if (totalLen >= 10.0)
+        // 1. 起笔利落轻顿（锚定固定长度，避免书写变长时起笔粗细来回波动）
+        if (totalLen >= 8.0)
         {
-            double releaseLen = Math.Min(totalLen * 0.16, Math.Max(4.0, baseThickness * 1.45));
+            double releaseLen = Math.Min(totalLen * 0.30, Math.Max(4.0, baseThickness * 1.45));
             for (int i = 0; i < n && cumLen[i] <= releaseLen; i++)
             {
                 double u = Math.Clamp(cumLen[i] / Math.Max(1.0, releaseLen), 0.0, 1.0);
@@ -454,8 +457,8 @@ public static class SeewoStrokeAlgorithm
             }
         }
 
-        // 2. 速度自适应转折顿笔（慢折出魏碑骨力，快转流畅圆滑）
-        if (totalLen >= 12.0 && n >= 6)
+        // 2. 急折利落顿笔（>42° 给饱满干净的顿挫，无需外撑尖刺）
+        if (totalLen >= 10.0 && n >= 5)
         {
             double turnInfluence = Math.Max(baseThickness * 1.25, 7.0);
             int win = Math.Clamp(n / 20, 2, 4);
@@ -468,15 +471,10 @@ public static class SeewoStrokeAlgorithm
                 v1.Normalize();
                 v2.Normalize();
                 double turnDeg = Math.Acos(Math.Clamp(Vector.Multiply(v1, v2), -1.0, 1.0)) * 180.0 / Math.PI;
-                if (turnDeg <= 32.0)
+                if (turnDeg <= 42.0)
                     continue;
 
-                int vlo = Math.Max(0, i - 2);
-                int vhi = Math.Min(n - 1, i + 2);
-                double dt = Math.Max(1.0, fitted[vhi].TimestampMs - fitted[vlo].TimestampMs);
-                double localVel = Math.Max(0.0, cumLen[vhi] - cumLen[vlo]) / dt;
-                double slowness = Math.Clamp((0.55 - localVel) / 0.40, 0.0, 1.0);
-                double cornerStrength = 0.10 * Math.Clamp((turnDeg - 32.0) / 58.0, 0.0, 1.0) * slowness;
+                double cornerStrength = 0.16 * Math.Clamp((turnDeg - 42.0) / 48.0, 0.0, 1.0);
                 if (cornerStrength < 0.005)
                     continue;
 
@@ -494,11 +492,11 @@ public static class SeewoStrokeAlgorithm
             }
         }
 
-        // 3. 停顿 / 慢收轻顿
+        // 3. 停顿 / 慢收轻顿（实时拖动未抬笔时不随瞬时速度闪跳，保证视觉连贯）
         double sens = Math.Clamp(dwellSensitivity, 0.40, 2.00);
         double dwell = enableDwellShorten ? Math.Clamp((endDwellMs - 32.0) * sens / 105.0, 0.0, 1.0) : 0.0;
         double slow = Math.Clamp((0.45 - endVelocity) / 0.45, 0.0, 1.0);
-        double endBoost = 0.09 * Math.Max(dwell, slow * 0.85);
+        double endBoost = (isFinalized || dwell > 0.15) ? 0.09 * Math.Max(dwell, isFinalized ? slow * 0.85 : 0.0) : 0.0;
         if (totalLen >= 10.0 && endBoost > 0.02)
         {
             double endLen = Math.Min(totalLen * 0.16, Math.Max(4.0, baseThickness * 1.45));
@@ -2283,6 +2281,38 @@ public static class SeewoStrokeAlgorithm
 
     #region 6. 精准矢量切分擦除 & 整笔命中检测
 
+    private static Geometry BuildEraserCapsuleGeometry(Point p0, Point p1, double radius)
+    {
+        double r = Math.Max(1.0, radius);
+        double dx = p1.X - p0.X;
+        double dy = p1.Y - p0.Y;
+        double len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 0.5)
+        {
+            var ell = new EllipseGeometry(p0, r, r);
+            ell.Freeze();
+            return ell;
+        }
+
+        double nx = -dy / len * r;
+        double ny = dx / len * r;
+        var sg = new StreamGeometry();
+        using (var ctx = sg.Open())
+        {
+            Point a = new(p0.X + nx, p0.Y + ny);
+            Point b = new(p1.X + nx, p1.Y + ny);
+            Point c = new(p1.X - nx, p1.Y - ny);
+            Point d = new(p0.X - nx, p0.Y - ny);
+            ctx.BeginFigure(a, isFilled: true, isClosed: true);
+            ctx.LineTo(b, true, false);
+            ctx.ArcTo(c, new Size(r, r), 0, false, SweepDirection.Clockwise, true, false);
+            ctx.LineTo(d, true, false);
+            ctx.ArcTo(a, new Size(r, r), 0, false, SweepDirection.Clockwise, true, false);
+        }
+        sg.Freeze();
+        return sg;
+    }
+
     public static bool ApplyVectorSplitErase(List<InkStrokeData> strokes, Point p0, Point p1, double eraserRadius)
     {
         double eMinX = Math.Min(p0.X, p1.X) - eraserRadius;
@@ -2292,6 +2322,7 @@ public static class SeewoStrokeAlgorithm
 
         bool changed = false;
         var nextStrokes = new List<InkStrokeData>(strokes.Count);
+        Geometry? eraserGeo = null;
 
         foreach (var stroke in strokes)
         {
@@ -2314,105 +2345,41 @@ public static class SeewoStrokeAlgorithm
                 continue;
             }
 
-            var pts = stroke.SmoothedPoints.Count > 0 ? stroke.SmoothedPoints : stroke.RawPoints;
-            if (pts.Count == 0)
+            // 直接对已落笔几何执行布尔减法擦除：绝对不重算笔迹、不改变未擦除区域的形状
+            if (stroke.CachedGeometry != null)
             {
-                nextStrokes.Add(stroke);
+                eraserGeo ??= BuildEraserCapsuleGeometry(p0, p1, eraserRadius);
+                if (stroke.CachedGeometry.FillContainsWithDetail(eraserGeo) == IntersectionDetail.Empty)
+                {
+                    nextStrokes.Add(stroke);
+                    continue;
+                }
+
+                var diff = Geometry.Combine(stroke.CachedGeometry, eraserGeo, GeometryCombineMode.Exclude, null, 0.35, ToleranceType.Absolute);
+                changed = true;
+                if (diff.IsEmpty() || diff.Bounds.IsEmpty || diff.GetArea(0.5, ToleranceType.Absolute) < 1.0)
+                    continue;
+
+                diff.Freeze();
+                var carved = new InkStrokeData
+                {
+                    Color = stroke.Color,
+                    BaseThickness = stroke.BaseThickness,
+                    PenStyle = stroke.PenStyle,
+                    ShapeMode = stroke.ShapeMode,
+                    HighlighterAlpha = stroke.HighlighterAlpha,
+                    IsTapeRevealed = stroke.IsTapeRevealed,
+                    CurveConfig = stroke.CurveConfig.Clone(),
+                    SmoothedPoints = stroke.SmoothedPoints,
+                    CachedGeometry = diff,
+                    Bounds = diff.Bounds,
+                    IsFinalized = true
+                };
+                nextStrokes.Add(carved);
                 continue;
             }
 
-            // 对稀疏线段（如胶带笔或长直线段）按橡皮半径加密采样，再按点距精确切分
-            double segStep = Math.Max(3.5, eraserRadius * 0.45);
-            List<InkSamplePoint> densePts = pts;
-            bool needSubdivide = false;
-            for (int i = 0; i < pts.Count - 1; i++)
-            {
-                double maxR = Math.Max(pts[i].Radius, pts[i + 1].Radius);
-                if (DistanceSegmentToSegment(pts[i].Position, pts[i + 1].Position, p0, p1) <= eraserRadius + maxR)
-                {
-                    if (Distance(pts[i].Position, pts[i + 1].Position) > segStep)
-                    {
-                        needSubdivide = true;
-                        break;
-                    }
-                }
-            }
-
-            if (needSubdivide)
-            {
-                densePts = new List<InkSamplePoint>(pts.Count * 2);
-                for (int i = 0; i < pts.Count - 1; i++)
-                {
-                    var a = pts[i];
-                    var b = pts[i + 1];
-                    densePts.Add(a);
-                    double d = Distance(a.Position, b.Position);
-                    double maxR = Math.Max(a.Radius, b.Radius);
-                    if (d > segStep && DistanceSegmentToSegment(a.Position, b.Position, p0, p1) <= eraserRadius + maxR)
-                    {
-                        int steps = Math.Min(96, Math.Max(2, (int)Math.Ceiling(d / segStep)));
-                        for (int s = 1; s < steps; s++)
-                        {
-                            double t = (double)s / steps;
-                            densePts.Add(new InkSamplePoint(
-                                new Point(a.Position.X + (b.Position.X - a.Position.X) * t,
-                                          a.Position.Y + (b.Position.Y - a.Position.Y) * t),
-                                a.TimestampMs + (b.TimestampMs - a.TimestampMs) * t,
-                                a.Pressure + (b.Pressure - a.Pressure) * t,
-                                a.Radius + (b.Radius - a.Radius) * t));
-                        }
-                    }
-                }
-                densePts.Add(pts[^1]);
-            }
-
-            bool hitAny = false;
-            var segments = new List<List<InkSamplePoint>>();
-            var run = new List<InkSamplePoint>();
-
-            foreach (var pt in densePts)
-            {
-                double hitR = eraserRadius + pt.Radius * 0.85;
-                if (DistancePointToSegment(pt.Position, p0, p1) <= hitR)
-                {
-                    hitAny = true;
-                    if (run.Count >= 2)
-                        segments.Add(run);
-                    run = new List<InkSamplePoint>();
-                }
-                else
-                {
-                    run.Add(pt);
-                }
-            }
-
-            if (run.Count >= 2 || (!hitAny && run.Count == 1))
-                segments.Add(run);
-
-            if (!hitAny)
-            {
-                nextStrokes.Add(stroke);
-            }
-            else
-            {
-                changed = true;
-                foreach (var seg in segments)
-                {
-                    var piece = new InkStrokeData
-                    {
-                        Color = stroke.Color,
-                        BaseThickness = stroke.BaseThickness,
-                        PenStyle = stroke.PenStyle,
-                        ShapeMode = ToolMode.Pen,
-                        CurveConfig = stroke.CurveConfig.Clone(),
-                        SmoothedPoints = seg,
-                        IsFinalized = true
-                    };
-                    BuildGeometryFromFittedPoints(piece, seg);
-                    if (piece.CachedGeometry != null)
-                        nextStrokes.Add(piece);
-                }
-            }
+            nextStrokes.Add(stroke);
         }
 
         if (changed)
@@ -2451,6 +2418,13 @@ public static class SeewoStrokeAlgorithm
                     return true;
             }
             return false;
+        }
+
+        // 已落笔笔迹优先直接用最终几何体命中检测，确保与屏幕所见（含局部擦除后的形态）1:1 一致
+        if (stroke.CachedGeometry != null)
+        {
+            var eraserGeo = BuildEraserCapsuleGeometry(p0, p1, eraserRadius);
+            return stroke.CachedGeometry.FillContainsWithDetail(eraserGeo) != IntersectionDetail.Empty;
         }
 
         var pts = stroke.SmoothedPoints.Count > 0 ? stroke.SmoothedPoints : stroke.RawPoints;

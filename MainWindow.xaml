@@ -627,41 +627,66 @@
                     <Border.Effect>
                         <DropShadowEffect Color="#0F172A" BlurRadius="28" ShadowDepth="6" Opacity="{DynamicResource AmbientShadowOpacity}"/>
                     </Border.Effect>
-                    <StackPanel Width="296">
+                    <StackPanel Width="312">
                         <DockPanel Margin="2,0,0,10">
                             <Button DockPanel.Dock="Right" Width="26" Height="26" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭橡皮擦面板">
                                 <ic:SymbolIcon Symbol="Dismiss" FontSize="12"/>
                             </Button>
-                            <TextBlock Text="橡皮擦" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ic:SymbolIcon Symbol="Eraser" FontSize="16" Margin="0,0,7,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="橡皮擦" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </DockPanel>
 
                         <!-- 擦除模式 -->
                         <UniformGrid Columns="2" Margin="0,0,0,12">
-                            <ToggleButton x:Name="PopBtnEraserVector" Content="精准切分" Height="36" Margin="0,0,4,0" Style="{StaticResource ToolToggleStyle}" Click="PopEraserMode_Click" Tag="VectorSplit" ToolTip="只擦除碰到的那一段笔迹"/>
-                            <ToggleButton x:Name="PopBtnEraserWhole" Content="整笔擦除" Height="36" Margin="4,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="PopEraserMode_Click" Tag="WholeStroke" ToolTip="碰到即整笔移除"/>
+                            <ToggleButton x:Name="PopBtnEraserVector" Height="36" Margin="0,0,4,0" Style="{StaticResource ToolToggleStyle}" Click="PopEraserMode_Click" Tag="VectorSplit" ToolTip="只擦除碰到的那一段笔迹">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Subtract" FontSize="15" Margin="0,0,5,0"/>
+                                    <TextBlock Text="精准切分" FontSize="12" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </ToggleButton>
+                            <ToggleButton x:Name="PopBtnEraserWhole" Height="36" Margin="4,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="PopEraserMode_Click" Tag="WholeStroke" ToolTip="点碰即整笔移除（无面积）">
+                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Delete" FontSize="15" Margin="0,0,5,0"/>
+                                    <TextBlock Text="整笔擦除" FontSize="12" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </ToggleButton>
                         </UniformGrid>
 
-                        <!-- 橡皮大小预设 + 滑块 -->
-                        <DockPanel Margin="2,0,2,4">
-                            <TextBlock Text="橡皮大小" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
-                            <TextBlock x:Name="PopEraserSizeText" Text="22px" DockPanel.Dock="Right" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <UniformGrid Columns="3" Margin="0,2,0,6">
-                            <Button Content="小 (14)" Height="28" Margin="0,0,3,0" FontSize="11.5" Style="{StaticResource PillButtonStyle}" Tag="14" Click="PopEraserSizePreset_Click"/>
-                            <Button Content="中 (26)" Height="28" Margin="2,0,2,0" FontSize="11.5" Style="{StaticResource PillButtonStyle}" Tag="26" Click="PopEraserSizePreset_Click"/>
-                            <Button Content="大 (46)" Height="28" Margin="3,0,0,0" FontSize="11.5" Style="{StaticResource PillButtonStyle}" Tag="46" Click="PopEraserSizePreset_Click"/>
-                        </UniformGrid>
-                        <Slider x:Name="PopEraserSizeSlider" Minimum="6" Maximum="96" IsSnapToTickEnabled="True" TickFrequency="1" Value="22" Margin="0,0,0,12" ValueChanged="PopEraserSizeSlider_ValueChanged"/>
+                        <!-- 橡皮大小预设 + 滑块（整笔擦除时禁用） -->
+                        <StackPanel x:Name="PopEraserSizeSection">
+                            <DockPanel Margin="2,0,2,4">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="FullScreenMaximize" FontSize="13.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,5,0"/>
+                                    <TextBlock Text="橡皮大小" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <TextBlock x:Name="PopEraserSizeText" Text="22px" DockPanel.Dock="Right" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <UniformGrid Columns="4" Margin="0,2,0,6">
+                                <Button Content="小 16" Height="28" Margin="0,0,2,0" FontSize="11" Style="{StaticResource PillButtonStyle}" Tag="16" Click="PopEraserSizePreset_Click"/>
+                                <Button Content="中 42" Height="28" Margin="2,0,2,0" FontSize="11" Style="{StaticResource PillButtonStyle}" Tag="42" Click="PopEraserSizePreset_Click"/>
+                                <Button Content="大 96" Height="28" Margin="2,0,2,0" FontSize="11" Style="{StaticResource PillButtonStyle}" Tag="96" Click="PopEraserSizePreset_Click"/>
+                                <Button Content="超大 160" Height="28" Margin="2,0,0,0" FontSize="11" Style="{StaticResource PillButtonStyle}" Tag="160" Click="PopEraserSizePreset_Click"/>
+                            </UniformGrid>
+                            <Slider x:Name="PopEraserSizeSlider" Minimum="6" Maximum="220" IsSnapToTickEnabled="True" TickFrequency="1" Value="22" Margin="0,0,0,12" ValueChanged="PopEraserSizeSlider_ValueChanged"/>
+                        </StackPanel>
 
                         <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
 
                         <DockPanel Margin="2,0,2,8">
                             <CheckBox x:Name="PopChkPalmEraser" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopEraserToggle_Changed" Unchecked="PopEraserToggle_Changed"/>
-                            <TextBlock Text="手掌大面积擦除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ic:SymbolIcon Symbol="Broom" FontSize="14.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0"/>
+                                <TextBlock Text="手掌大面积擦除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </DockPanel>
                         <DockPanel Margin="2,0,2,12">
                             <CheckBox x:Name="PopChkEraserScribble" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopEraserToggle_Changed" Unchecked="PopEraserToggle_Changed"/>
-                            <TextBlock Text="书写时涂抹清除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <ic:SymbolIcon Symbol="Eraser" FontSize="14.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0"/>
+                                <TextBlock Text="书写时涂抹清除" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </DockPanel>
 
                         <Button Height="34" Style="{StaticResource PillButtonStyle}" Click="BtnClear_Click" ToolTip="清空当前页全部笔迹">
@@ -746,8 +771,18 @@
 
                             <!-- 钢笔笔迹引擎切换（新版楷行 / 原版笔迹） -->
                             <UniformGrid x:Name="CalligraphyEngineRow" Columns="2" Margin="0,0,0,8">
-                                <ToggleButton x:Name="BtnEngineNewKaiti" IsChecked="True" Content="新版楷行" Height="30" Margin="0,0,3,0" FontSize="11.5" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="New" ToolTip="42°斜切、水滴点、速度自适应方折与干净出锋"/>
-                                <ToggleButton x:Name="BtnEngineLegacy" Content="原版笔迹" Height="30" Margin="3,0,0,0" FontSize="11.5" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="Legacy" ToolTip="经典圆润封帽原版笔迹（保留防毛边与折处跟手修复）"/>
+                                <ToggleButton x:Name="BtnEngineNewKaiti" IsChecked="True" Height="30" Margin="0,0,3,0" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="New" ToolTip="42°斜切、水滴点、急折顿笔与干净出锋">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="13.5" Margin="0,0,5,0"/>
+                                        <TextBlock Text="新版楷行" FontSize="11.5" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="BtnEngineLegacy" Height="30" Margin="3,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="Legacy" ToolTip="经典圆润封帽原版笔迹（保留防毛边与折处跟手修复）">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Pen" FontSize="13.5" Margin="0,0,5,0"/>
+                                        <TextBlock Text="原版笔迹" FontSize="11.5" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
                             </UniformGrid>
 
                             <!-- 粗细：三档圆点 + 滑块 -->
@@ -789,19 +824,28 @@
                             <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
 
                             <DockPanel Margin="2,0,2,2">
-                                <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Pulse" FontSize="13" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,5,0"/>
+                                    <TextBlock Text="画笔稳定性" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                </StackPanel>
                                 <TextBlock x:Name="PopStabilityValueText" Text="33%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             </DockPanel>
                             <Slider x:Name="PopStabilitySlider" Minimum="0" Maximum="100" IsSnapToTickEnabled="True" TickFrequency="1" Value="33" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
 
                             <DockPanel Margin="2,0,2,2">
-                                <TextBlock Text="笔尖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Edit" FontSize="13" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,5,0"/>
+                                    <TextBlock Text="笔尖" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                </StackPanel>
                                 <TextBlock x:Name="PopTipValueText" Text="86%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             </DockPanel>
                             <Slider x:Name="PopTipSlider" Minimum="0" Maximum="0.97" Value="0.86" Margin="0,0,0,8" ValueChanged="PopPenParamSlider_ValueChanged"/>
 
                             <DockPanel Margin="2,0,2,2">
-                                <TextBlock Text="速度敏感度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Flash" FontSize="13" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,5,0"/>
+                                    <TextBlock Text="速度敏感度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
+                                </StackPanel>
                                 <TextBlock x:Name="PopPressureValueText" Text="50%" DockPanel.Dock="Right" Foreground="{DynamicResource TextMutedBrush}" FontSize="12"/>
                             </DockPanel>
                             <Slider x:Name="PopPressureSlider" Minimum="0.4" Maximum="2.4" Value="1.25" Margin="0,0,0,10" ValueChanged="PopPenParamSlider_ValueChanged"/>
@@ -815,9 +859,24 @@
                                 <TextBlock Text="停顿识别开关（Draw &amp; Hold）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
                             </DockPanel>
                             <UniformGrid Columns="3" Margin="2,0,2,8">
-                                <ToggleButton x:Name="PopChkRecognizeLine" Content="自动直线" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="0,0,4,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动拉直为直线"/>
-                                <ToggleButton x:Name="PopChkRecognizeShapes" Content="自动图形" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="2,0,2,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动规整几何图形"/>
-                                <ToggleButton x:Name="PopChkPenEndpointSnap" Content="端点吸附" Style="{StaticResource ToolToggleStyle}" FontSize="11.5" Padding="6,5" Margin="4,0,0,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写起笔/收笔靠近已有端点自动吸附"/>
+                                <ToggleButton x:Name="PopChkRecognizeLine" Style="{StaticResource ToolToggleStyle}" Padding="6,5" Margin="0,0,4,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动拉直为直线">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="DataLine" FontSize="13.5" Margin="0,0,4,0"/>
+                                        <TextBlock Text="自动直线" FontSize="11.5"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="PopChkRecognizeShapes" Style="{StaticResource ToolToggleStyle}" Padding="6,5" Margin="2,0,2,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写停顿自动规整几何图形">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Shapes" FontSize="13.5" Margin="0,0,4,0"/>
+                                        <TextBlock Text="自动图形" FontSize="11.5"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="PopChkPenEndpointSnap" Style="{StaticResource ToolToggleStyle}" Padding="6,5" Margin="4,0,0,0" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed" ToolTip="平常书写起笔/收笔靠近已有端点自动吸附">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Target" FontSize="13.5" Margin="0,0,4,0"/>
+                                        <TextBlock Text="端点吸附" FontSize="11.5"/>
+                                    </StackPanel>
+                                </ToggleButton>
                             </UniformGrid>
                             <DockPanel Margin="2,0,2,10">
                                 <TextBlock Text="停顿识别时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,8,0"/>

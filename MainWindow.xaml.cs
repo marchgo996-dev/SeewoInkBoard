@@ -1935,9 +1935,12 @@ public partial class MainWindow : Window
         _isUiReady = false;
         PopBtnEraserVector.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
         PopBtnEraserWhole.IsChecked = _settings.EraserMode == EraserMode.WholeStroke;
-        double r = Math.Clamp(_settings.EraserRadius, 6, 96);
+        double r = Math.Clamp(_settings.EraserRadius, 6, 220);
         PopEraserSizeSlider.Value = r;
         PopEraserSizeText.Text = $"{Math.Round(r)}px";
+        bool isWhole = _settings.EraserMode == EraserMode.WholeStroke;
+        PopEraserSizeSection.IsEnabled = !isWhole;
+        PopEraserSizeSection.Opacity = isWhole ? 0.42 : 1.0;
         PopChkPalmEraser.IsChecked = _settings.EnablePalmEraser;
         PopChkEraserScribble.IsChecked = _settings.EnableScribbleErase;
         _isUiReady = true;
@@ -1950,6 +1953,9 @@ public partial class MainWindow : Window
             _settings.EraserMode = mode;
             PopBtnEraserVector.IsChecked = mode == EraserMode.VectorSplit;
             PopBtnEraserWhole.IsChecked = mode == EraserMode.WholeStroke;
+            bool isWhole = mode == EraserMode.WholeStroke;
+            PopEraserSizeSection.IsEnabled = !isWhole;
+            PopEraserSizeSection.Opacity = isWhole ? 0.42 : 1.0;
             InkCanvas.Settings = _settings;
             SettingsPersistence.Save(_settings);
             UpdateStatusBadge();
@@ -1960,14 +1966,14 @@ public partial class MainWindow : Window
     {
         if (sender is Button btn && btn.Tag is string tag && double.TryParse(tag, out double size))
         {
-            PopEraserSizeSlider.Value = Math.Clamp(size, 6, 96);
+            PopEraserSizeSlider.Value = Math.Clamp(size, 6, 220);
         }
     }
 
     private void PopEraserSizeSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!_isUiReady) return;
-        double r = Math.Clamp(Math.Round(PopEraserSizeSlider.Value), 6, 96);
+        double r = Math.Clamp(Math.Round(PopEraserSizeSlider.Value), 6, 220);
         _settings.EraserRadius = r;
         PopEraserSizeText.Text = $"{r:0}px";
         InkCanvas.Settings = _settings;

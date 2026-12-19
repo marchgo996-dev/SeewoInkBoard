@@ -1453,7 +1453,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 DwellTaperSensitivity = Settings.DwellTaperSensitivity
             };
             SeewoStrokeAlgorithm.TryAppendPoint(stroke, startPos, _clock.Elapsed.TotalMilliseconds, 0.5);
-            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: false);
             _multiTouchStrokes[id] = stroke;
 
             if (_multiTouchStrokes.Count > 1)
@@ -1719,7 +1719,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (appendedAny)
             {
                 stroke.EndDwellMs = 0;
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke);
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: false);
                 RenderActiveLayer();
             }
             else if (stroke.RawPoints.Count >= 3 && !stroke.IsShape &&
@@ -2716,7 +2716,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 ? SnapToAnyEndpoint(pos, _activeStroke, true, out _)
                 : pos;
             SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, startPos, _clock.Elapsed.TotalMilliseconds, pressure);
-            SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: false);
         }
 
         if (isLaser)
@@ -2993,7 +2993,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
                 else
                 {
-                    SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
+                    SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: false);
                     RenderActiveLayer();
                 }
             }
@@ -3520,7 +3520,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         bool changed = false;
         double effectiveRadius = Math.Max(3.0, radius);
 
-        if (Settings.EraserMode == EraserMode.VectorSplit)
+        if (Settings.EraserMode == EraserMode.VectorSplit || _isPalmErasing)
         {
             var copy = new List<InkStrokeData>(CurrentPage.Strokes);
             if (SeewoStrokeAlgorithm.ApplyVectorSplitErase(copy, p0, p1, effectiveRadius))
@@ -3537,9 +3537,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
         else
         {
+            // 整笔擦除：无面积点选命中，碰到哪一笔直接移除整笔
+            double pointRadius = Math.Max(1.5, 2.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor));
             for (int i = CurrentPage.Strokes.Count - 1; i >= 0; i--)
             {
-                if (SeewoStrokeAlgorithm.HitTestStrokeSegment(CurrentPage.Strokes[i], p0, p1, effectiveRadius))
+                if (SeewoStrokeAlgorithm.HitTestStrokeSegment(CurrentPage.Strokes[i], p0, p1, pointRadius))
                 {
                     if (!_eraserDidRemoveAny)
                     {
@@ -4947,6 +4949,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
     {
         using var dc = _overlayLayer.RenderOpen();
         double z = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+
+        // 整笔擦除模式（非手掌擦）：无大面积圆盘，仅显示精致小准星点
+        if (Settings.EraserMode == EraserMode.WholeStroke && !isPalm)
+        {
+            double pr = 5.0 / z;
+            dc.DrawEllipse(active ? EraserActiveFillBrush : null, active ? _eraserOuterPen : _eraserIdleOuterPen, pos, pr, pr);
+            double cross = 8.0 / z;
+            dc.DrawLine(EraserInnerRimPen, new Point(pos.X - cross, pos.Y), new Point(pos.X + cross, pos.Y));
+            dc.DrawLine(EraserInnerRimPen, new Point(pos.X, pos.Y - cross), new Point(pos.X, pos.Y + cross));
+            return;
+        }
+
         double r = Math.Max(3.0, (active || isPalm) ? _activeEraserRadius : (Settings.EraserRadius / z));
 
         // 精准圆形擦除边界与实际命中半径 r 1:1 完全一致，内部叠加小巧居中板擦准星，指哪擦哪

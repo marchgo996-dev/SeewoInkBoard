@@ -553,7 +553,7 @@
                                         <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
                                             <TextBlock x:Name="EraserRadiusText" Text="22 px" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                         </Border>
-                                        <Slider x:Name="EraserRadiusSlider" Minimum="10" Maximum="60" Margin="0,0,10,0" ValueChanged="EraserRadius_Changed"/>
+                                        <Slider x:Name="EraserRadiusSlider" Minimum="6" Maximum="220" Margin="0,0,10,0" ValueChanged="EraserRadius_Changed"/>
                                     </DockPanel>
                                 </StackPanel>
                             </Border>
