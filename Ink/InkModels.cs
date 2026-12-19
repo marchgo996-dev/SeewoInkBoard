@@ -196,22 +196,25 @@ public sealed class BrushCurveConfig
     public int OutlineSmoothPasses { get; set; } = 2;
 
     /// <summary>高速书写时的最细宽度比例 (0.15 ~ 0.85)</summary>
-    public double MinWidthRatio { get; set; } = 0.68;
+    public double MinWidthRatio { get; set; } = 0.50;
 
     /// <summary>低速顿笔时的最粗宽度比例 (0.95 ~ 1.50)</summary>
-    public double MaxWidthRatio { get; set; } = 1.08;
+    public double MaxWidthRatio { get; set; } = 1.15;
 
     /// <summary>速度压感敏感度 (0.4 ~ 2.5)</summary>
-    public double VelocitySensitivity { get; set; } = 0.90;
+    public double VelocitySensitivity { get; set; } = 1.05;
 
     /// <summary>速度响应幂次 Gamma (0.4 ~ 2.0)</summary>
-    public double CurveGamma { get; set; } = 1.10;
+    public double CurveGamma { get; set; } = 1.12;
 
     /// <summary>收笔笔锋锐度 (0.0 ~ 0.96，越大收笔越细尖)</summary>
-    public double EndTaperStrength { get; set; } = 0.84;
+    public double EndTaperStrength { get; set; } = 0.86;
 
     /// <summary>收笔笔锋占比长度 (0.10 ~ 0.45)</summary>
     public double EndTaperLengthRatio { get; set; } = 0.24;
+
+    /// <summary>使用原版圆润笔迹（关闭新版楷行 42° 斜切、水滴点与速度自适应方折）</summary>
+    public bool UseLegacyStrokeEngine { get; set; } = false;
 
     public BrushCurveConfig Clone() => new()
     {
@@ -225,7 +228,8 @@ public sealed class BrushCurveConfig
         VelocitySensitivity = VelocitySensitivity,
         CurveGamma = CurveGamma,
         EndTaperStrength = EndTaperStrength,
-        EndTaperLengthRatio = EndTaperLengthRatio
+        EndTaperLengthRatio = EndTaperLengthRatio,
+        UseLegacyStrokeEngine = UseLegacyStrokeEngine
     };
 
     /// <summary>日常板书：粗细变化克制、收笔短促利落、清晰易读</summary>
@@ -251,12 +255,13 @@ public sealed class BrushCurveConfig
         DebouncePasses = 2,
         MinSampleDistance = 3.2,
         OutlineSmoothPasses = 2,
-        MinWidthRatio = 0.68,
-        MaxWidthRatio = 1.08,
-        VelocitySensitivity = 0.90,
-        CurveGamma = 1.10,
-        EndTaperStrength = 0.84,
-        EndTaperLengthRatio = 0.24
+        MinWidthRatio = 0.50,
+        MaxWidthRatio = 1.15,
+        VelocitySensitivity = 1.05,
+        CurveGamma = 1.12,
+        EndTaperStrength = 0.86,
+        EndTaperLengthRatio = 0.24,
+        UseLegacyStrokeEngine = false
     };
 
     public static BrushCurveConfig SharpCalligraphy() => new()

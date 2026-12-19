@@ -2027,6 +2027,19 @@ public partial class MainWindow : Window
         }
     }
 
+    private void CalligraphyEngine_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton btn || btn.Tag is not string tag)
+            return;
+        bool useLegacy = string.Equals(tag, "Legacy", StringComparison.OrdinalIgnoreCase);
+        _settings.Brush.UseLegacyStrokeEngine = useLegacy;
+        BtnEngineNewKaiti.IsChecked = !useLegacy;
+        BtnEngineLegacy.IsChecked = useLegacy;
+        InkCanvas.Settings = _settings;
+        SettingsPersistence.Save(_settings);
+        RefreshPenPopoverPreview();
+    }
+
     private void SyncPenPopoverFromSettings()
     {
         if (!_isUiReady) return;
@@ -2048,6 +2061,12 @@ public partial class MainWindow : Window
         PopChkScribbleErase.IsChecked = _settings.EnableScribbleErase;
         PopScribbleSlider.Value = Math.Clamp(_settings.ScribbleEraseReversals, 2, 10);
         PopScribbleValueText.Text = $"{Math.Clamp(_settings.ScribbleEraseReversals, 2, 10)} 次";
+        bool useLegacy = b.UseLegacyStrokeEngine;
+        BtnEngineNewKaiti.IsChecked = !useLegacy;
+        BtnEngineLegacy.IsChecked = useLegacy;
+        CalligraphyEngineRow.Visibility = InkCanvas.PenStyle == PenStyle.SeewoCalligraphy
+            ? Visibility.Visible
+            : Visibility.Collapsed;
         _isUiReady = true;
 
         PenPopoverTitleText.Text = InkCanvas.PenStyle switch

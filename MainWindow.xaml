@@ -681,6 +681,12 @@
                                 </ToggleButton>
                             </UniformGrid>
 
+                            <!-- 钢笔笔迹引擎切换（新版楷行 / 原版笔迹） -->
+                            <UniformGrid x:Name="CalligraphyEngineRow" Columns="2" Margin="0,0,0,8">
+                                <ToggleButton x:Name="BtnEngineNewKaiti" IsChecked="True" Content="新版楷行" Height="30" Margin="0,0,3,0" FontSize="11.5" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="New" ToolTip="42°斜切、水滴点、速度自适应方折与干净出锋"/>
+                                <ToggleButton x:Name="BtnEngineLegacy" Content="原版笔迹" Height="30" Margin="3,0,0,0" FontSize="11.5" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="Legacy" ToolTip="经典圆润封帽原版笔迹（保留防毛边与折处跟手修复）"/>
+                            </UniformGrid>
+
                             <!-- 粗细：三档圆点 + 滑块 -->
                             <DockPanel Margin="2,0,2,8">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,8,0">

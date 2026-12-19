@@ -46,6 +46,7 @@ public partial class SettingsWindow : Window
         MinDistSlider.Value = b.MinSampleDistance;
         OutlineSmoothSlider.Value = b.OutlineSmoothPasses;
         ChkVelocityPressure.IsChecked = b.EnableVelocityPressure;
+        ChkUseLegacyStrokeEngine.IsChecked = b.UseLegacyStrokeEngine;
         ChkInkGlow.IsChecked = _settings.EnableInkGlow;
         DefaultPenThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 0.3, 26.0);
         HighlighterOpacitySlider.Value = Math.Clamp(_settings.HighlighterOpacity, 0.18, 0.85);
@@ -408,6 +409,7 @@ public partial class SettingsWindow : Window
         if (sender is not Button btn || btn.Tag is not string preset)
             return;
 
+        bool keepLegacy = _settings.Brush.UseLegacyStrokeEngine;
         _settings.Brush = preset switch
         {
             "Balanced" => BrushCurveConfig.BalancedBoard(),
@@ -416,6 +418,7 @@ public partial class SettingsWindow : Window
             "AntiShake" => BrushCurveConfig.AntiShakeSmooth(),
             _ => BrushCurveConfig.SeewoClassic()
         };
+        _settings.Brush.UseLegacyStrokeEngine = keepLegacy;
 
         _isReady = false;
         LoadFromSettings();
@@ -452,6 +455,7 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _isReady = false;
         _settings.Brush.EnableVelocityPressure = ChkVelocityPressure.IsChecked == true;
+        _settings.Brush.UseLegacyStrokeEngine = ChkUseLegacyStrokeEngine.IsChecked == true;
         _settings.EnableInkGlow = ChkInkGlow.IsChecked == true;
         _settings.EnableDwellTaperShorten = ChkDwellTaperShorten.IsChecked == true;
         HomeChkGlow.IsChecked = _settings.EnableInkGlow;

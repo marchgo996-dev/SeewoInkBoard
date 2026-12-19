@@ -437,6 +437,8 @@
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,10">
                                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
+                                            <TextBlock Text="原版笔迹" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="关闭新版楷行斜切、水滴点与速度自适应方折，恢复经典圆润原版笔迹"/>
+                                            <CheckBox x:Name="ChkUseLegacyStrokeEngine" Style="{StaticResource FluentToggleSwitchStyle}" Margin="0,0,14,0" Checked="BrushCheck_Changed" Unchecked="BrushCheck_Changed"/>
                                             <TextBlock Text="笔迹光晕" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                             <CheckBox x:Name="ChkInkGlow" Style="{StaticResource FluentToggleSwitchStyle}" Margin="0,0,14,0" Checked="BrushCheck_Changed" Unchecked="BrushCheck_Changed"/>
                                             <TextBlock Text="速度压感" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
