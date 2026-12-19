@@ -34,6 +34,64 @@ public static partial class AutoUpdateService
     private const string DefaultFeedUrl = "https://raw.githubusercontent.com/marchgo996-dev/SeewoInkBoard/main/update.json";
     private const string GitHubLatestApiUrl = "https://api.github.com/repos/marchgo996-dev/SeewoInkBoard/releases/latest";
 
+    private static readonly string[] GitHubMirrors =
+    [
+        "https://ghfast.top/",
+        "https://gh-proxy.com/",
+        "https://ghproxy.net/",
+        "https://mirror.ghproxy.com/",
+        ""
+    ];
+
+    private static List<string> BuildCandidateUrls(string primaryUrl, string fallbackUrl)
+    {
+        var list = new List<string>();
+        void AddUnique(string? candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate))
+                return;
+            string trimmed = candidate.Trim();
+            if (!list.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
+                list.Add(trimmed);
+        }
+
+        void ExpandGitHubUrl(string url)
+        {
+            if (string.IsNullOrWhiteSpace(url))
+                return;
+            string raw = url.Trim();
+
+            // 若已是镜像包装链接，先解包出原始 GitHub 地址以便按顺序自动故障切换
+            string? unwrappedGh = null;
+            foreach (string m in GitHubMirrors)
+            {
+                if (!string.IsNullOrEmpty(m) && raw.StartsWith(m + "https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    unwrappedGh = raw[m.Length..];
+                    break;
+                }
+            }
+
+            string target = unwrappedGh ?? raw;
+            bool isGh = target.StartsWith("https://github.com/", StringComparison.OrdinalIgnoreCase) ||
+                        target.StartsWith("https://raw.githubusercontent.com/", StringComparison.OrdinalIgnoreCase);
+
+            if (isGh)
+            {
+                foreach (string m in GitHubMirrors)
+                    AddUnique(string.IsNullOrEmpty(m) ? target : m + target);
+            }
+            else
+            {
+                AddUnique(raw);
+            }
+        }
+
+        ExpandGitHubUrl(primaryUrl);
+        ExpandGitHubUrl(fallbackUrl);
+        return list;
+    }
+
     [GeneratedRegex(@"InkFlow[-_]?v?(\d+\.\d+\.\d+(?:\.\d+)?)", RegexOptions.IgnoreCase)]
     private static partial Regex InkFlowVersionRegex();
 
@@ -121,19 +179,24 @@ public static partial class AutoUpdateService
 
         using var http = CreateHttpClient(TimeSpan.FromSeconds(10));
 
-        // 1. 尝试读取 update.json 清单（可在其中填入最新版本号与 AirPortal / GitHub 下载链接）
-        try
+        // 1. 尝试读取 update.json 清单（GitHub raw 默认优先 ghfast.top，单节点 6 秒超时自动切换镜像）
+        foreach (string feedCandidate in BuildCandidateUrls(target, string.Empty))
         {
-            using var resp = await http.GetAsync(target, ct);
-            if (resp.IsSuccessStatusCode)
+            try
             {
-                string json = await resp.Content.ReadAsStringAsync(ct);
-                var parsed = ParseFeedJson(json);
-                if (parsed != null)
-                    return parsed;
+                using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                reqCts.CancelAfter(TimeSpan.FromSeconds(6));
+                using var resp = await http.GetAsync(feedCandidate, reqCts.Token);
+                if (resp.IsSuccessStatusCode)
+                {
+                    string json = await resp.Content.ReadAsStringAsync(reqCts.Token);
+                    var parsed = ParseFeedJson(json);
+                    if (parsed != null)
+                        return parsed;
+                }
             }
+            catch when (!ct.IsCancellationRequested) { }
         }
-        catch when (!ct.IsCancellationRequested) { }
 
         // 2. 自动回退 GitHub Releases API 检查最新版本（如果 Release 说明中带 AirPortal 链接则优先使用）
         try
@@ -253,15 +316,7 @@ public static partial class AutoUpdateService
         string zipPath = Path.Combine(tempRoot, "update.zip");
         string extractDir = Path.Combine(tempRoot, "extracted");
 
-        try
-        {
-            await DownloadZipWithFallbackAsync(chosenUrl, info.FallbackUrl, zipPath, progress, ct);
-        }
-        catch when (!string.IsNullOrWhiteSpace(info.FallbackUrl) && !string.Equals(chosenUrl, info.FallbackUrl, StringComparison.OrdinalIgnoreCase))
-        {
-            progress?.Report((10, "主下载链路不可用，正在尝试备用链接..."));
-            await DownloadZipWithFallbackAsync(info.FallbackUrl, string.Empty, zipPath, progress, ct);
-        }
+        await DownloadZipWithFallbackAsync(chosenUrl, info.FallbackUrl, zipPath, progress, ct);
 
         ct.ThrowIfCancellationRequested();
         progress?.Report((82, "正在解压更新包..."));
@@ -320,53 +375,89 @@ rmdir /S /Q "{tempRoot}" >nul 2>nul
         IProgress<(double Percent, string Message)>? progress,
         CancellationToken ct)
     {
-        using var http = CreateHttpClient(TimeSpan.FromMinutes(3));
-        if (url.Contains("airportal.cn", StringComparison.OrdinalIgnoreCase))
-            http.DefaultRequestHeaders.Referrer = new Uri("https://airportal.cn/");
+        var candidates = BuildCandidateUrls(url, fallbackUrl);
+        if (candidates.Count == 0)
+            throw new InvalidOperationException("未找到可用的更新压缩包下载地址。");
 
-        progress?.Report((5, "正在连接下载服务器..."));
-        using var resp = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!resp.IsSuccessStatusCode)
+        Exception? lastErr = null;
+        for (int i = 0; i < candidates.Count; i++)
         {
-            string reason = $"HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})";
-            if (!string.IsNullOrWhiteSpace(fallbackUrl))
-                throw new HttpRequestException(reason);
-            throw new InvalidOperationException(url.Contains("airportal.cn", StringComparison.OrdinalIgnoreCase)
-                ? $"AirPortal 下载失败（{reason}）：若为限时 STS 签名链接可能已失效，请重新获取。"
-                : $"下载更新失败：{reason}");
-        }
-
-        long? totalBytes = resp.Content.Headers.ContentLength;
-        await using (var remoteStream = await resp.Content.ReadAsStreamAsync(ct))
-        await using (var fs = File.Create(destPath))
-        {
-            var buf = new byte[65536];
-            long received = 0;
-            int read;
-            while ((read = await remoteStream.ReadAsync(buf, ct)) > 0)
+            string candidate = candidates[i];
+            string hostLabel = Uri.TryCreate(candidate, UriKind.Absolute, out var u) ? u.Host : "下载节点";
+            try
             {
-                await fs.WriteAsync(buf.AsMemory(0, read), ct);
-                received += read;
-                if (totalBytes is > 0)
+                if (File.Exists(destPath))
+                    File.Delete(destPath);
+
+                using var http = CreateHttpClient(TimeSpan.FromMinutes(3));
+                if (candidate.Contains("airportal.cn", StringComparison.OrdinalIgnoreCase))
+                    http.DefaultRequestHeaders.Referrer = new Uri("https://airportal.cn/");
+
+                progress?.Report((5, $"正在连接节点 {i + 1}/{candidates.Count}（{hostLabel}）..."));
+
+                using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                connectCts.CancelAfter(TimeSpan.FromSeconds(12));
+                using var resp = await http.GetAsync(candidate, HttpCompletionOption.ResponseHeadersRead, connectCts.Token);
+                if (!resp.IsSuccessStatusCode)
+                    throw new HttpRequestException($"HTTP {(int)resp.StatusCode} ({resp.ReasonPhrase})");
+
+                long? totalBytes = resp.Content.Headers.ContentLength;
+                await using (var remoteStream = await resp.Content.ReadAsStreamAsync(connectCts.Token))
+                await using (var fs = File.Create(destPath))
                 {
-                    double pct = Math.Clamp(received * 78.0 / totalBytes.Value, 5, 78);
-                    progress?.Report((pct, $"正在下载更新 ({received / 1048576.0:0.1} / {totalBytes.Value / 1048576.0:0.1} MB)..."));
+                    var buf = new byte[65536];
+                    long received = 0;
+                    while (true)
+                    {
+                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        readCts.CancelAfter(TimeSpan.FromSeconds(15));
+                        int read = await remoteStream.ReadAsync(buf, readCts.Token);
+                        if (read <= 0)
+                            break;
+
+                        await fs.WriteAsync(buf.AsMemory(0, read), ct);
+                        received += read;
+                        if (totalBytes is > 0)
+                        {
+                            double pct = Math.Clamp(received * 78.0 / totalBytes.Value, 5, 78);
+                            progress?.Report((pct, $"[{hostLabel}] 正在下载 ({received / 1048576.0:0.1} / {totalBytes.Value / 1048576.0:0.1} MB)..."));
+                        }
+                        else
+                        {
+                            progress?.Report((35, $"[{hostLabel}] 正在下载 ({received / 1048576.0:0.1} MB)..."));
+                        }
+                    }
                 }
-                else
+
+                // 校验 ZIP 文件头 magic "PK"（防止下回 HTML 提示页）
+                await using (var checkFs = File.OpenRead(destPath))
                 {
-                    progress?.Report((35, $"正在下载更新 ({received / 1048576.0:0.1} MB)..."));
+                    if (checkFs.Length < 4)
+                        throw new InvalidDataException("下载的文件为空，无法解压。");
+                    int b0 = checkFs.ReadByte();
+                    int b1 = checkFs.ReadByte();
+                    if (b0 != 'P' || b1 != 'K')
+                        throw new InvalidDataException("下载链接返回的不是有效 ZIP 更新包。");
+                }
+
+                return;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastErr = ex;
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+                if (i < candidates.Count - 1)
+                {
+                    progress?.Report((8, $"节点 {i + 1}/{candidates.Count}（{hostLabel}）超时或失败，正在自动切换备用下载源..."));
                 }
             }
         }
 
-        // 校验 ZIP 文件头 magic "PK"（防止下回 HTML 提示页）
-        await using var checkFs = File.OpenRead(destPath);
-        if (checkFs.Length < 4)
-            throw new InvalidDataException("下载的文件为空，无法解压。");
-        int b0 = checkFs.ReadByte();
-        int b1 = checkFs.ReadByte();
-        if (b0 != 'P' || b1 != 'K')
-            throw new InvalidDataException("下载链接返回的不是有效 ZIP 更新包（可能是 AirPortal 提取页或签名已失效）。");
+        throw new InvalidOperationException($"所有下载镜像均超时或失败（最后错误：{lastErr?.Message}）。");
     }
 
     private static string FindPayloadRoot(string extractDir)

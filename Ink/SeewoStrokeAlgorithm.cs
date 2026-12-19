@@ -248,23 +248,22 @@ public static class SeewoStrokeAlgorithm
             return fitted;
 
         double taperLen = Math.Min(
-            totalLen * Math.Clamp(cfg.EndTaperLengthRatio, 0.10, 0.50),
-            Math.Max(14.0 * dwellDecay, (baseThickness * 2.8 + endVelocity * dwellDecay * 7.5 * cfg.VelocitySensitivity) * dwellDecay));
+            totalLen * Math.Clamp(cfg.EndTaperLengthRatio * 0.65, 0.06, 0.18),
+            Math.Max(10.0 * dwellDecay, (baseThickness * 2.1 + endVelocity * dwellDecay * 4.2 * cfg.VelocitySensitivity) * dwellDecay));
         if (taperLen < 3.0)
             return fitted;
         double startTaperAt = totalLen - taperLen;
 
-        double minFactor = Math.Clamp(1.0 - effectiveTaperStrength * 1.06, 0.02, 1.0);
-        double tipFloor = Math.Clamp(baseThickness * 0.02, 0.015, 0.12);
+        double minFactor = Math.Clamp(1.0 - effectiveTaperStrength * 0.92, 0.08, 1.0);
+        double tipFloor = Math.Clamp(baseThickness * 0.05, 0.12, 0.38);
         for (int i = n - 1; i >= 0; i--)
         {
             if (cumLen[i] <= startTaperAt)
                 break;
 
-            double u = (totalLen - cumLen[i]) / taperLen; // 0(笔尾) -> 1(过渡起点)
-            // 更锐利的二次缓出收尖曲线：前段饱满、末端自然迅速收细为针尖笔锋
-            double smoothU = u * u * (3.0 - 2.0 * u);
-            double sharpU = smoothU * Math.Pow(u, 0.35);
+            double u = Math.Clamp((totalLen - cumLen[i]) / taperLen, 0.0, 1.0); // 0(笔尾) -> 1(过渡起点)
+            // 饱满凸形毛笔收锋：前段饱满有力，末尾干净收束，绝不拖出细长鼠尾
+            double sharpU = Math.Pow(u, 0.62);
             double factor = minFactor + (1.0 - minFactor) * sharpU;
             fitted[i] = fitted[i] with { Radius = Math.Max(tipFloor, fitted[i].Radius * factor) };
         }
@@ -357,7 +356,7 @@ public static class SeewoStrokeAlgorithm
         var mul = new double[n];
         Array.Fill(mul, 1.0);
 
-        // 1. 起笔自然顿笔饱满圆润（1.16× 轻顿平滑回落至 1.0×，不尖缩不鼓圆球）
+        // 1. 起笔饱满轻顿（1.18× 平滑回落至 1.0×）
         if (totalLen >= 10.0)
         {
             double releaseLen = Math.Min(totalLen * 0.18, Math.Max(8.0, baseThickness * 1.8));
@@ -365,7 +364,7 @@ public static class SeewoStrokeAlgorithm
             {
                 double u = Math.Clamp(cumLen[i] / Math.Max(1.0, releaseLen), 0.0, 1.0);
                 double smoothU = u * u * (3.0 - 2.0 * u);
-                mul[i] = 1.16 - 0.16 * smoothU;
+                mul[i] = 1.18 - 0.18 * smoothU;
             }
         }
 
@@ -386,7 +385,7 @@ public static class SeewoStrokeAlgorithm
                 if (turnDeg <= 30.0)
                     continue;
 
-                double cornerStrength = 0.20 * Math.Clamp((turnDeg - 30.0) / 60.0, 0.0, 1.0);
+                double cornerStrength = 0.22 * Math.Clamp((turnDeg - 30.0) / 60.0, 0.0, 1.0);
                 double centerLen = cumLen[i];
                 for (int j = i; j >= 0 && centerLen - cumLen[j] <= turnInfluence; j--)
                 {
@@ -519,7 +518,7 @@ public static class SeewoStrokeAlgorithm
             1.0,
             0.4,
             outlinePasses,
-            seewoFountainCaps: true);
+            seewoFountainCaps: stroke.PenStyle == PenStyle.SeewoCalligraphy);
         stroke.CachedGeometry = geo;
         stroke.Bounds = geo?.Bounds ?? Rect.Empty;
     }
@@ -549,8 +548,8 @@ public static class SeewoStrokeAlgorithm
                 return ell;
             }
 
-            // 希沃单点：柔和圆角超椭圆（squircle）点，微倾 -25°
-            const double exp = 0.7692; // 2.0 / 2.6
+            // 希沃单点：柔和圆润超椭圆点（微倾 -25°，略圆不方）
+            const double exp = 0.875;
             const double cosA = 0.9063; // -25°
             const double sinA = -0.4226;
             double rx = r * 1.05;
@@ -597,27 +596,111 @@ public static class SeewoStrokeAlgorithm
                 smoothR[n - 2] = Math.Min(smoothR[n - 2], points[n - 2].Radius * 1.15);
         }
 
+        // 按弧长跨度计算切向量并做 2 轮邻域平滑，彻底消除短划/急弯轮廓折角
+        var txs = new double[n];
+        var tys = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            double minSpan = Math.Max(3.0, smoothR[i] * radiusScale * 0.45);
+            int lo = i;
+            while (lo > 0 && Distance(points[lo].Position, points[i].Position) < minSpan)
+                lo--;
+            int hi = i;
+            while (hi < n - 1 && Distance(points[hi].Position, points[i].Position) < minSpan)
+                hi++;
+            double dx = points[hi].Position.X - points[lo].Position.X;
+            double dy = points[hi].Position.Y - points[lo].Position.Y;
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            if (len > 1e-4)
+            {
+                txs[i] = dx / len;
+                tys[i] = dy / len;
+            }
+            else if (i > 0)
+            {
+                txs[i] = txs[i - 1];
+                tys[i] = tys[i - 1];
+            }
+            else
+            {
+                txs[i] = 1.0;
+                tys[i] = 0.0;
+            }
+        }
+
+        // 先保存平滑前的切线用于识别毛笔折肩角度，再平滑法线消除抖动
+        var rawTx = (double[])txs.Clone();
+        var rawTy = (double[])tys.Clone();
+        for (int pass = 0; pass < 2; pass++)
+        {
+            var nxArr = (double[])txs.Clone();
+            var nyArr = (double[])tys.Clone();
+            for (int i = 1; i < n - 1; i++)
+            {
+                double sx = txs[i - 1] * 0.25 + txs[i] * 0.5 + txs[i + 1] * 0.25;
+                double sy = tys[i - 1] * 0.25 + tys[i] * 0.5 + tys[i + 1] * 0.25;
+                double sl = Math.Sqrt(sx * sx + sy * sy);
+                if (sl > 1e-4)
+                {
+                    nxArr[i] = sx / sl;
+                    nyArr[i] = sy / sl;
+                }
+            }
+            Array.Copy(nxArr, txs, n);
+            Array.Copy(nyArr, tys, n);
+        }
+
         var leftPts = new List<Point>(n);
         var rightPts = new List<Point>(n);
 
         for (int i = 0; i < n; i++)
         {
-            var prev = points[Math.Max(0, i - 2)].Position;
-            var next = points[Math.Min(n - 1, i + 2)].Position;
-            double tx = next.X - prev.X;
-            double ty = next.Y - prev.Y;
-            double len = Math.Sqrt(tx * tx + ty * ty);
-            if (len < 1e-4) continue;
-            tx /= len;
-            ty /= len;
-
-            double nx = -ty;
-            double ny = tx;
+            double nx = -tys[i];
+            double ny = txs[i];
             var p = points[i].Position;
             double r = Math.Max(smoothR[i] * radiusScale, minRadiusFloor);
 
-            leftPts.Add(new Point(p.X + nx * r, p.Y + ny * r));
-            rightPts.Add(new Point(p.X - nx * r, p.Y - ny * r));
+            Point lp = new(p.X + nx * r, p.Y + ny * r);
+            Point rp = new(p.X - nx * r, p.Y - ny * r);
+
+            // 毛笔方润折肩：急弯外侧沿角平分线适度外撑，避免折笔圆成弯通心粉
+            if (seewoFountainCaps && i > 0 && i < n - 1)
+            {
+                double probeSpan = Math.Max(4.0, r * 0.6);
+                int lo = i;
+                while (lo > 0 && Distance(points[lo].Position, p) < probeSpan) lo--;
+                int hi = i;
+                while (hi < n - 1 && Distance(points[hi].Position, p) < probeSpan) hi++;
+                if (lo < i && hi > i)
+                {
+                    double inX = rawTx[lo];
+                    double inY = rawTy[lo];
+                    double outX = rawTx[hi];
+                    double outY = rawTy[hi];
+                    double dot = Math.Clamp(inX * outX + inY * outY, -1.0, 1.0);
+                    double turnDeg = Math.Acos(dot) * 180.0 / Math.PI;
+                    if (turnDeg > 32.0)
+                    {
+                        double bx = inX - outX;
+                        double by = inY - outY;
+                        double bl = Math.Sqrt(bx * bx + by * by);
+                        if (bl > 1e-4)
+                        {
+                            double push = r * Math.Clamp((turnDeg - 32.0) / 58.0, 0.0, 1.0) * 0.28;
+                            double cross = inX * outY - inY * outX;
+                            double ox = bx / bl * push;
+                            double oy = by / bl * push;
+                            if (cross > 0)
+                                rp = new Point(rp.X + ox, rp.Y + oy);
+                            else if (cross < 0)
+                                lp = new Point(lp.X + ox, lp.Y + oy);
+                        }
+                    }
+                }
+            }
+
+            leftPts.Add(lp);
+            rightPts.Add(rp);
         }
 
         if (leftPts.Count == 0)
@@ -633,10 +716,17 @@ public static class SeewoStrokeAlgorithm
         var smoothLeft = SmoothPointsOnly(leftPts, clampedPasses);
         var smoothRight = SmoothPointsOnly(rightPts, clampedPasses);
 
-        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 16);
-        poly.AddRange(smoothLeft);
+        static void AppendUnique(List<Point> list, Point pt)
+        {
+            if (list.Count == 0 || Distance(pt, list[^1]) >= 0.35)
+                list.Add(pt);
+        }
 
-        // 头部与尾部封帽：希沃参考柔和圆角超椭圆（squircle）弧度；快挑收笔保持锐利出锋；其它笔型标准半圆封帽
+        var poly = new List<Point>(smoothLeft.Count + smoothRight.Count + 16);
+        foreach (var pt in smoothLeft)
+            AppendUnique(poly, pt);
+
+        // 头部与尾部封帽：希沃参考柔和微圆超椭圆弧度（不过方也非大圆球）；快挑收笔保持锐利；其它笔型标准半圆封帽
         Point endP = points[n - 1].Position;
         Point endPrev = points[Math.Max(0, n - 3)].Position;
         double endR = Math.Max(smoothR[n - 1] * radiusScale, minRadiusFloor);
@@ -652,22 +742,22 @@ public static class SeewoStrokeAlgorithm
 
             if (endR < bodyRefR * 0.44)
             {
-                poly.Add(new Point(endP.X + etx * (0.22 * endR) + enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) + eny * (0.42 * endR)));
-                poly.Add(new Point(endP.X + etx * (0.62 * endR), endP.Y + ety * (0.62 * endR)));
-                poly.Add(new Point(endP.X + etx * (0.22 * endR) - enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) - eny * (0.42 * endR)));
+                AppendUnique(poly, new Point(endP.X + etx * (0.22 * endR) + enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) + eny * (0.42 * endR)));
+                AppendUnique(poly, new Point(endP.X + etx * (0.62 * endR), endP.Y + ety * (0.62 * endR)));
+                AppendUnique(poly, new Point(endP.X + etx * (0.22 * endR) - enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) - eny * (0.42 * endR)));
             }
             else
             {
                 const int capStepsSq = 6;
-                const double sqExp = 0.7692; // 2.0 / 2.6，柔和圆角微平冠
+                const double sqExp = 0.875; // 较之前略圆润一点，自然舒展
                 for (int i = 1; i < capStepsSq; i++)
                 {
                     double t = Math.PI / 2.0 - (Math.PI * i) / capStepsSq;
                     double cosT = Math.Max(0.0, Math.Cos(t));
                     double sinT = Math.Sin(t);
-                    double axial = 0.55 * Math.Pow(cosT, sqExp) * endR;
+                    double axial = 0.66 * Math.Pow(cosT, sqExp) * endR;
                     double lateral = Math.Sign(sinT) * Math.Pow(Math.Abs(sinT), sqExp) * endR;
-                    poly.Add(new Point(endP.X + etx * axial + enx * lateral, endP.Y + ety * axial + eny * lateral));
+                    AppendUnique(poly, new Point(endP.X + etx * axial + enx * lateral, endP.Y + ety * axial + eny * lateral));
                 }
             }
         }
@@ -677,13 +767,13 @@ public static class SeewoStrokeAlgorithm
             for (int i = 1; i < capSteps; i++)
             {
                 double a = endAngle + Math.PI / 2.0 - (Math.PI * i) / capSteps;
-                poly.Add(new Point(endP.X + Math.Cos(a) * endR, endP.Y + Math.Sin(a) * endR));
+                AppendUnique(poly, new Point(endP.X + Math.Cos(a) * endR, endP.Y + Math.Sin(a) * endR));
             }
         }
 
         for (int i = smoothRight.Count - 1; i >= 0; i--)
         {
-            poly.Add(smoothRight[i]);
+            AppendUnique(poly, smoothRight[i]);
         }
 
         Point startP = points[0].Position;
@@ -698,15 +788,15 @@ public static class SeewoStrokeAlgorithm
             double snx = -sty;
             double sny = stx;
             const int capStepsSq = 6;
-            const double sqExp = 0.7692; // 2.0 / 2.6，柔和圆角微平冠
+            const double sqExp = 0.875;
             for (int i = 1; i < capStepsSq; i++)
             {
                 double t = -Math.PI / 2.0 + (Math.PI * i) / capStepsSq;
                 double cosT = Math.Max(0.0, Math.Cos(t));
                 double sinT = Math.Sin(t);
-                double axial = 0.55 * Math.Pow(cosT, sqExp) * startR;
+                double axial = 0.66 * Math.Pow(cosT, sqExp) * startR;
                 double lateral = Math.Sign(sinT) * Math.Pow(Math.Abs(sinT), sqExp) * startR;
-                poly.Add(new Point(startP.X - stx * axial + snx * lateral, startP.Y - sty * axial + sny * lateral));
+                AppendUnique(poly, new Point(startP.X - stx * axial + snx * lateral, startP.Y - sty * axial + sny * lateral));
             }
         }
         else
@@ -715,7 +805,7 @@ public static class SeewoStrokeAlgorithm
             for (int i = 1; i < capSteps; i++)
             {
                 double a = startAngle - Math.PI / 2.0 - (Math.PI * i) / capSteps;
-                poly.Add(new Point(startP.X + Math.Cos(a) * startR, startP.Y + Math.Sin(a) * startR));
+                AppendUnique(poly, new Point(startP.X + Math.Cos(a) * startR, startP.Y + Math.Sin(a) * startR));
             }
         }
 
