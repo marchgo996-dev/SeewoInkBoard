@@ -97,7 +97,7 @@ internal static class PdfVectorInkRenderer
         {
             if (!MayTouchPage(stroke, mapRect))
                 continue;
-            DrawStroke(gfx, stroke, map);
+            DrawStroke(gfx, stroke, map, strokes);
         }
     }
 
@@ -119,7 +119,7 @@ internal static class PdfVectorInkRenderer
 
     private static XSolidBrush Solid(WpfColor color) => new(ToXColor(color));
 
-    private static void DrawStroke(XGraphics gfx, InkStrokeData stroke, in PdfPageMap map)
+    private static void DrawStroke(XGraphics gfx, InkStrokeData stroke, in PdfPageMap map, IReadOnlyList<InkStrokeData>? pageStrokes = null)
     {
         if (stroke.CachedGeometry == null)
             return;
@@ -163,7 +163,7 @@ internal static class PdfVectorInkRenderer
             }
 
             // 3) 与屏幕 DrawStroke 相同的附属标注：圆心 O、坐标轴 x/y/O 与刻度数字
-            DrawShapeDecorations(gfx, stroke, map, renderColor);
+            DrawShapeDecorations(gfx, stroke, map, renderColor, pageStrokes);
             return;
         }
 
@@ -339,7 +339,7 @@ internal static class PdfVectorInkRenderer
         gfx.DrawImage(ximg, minX, minY, bw, bh);
     }
 
-    private static void DrawShapeDecorations(XGraphics gfx, InkStrokeData stroke, in PdfPageMap map, Color color)
+    private static void DrawShapeDecorations(XGraphics gfx, InkStrokeData stroke, in PdfPageMap map, Color color, IReadOnlyList<InkStrokeData>? pageStrokes = null)
     {
         if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.ShowCircleCenterO)
         {
@@ -359,6 +359,8 @@ internal static class PdfVectorInkRenderer
                 rAxes = stroke.Bounds;
             WpfPoint origin = SeewoInkCanvas.GetAxesOriginPoint(stroke);
             double fontSize = Math.Clamp(14.5 + stroke.BaseThickness * 1.1, 15.0, 26.0);
+            var smartCallouts = AxisSmartAnnotationEngine.Analyze(stroke, pageStrokes);
+            bool hasSmartCallouts = smartCallouts.Count > 0;
 
             if (stroke.ShowCircleCenterO)
             {
@@ -392,6 +394,8 @@ internal static class PdfVectorInkRenderer
                         continue;
                     string text = n.ToString(CultureInfo.InvariantCulture);
                     var ft = MeasureMathText(text, tickFont);
+                    if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, tx - ft.Width * 0.5, origin.Y + 6.0, ft.Width, ft.Height)))
+                        continue;
                     DrawMathText(gfx, map, text, tx - ft.Width * 0.5, origin.Y + 6.0, tickFont, color, ft);
                     lastDrawnX = tx;
                 }
@@ -404,10 +408,84 @@ internal static class PdfVectorInkRenderer
                         continue;
                     string text = n.ToString(CultureInfo.InvariantCulture);
                     var ft = MeasureMathText(text, tickFont);
+                    if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, origin.X - ft.Width - 7.0, ty - ft.Height * 0.5, ft.Width, ft.Height)))
+                        continue;
                     DrawMathText(gfx, map, text, origin.X - ft.Width - 7.0, ty - ft.Height * 0.5, tickFont, color, ft);
                     lastDrawnY = ty;
                 }
             }
+
+            if (hasSmartCallouts)
+                DrawSmartAxisCallouts(gfx, map, smartCallouts);
+        }
+    }
+
+    private static bool SmartLabelCollides(IReadOnlyList<AxisSmartCallout> callouts, double x, double y, double w, double h)
+    {
+        var r = new Rect(x, y, w, h);
+        r.Inflate(3.0, 3.0);
+        foreach (var c in callouts)
+        {
+            if (c.HasMarker && c.Bounds.IntersectsWith(r))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>矢量导出智能要点：虚线对称轴、实心标记点、圆角胶囊底与文字轮廓全部是 PDF 路径。</summary>
+    private static void DrawSmartAxisCallouts(XGraphics gfx, in PdfPageMap map, IReadOnlyList<AxisSmartCallout> callouts)
+    {
+        double scale = map.AverageScale;
+        var violet = AxisSmartAnnotationEngine.AccentSymmetry;
+        var guidePen = new XPen(XColor.FromArgb(185, violet.R, violet.G, violet.B), Math.Max(0.1, 1.6 * scale))
+        {
+            DashStyle = XDashStyle.Dash,
+            LineCap = XLineCap.Round
+        };
+        foreach (var c in callouts)
+        {
+            if (c.Kind != AxisSmartKind.SymmetryAxis || double.IsNaN(c.GuideX))
+                continue;
+            XPoint p1 = map.MapPoint(new WpfPoint(c.GuideX, c.GuideTop));
+            XPoint p2 = map.MapPoint(new WpfPoint(c.GuideX, c.GuideBottom));
+            gfx.DrawLine(guidePen, p1, p2);
+        }
+
+        var darkPen = new XPen(XColor.FromArgb(255, AxisSmartAnnotationEngine.MarkerOutline.R, AxisSmartAnnotationEngine.MarkerOutline.G, AxisSmartAnnotationEngine.MarkerOutline.B), Math.Max(0.12, 1.5 * scale))
+        {
+            LineCap = XLineCap.Round
+        };
+        foreach (var c in callouts)
+        {
+            if (!c.HasMarker)
+                continue;
+            XPoint center = map.MapPoint(c.Marker);
+            double r = 4.2 * scale;
+            gfx.DrawEllipse(darkPen, new XSolidBrush(XColor.FromArgb(255, c.Accent.R, c.Accent.G, c.Accent.B)), center.X - r, center.Y - r, r * 2, r * 2);
+            double ri = 1.25 * scale;
+            gfx.DrawEllipse(new XSolidBrush(XColor.FromArgb(255, 255, 255, 255)), center.X - ri, center.Y - ri, ri * 2, ri * 2);
+        }
+
+        var pillColor = AxisSmartAnnotationEngine.PillBackground;
+        var pillBrush = new XSolidBrush(XColor.FromArgb(pillColor.A, pillColor.R, pillColor.G, pillColor.B));
+        foreach (var c in callouts)
+        {
+            double radius = c.Bounds.Height * 0.5;
+            Geometry pillGeo = new RectangleGeometry(c.Bounds, radius, radius);
+            var pillPath = BuildPdfPath(pillGeo, map);
+            if (pillPath != null)
+            {
+                gfx.DrawPath(pillBrush, pillPath);
+                var pillPen = new XPen(XColor.FromArgb(235, c.Accent.R, c.Accent.G, c.Accent.B), Math.Max(0.1, 1.05 * scale));
+                gfx.DrawPath(pillPen, pillPath);
+            }
+            try
+            {
+                var ft = AxisSmartAnnotationEngine.CreateText(c.Text, Brushes.Black);
+                var outline = ft.BuildGeometry(new WpfPoint(c.Bounds.X + 7.0, c.Bounds.Y + 3.2));
+                FillOutline(gfx, outline, map, Color.FromArgb(255, c.Accent.R, c.Accent.G, c.Accent.B));
+            }
+            catch { }
         }
     }
 
@@ -521,7 +599,9 @@ internal static class PdfVectorInkRenderer
         foreach (var fig in pg.Figures)
         {
             WpfPoint cur = fig.StartPoint;
-            path.StartFigure();
+            // PDFsharp 公共 StartFigure 在上一开放子路径未 Close 时不会可靠写入新的 m 指令；
+            // 通过同一实例内部 CoreGraphicsPath.MoveTo 显式开启每条子路径，开放折线/刻度不会互相连错。
+            ForceMoveTo(path, map.MapPoint(cur));
             hasFigure = true;
 
             foreach (var seg in fig.Segments)
@@ -593,6 +673,27 @@ internal static class PdfVectorInkRenderer
         }
 
         return hasFigure ? path : null;
+    }
+
+    private static readonly System.Reflection.FieldInfo? CorePathField =
+        typeof(XGraphicsPath).GetField("CorePath", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+    private static readonly System.Reflection.MethodInfo? CoreMoveToMethod =
+        CorePathField?.FieldType.GetMethod("MoveTo", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+
+    private static void ForceMoveTo(XGraphicsPath path, XPoint point)
+    {
+        try
+        {
+            object? core = CorePathField?.GetValue(path);
+            if (core != null && CoreMoveToMethod != null)
+            {
+                CoreMoveToMethod.Invoke(core, new object[] { point.X, point.Y });
+                return;
+            }
+        }
+        catch { }
+        path.StartFigure();
+        path.AddLine(point, point);
     }
 
     private static void AddQuadraticAsCubic(XGraphicsPath path, in PdfPageMap map, WpfPoint p0, WpfPoint control, WpfPoint p2)

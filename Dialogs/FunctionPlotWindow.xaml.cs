@@ -380,6 +380,7 @@ public partial class FunctionPlotWindow : Window
             AxesXMax = XMax,
             AxesYMin = YMin,
             AxesYMax = YMax,
+            FunctionExpression = CompiledEvaluator.NormalizedExpression,
             CachedGeometry = curveGeo,
             Bounds = bounds,
             IsFinalized = true
@@ -424,6 +425,7 @@ public partial class FunctionPlotWindow : Window
             AxesXMax = XMax,
             AxesYMin = YMin,
             AxesYMax = YMax,
+            FunctionExpression = CompiledEvaluator.NormalizedExpression,
             CachedGeometry = curveGeo,
             Bounds = bounds,
             IsFinalized = true

@@ -20,6 +20,9 @@ public sealed class MathExpressionEvaluator
         _expr = normalizedExpr;
     }
 
+    /// <summary>规范化后的函数表达式，可重新 Compile 用于后续智能分析或持久化。</summary>
+    public string NormalizedExpression => _expr;
+
     public static MathExpressionEvaluator Compile(string rawInput)
     {
         if (string.IsNullOrWhiteSpace(rawInput))

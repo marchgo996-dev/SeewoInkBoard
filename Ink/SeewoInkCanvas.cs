@@ -5072,6 +5072,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     rAxes = stroke.Bounds;
                 Point origin = GetAxesOriginPoint(stroke);
                 double fontSize = Math.Clamp(14.5 + stroke.BaseThickness * 1.1, 15.0, 26.0);
+                var smartCallouts = AxisSmartAnnotationEngine.Analyze(stroke, CurrentPage.Strokes);
+                bool hasSmartCallouts = smartCallouts.Count > 0;
 
                 if (stroke.ShowCircleCenterO)
                 {
@@ -5107,6 +5109,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         if (Math.Abs(tx - origin.X) < 12.0 || (tx - lastDrawnX) < 18.0 && Math.Abs(n) != 1)
                             continue;
                         var ftNum = GetCachedFormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), penBrush, tickFont);
+                        if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, tx - ftNum.Width * 0.5, origin.Y + 6.0, ftNum.Width, ftNum.Height)))
+                            continue;
                         dc.DrawText(ftNum, new Point(tx - ftNum.Width * 0.5, origin.Y + 6.0));
                         lastDrawnX = tx;
                     }
@@ -5118,10 +5122,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
                         if (Math.Abs(ty - origin.Y) < 12.0 || (lastDrawnY - ty) < 16.0 && Math.Abs(n) != 1)
                             continue;
                         var ftNum = GetCachedFormattedText(n.ToString(System.Globalization.CultureInfo.InvariantCulture), penBrush, tickFont);
+                        if (hasSmartCallouts && (Math.Abs(n) != 1 || SmartLabelCollides(smartCallouts, origin.X - ftNum.Width - 7.0, ty - ftNum.Height * 0.5, ftNum.Width, ftNum.Height)))
+                            continue;
                         dc.DrawText(ftNum, new Point(origin.X - ftNum.Width - 7.0, ty - ftNum.Height * 0.5));
                         lastDrawnY = ty;
                     }
                 }
+
+                if (hasSmartCallouts)
+                    DrawSmartAxisCallouts(dc, smartCallouts);
             }
             return;
         }
@@ -5134,6 +5143,68 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
         dc.DrawGeometry(brush, null, stroke.CachedGeometry);
+    }
+
+    private static bool SmartLabelCollides(IReadOnlyList<AxisSmartCallout> callouts, double x, double y, double w, double h)
+    {
+        var r = new Rect(x, y, w, h);
+        r.Inflate(3.0, 3.0);
+        foreach (var c in callouts)
+        {
+            if (c.HasMarker && c.Bounds.IntersectsWith(r))
+                return true;
+        }
+        return false;
+    }
+
+    private static void DrawSmartAxisCallouts(DrawingContext dc, IReadOnlyList<AxisSmartCallout> callouts)
+    {
+        // 1) 对称轴竖直虚线参考线
+        var guidePen = new Pen(new SolidColorBrush(Color.FromArgb(185, AxisSmartAnnotationEngine.AccentSymmetry.R, AxisSmartAnnotationEngine.AccentSymmetry.G, AxisSmartAnnotationEngine.AccentSymmetry.B)), 1.6)
+        {
+            DashStyle = new DashStyle(new[] { 5.0, 4.0 }, 0),
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round
+        };
+        guidePen.Freeze();
+        foreach (var c in callouts)
+        {
+            if (c.Kind != AxisSmartKind.SymmetryAxis || double.IsNaN(c.GuideX))
+                continue;
+            dc.DrawLine(guidePen, new Point(c.GuideX, c.GuideTop), new Point(c.GuideX, c.GuideBottom));
+        }
+
+        // 2) 标记点 + 深色胶囊标签（浅色/深色课件上都清晰）
+        var outlinePen = new Pen(new SolidColorBrush(AxisSmartAnnotationEngine.MarkerOutline), 1.5);
+        outlinePen.Freeze();
+        var pillBrush = new SolidColorBrush(AxisSmartAnnotationEngine.PillBackground);
+        pillBrush.Freeze();
+        var markerBrushes = new Dictionary<Color, SolidColorBrush>();
+        foreach (var c in callouts)
+        {
+            if (c.HasMarker)
+            {
+                if (!markerBrushes.TryGetValue(c.Accent, out var mb))
+                {
+                    mb = new SolidColorBrush(c.Accent);
+                    mb.Freeze();
+                    markerBrushes[c.Accent] = mb;
+                }
+                dc.DrawEllipse(mb, outlinePen, c.Marker, 4.2, 4.2);
+                dc.DrawEllipse(Brushes.White, null, c.Marker, 1.25, 1.25);
+            }
+        }
+        foreach (var c in callouts)
+        {
+            var accentBrush = new SolidColorBrush(Color.FromArgb(235, c.Accent.R, c.Accent.G, c.Accent.B));
+            accentBrush.Freeze();
+            var pillPen = new Pen(accentBrush, 1.05);
+            pillPen.Freeze();
+            double radius = c.Bounds.Height * 0.5;
+            dc.DrawRoundedRectangle(pillBrush, pillPen, c.Bounds, radius, radius);
+            var ft = AxisSmartAnnotationEngine.CreateText(c.Text, accentBrush);
+            dc.DrawText(ft, new Point(c.Bounds.X + 7.0, c.Bounds.Y + 3.2));
+        }
     }
 
     private static void ClearVisual(DrawingVisual visual)

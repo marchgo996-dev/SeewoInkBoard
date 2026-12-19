@@ -67,6 +67,7 @@ public static class InkArchiveService
         public bool ShowAxesPositiveDirection { get; set; } = true;
         public AxesTickMode AxesTickMode { get; set; }
         public double AxesPxPerUnit { get; set; }
+        public string? FunctionExpression { get; set; }
         public double AxesOriginRatioX { get; set; } = 0.5;
         public double AxesOriginRatioY { get; set; } = 0.5;
         public double AxesXMin { get; set; } = -10.0;
@@ -268,6 +269,7 @@ public static class InkArchiveService
             ShowAxesPositiveDirection = st.ShowAxesPositiveDirection,
             AxesTickMode = st.AxesTickMode,
             AxesPxPerUnit = st.AxesPxPerUnit,
+            FunctionExpression = st.FunctionExpression,
             AxesOriginRatioX = st.AxesOriginRatioX,
             AxesOriginRatioY = st.AxesOriginRatioY,
             AxesXMin = st.AxesXMin,
@@ -338,6 +340,7 @@ public static class InkArchiveService
             ShowAxesPositiveDirection = dto.ShowAxesPositiveDirection,
             AxesTickMode = dto.AxesTickMode,
             AxesPxPerUnit = dto.AxesPxPerUnit,
+            FunctionExpression = dto.FunctionExpression,
             AxesOriginRatioX = dto.AxesOriginRatioX,
             AxesOriginRatioY = dto.AxesOriginRatioY,
             AxesXMin = dto.AxesXMin,

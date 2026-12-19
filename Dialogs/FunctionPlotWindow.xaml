@@ -1,4 +1,4 @@
-﻿<Window x:Class="SeewoInkBoard.Dialogs.FunctionPlotWindow"
+<Window x:Class="SeewoInkBoard.Dialogs.FunctionPlotWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="函数表达式绘图"
@@ -156,7 +156,7 @@
                     <TextBlock Text="刻度与单位:" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Margin="0,0,8,0"/>
                     <ToggleButton x:Name="BtnTickNone" Content="无刻度" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Click="TickMode_Click"/>
                     <ToggleButton x:Name="BtnTickUnit" Content="仅标 1" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="4,0,0,0" Click="TickMode_Click"/>
-                    <ToggleButton x:Name="BtnTickKey" Content="1 与重要刻度" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="4,0,0,0" Click="TickMode_Click"/>
+                    <ToggleButton x:Name="BtnTickKey" Content="1 与智能要点" IsChecked="True" ToolTip="单位刻度 + 智能标注：对称轴、与坐标轴交点、顶点/极值、同一坐标系内多个函数的交点；周期函数等重复特征只标一两个代表" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="4,0,0,0" Click="TickMode_Click"/>
                     <ToggleButton x:Name="BtnTickAll" Content="全部刻度" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="4,0,0,0" Click="TickMode_Click"/>
                 </StackPanel>
 
@@ -181,4 +181,3 @@
         </Grid>
     </Border>
 </Window>
-

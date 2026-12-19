@@ -579,6 +579,8 @@ public sealed class InkStrokeData
     public AxesTickMode AxesTickMode { get; set; } = AxesTickMode.None;
     /// <summary>坐标系绘制时每单位对应的逻辑像素数</summary>
     public double AxesPxPerUnit { get; set; }
+    /// <summary>函数曲线对应的已编译表达式（规范化文本），用于智能识别零点、对称轴、极值与函数交点并随记忆/归档持久化</summary>
+    public string? FunctionExpression { get; set; }
 
     /// <summary>一键荧光笔填色（适用于封闭图形与封闭曲线）</summary>
     public Color? FillColor { get; set; }
