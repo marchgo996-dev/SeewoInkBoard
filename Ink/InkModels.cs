@@ -310,7 +310,7 @@ public sealed class BrushCurveConfig
 /// </summary>
 public sealed class ShapeRecognitionConfig
 {
-    public bool Enabled { get; set; } = true;
+    public bool Enabled { get; set; } = false;
     /// <summary>平常书写停顿自动拉直（直线）</summary>
     public bool RecognizeLine { get; set; } = true;
     /// <summary>平常书写停顿自动规整几何图形（圆/椭圆/多边形/抛物线/折线）</summary>
@@ -333,8 +333,8 @@ public sealed class LaserConfig
     /// <summary>拖尾淡出时长 ms (500 ~ 3000ms)</summary>
     public double FadeDurationMs { get; set; } = 1250;
     public double Size { get; set; } = 7.0;
-    /// <summary>光晕强度 (0.0 ~ 1.0，默认 0.78 一眼可见)</summary>
-    public double HaloIntensity { get; set; } = 0.78;
+    /// <summary>光晕强度 (0.0 ~ 1.0，默认 0.90 鲜明霓虹光效)</summary>
+    public double HaloIntensity { get; set; } = 0.90;
     /// <summary>光晕扩散范围倍率 (0.5 ~ 4.0，默认 2.2)</summary>
     public double HaloSpread { get; set; } = 2.2;
 }
@@ -569,6 +569,7 @@ public sealed class InkStrokeData
 
     public Geometry? CachedGeometry { get; set; }
     public Geometry? CachedLaserOuterHaloGeometry { get; set; }
+    public Geometry? CachedLaserMidHaloGeometry { get; set; }
     public Geometry? CachedLaserInnerHaloGeometry { get; set; }
     public Geometry? CachedLaserCoreGeometry { get; set; }
     public int CachedLaserCorePointCount { get; set; }

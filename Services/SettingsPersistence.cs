@@ -35,7 +35,7 @@ public static class SettingsPersistence
         public string LaserColorHex { get; set; } = "#FFEF4444";
         public double LaserFadeDurationMs { get; set; } = 1250;
         public double LaserSize { get; set; } = 7.0;
-        public double LaserHaloIntensity { get; set; } = 0.78;
+        public double LaserHaloIntensity { get; set; } = 0.90;
         public double LaserHaloSpread { get; set; } = 2.2;
         public EraserMode EraserMode { get; set; } = EraserMode.VectorSplit;
         public double EraserRadius { get; set; } = 22.0;

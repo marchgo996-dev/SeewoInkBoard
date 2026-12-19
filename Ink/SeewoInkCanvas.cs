@@ -106,6 +106,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private Pen? _cachedLaserOuterPen;
     private Pen? _cachedLaserInnerPen;
     private SolidColorBrush? _cachedLaserOuterHaloBrush;
+    private SolidColorBrush? _cachedLaserMidHaloBrush;
     private SolidColorBrush? _cachedLaserInnerHaloBrush;
     private Pen? _cachedLaserBodyPen;
     private SolidColorBrush? _cachedLaserMainBrush;
@@ -3386,19 +3387,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _cachedLaserKey = key;
 
-        var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(52 * intensity, 0, 255), c.R, c.G, c.B));
+        double eff = intensity > 0.01 ? Math.Max(intensity, 0.45) : 0.0;
+
+        var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(72 * eff, 0, 125), c.R, c.G, c.B));
         outerBrush.Freeze();
         _cachedLaserOuterHaloBrush = outerBrush;
-        _cachedLaserOuterPen = new Pen(outerBrush, baseW * (2.05 + spread * 1.10))
+        _cachedLaserOuterPen = new Pen(outerBrush, baseW * (2.25 + spread * 1.15))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
         _cachedLaserOuterPen.Freeze();
 
-        var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(128 * intensity, 0, 255), c.R, c.G, c.B));
+        var midBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(165 * eff, 0, 210), c.R, c.G, c.B));
+        midBrush.Freeze();
+        _cachedLaserMidHaloBrush = midBrush;
+
+        var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(235 * eff, 0, 248), c.R, c.G, c.B));
         innerBrush.Freeze();
         _cachedLaserInnerHaloBrush = innerBrush;
-        _cachedLaserInnerPen = new Pen(innerBrush, baseW * (1.28 + spread * 0.44))
+        _cachedLaserInnerPen = new Pen(innerBrush, baseW * (1.38 + spread * 0.48))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
@@ -3413,12 +3420,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
         };
         _cachedLaserBodyPen.Freeze();
 
-        var coreBrush = new SolidColorBrush(Color.FromArgb(252, 255, 255, 255));
+        var coreBrush = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
         coreBrush.Freeze();
         _cachedLaserCoreBrush = coreBrush;
 
-        double coreScale = Math.Clamp(0.46 + (baseW - 3.0) * 0.008, 0.42, 0.56);
-        _cachedLaserCorePen = new Pen(coreBrush, Math.Max(0.45, baseW * coreScale))
+        double coreScale = Math.Clamp(0.32 + (baseW - 3.0) * 0.006, 0.28, 0.40);
+        _cachedLaserCorePen = new Pen(coreBrush, Math.Max(0.40, baseW * coreScale))
         {
             LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round
         };
@@ -3481,9 +3488,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
         {
             if (intensity > 0.01)
             {
-                if (_activeStroke.CachedLaserOuterHaloGeometry != null && _activeStroke.CachedLaserInnerHaloGeometry != null)
+                if (_activeStroke.CachedLaserOuterHaloGeometry != null &&
+                    _activeStroke.CachedLaserMidHaloGeometry != null &&
+                    _activeStroke.CachedLaserInnerHaloGeometry != null)
                 {
                     hdc.DrawGeometry(_cachedLaserOuterHaloBrush, null, _activeStroke.CachedLaserOuterHaloGeometry);
+                    hdc.DrawGeometry(_cachedLaserMidHaloBrush, null, _activeStroke.CachedLaserMidHaloGeometry);
                     hdc.DrawGeometry(_cachedLaserInnerHaloBrush, null, _activeStroke.CachedLaserInnerHaloGeometry);
                 }
                 else if (centerGeo != null)
@@ -3569,25 +3579,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
 
         if (stroke.CachedLaserOuterHaloGeometry != null &&
+            stroke.CachedLaserMidHaloGeometry != null &&
             stroke.CachedLaserInnerHaloGeometry != null &&
             stroke.CachedLaserCoreGeometry != null &&
             stroke.CachedLaserCorePointCount == pts.Count)
             return;
 
         double baseW = Math.Max(1.2, stroke.BaseThickness);
-        double outerScale = Math.Clamp(1.55 + spread * 0.32, 1.65, 2.75);
-        double innerScale = Math.Clamp(1.22 + spread * 0.16, 1.30, 1.85);
-        double coreScale = Math.Clamp(0.46 + (baseW - 3.0) * 0.008, 0.42, 0.56);
+        double outerScale = Math.Clamp(1.95 + spread * 0.42, 2.15, 3.40);
+        double midScale = Math.Clamp(1.48 + spread * 0.24, 1.62, 2.35);
+        double innerScale = Math.Clamp(1.18 + spread * 0.08, 1.24, 1.52);
+        double coreScale = Math.Clamp(0.32 + (baseW - 3.0) * 0.006, 0.28, 0.40);
 
-        double minOuterFloor = Math.Clamp(baseW * 0.08, 0.18, 0.60);
-        double minInnerFloor = Math.Clamp(baseW * 0.05, 0.12, 0.40);
-        double minCoreFloor = Math.Clamp(baseW * 0.025, 0.05, 0.22);
+        double minOuterFloor = Math.Clamp(baseW * 0.12, 0.24, 0.72);
+        double minMidFloor = Math.Clamp(baseW * 0.08, 0.16, 0.52);
+        double minInnerFloor = Math.Clamp(baseW * 0.05, 0.12, 0.36);
+        double minCoreFloor = Math.Clamp(baseW * 0.020, 0.04, 0.18);
 
         int outlinePasses = stroke.CurveConfig.StabilityPercent < 5.0
             ? 0
             : Math.Clamp((int)Math.Round(stroke.CurveConfig.OutlineSmoothPasses * (0.45 + Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 0.85)), 0, 5);
 
         stroke.CachedLaserOuterHaloGeometry = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, outerScale, minOuterFloor, outlinePasses);
+        stroke.CachedLaserMidHaloGeometry = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, midScale, minMidFloor, outlinePasses);
         stroke.CachedLaserInnerHaloGeometry = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, innerScale, minInnerFloor, outlinePasses);
         stroke.CachedLaserCoreGeometry = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, coreScale, minCoreFloor, outlinePasses);
         stroke.CachedLaserCorePointCount = pts.Count;
@@ -3618,6 +3632,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (stroke.CachedLaserOuterHaloGeometry != null)
             dc.DrawGeometry(_cachedLaserOuterHaloBrush, null, stroke.CachedLaserOuterHaloGeometry);
+        if (stroke.CachedLaserMidHaloGeometry != null)
+            dc.DrawGeometry(_cachedLaserMidHaloBrush, null, stroke.CachedLaserMidHaloGeometry);
         if (stroke.CachedLaserInnerHaloGeometry != null)
             dc.DrawGeometry(_cachedLaserInnerHaloBrush, null, stroke.CachedLaserInnerHaloGeometry);
     }

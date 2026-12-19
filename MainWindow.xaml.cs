@@ -2154,27 +2154,28 @@ public partial class MainWindow : Window
 
             if (intensity > 0.01)
             {
-                double outerScale = Math.Clamp(1.55 + spread * 0.32, 1.65, 2.75);
-                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(54 * intensity, 0, 255), c.R, c.G, c.B));
+                double eff = Math.Max(intensity, 0.45);
+                double outerScale = Math.Clamp(2.0 + spread * 0.38, 2.15, 3.25);
+                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(80 * eff, 0, 130), c.R, c.G, c.B));
                 outerBrush.Freeze();
-                PenPopoverPreviewGlowOuter.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, outerScale, 0.18, outlinePasses);
+                PenPopoverPreviewGlowOuter.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, outerScale, 0.20, outlinePasses);
                 PenPopoverPreviewGlowOuter.Stroke = null;
                 PenPopoverPreviewGlowOuter.Fill = outerBrush;
                 PenPopoverPreviewGlowOuter.Visibility = Visibility.Visible;
 
-                double innerScale = Math.Clamp(1.22 + spread * 0.16, 1.30, 1.85);
-                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(132 * intensity, 0, 255), c.R, c.G, c.B));
+                double innerScale = Math.Clamp(1.38 + spread * 0.16, 1.48, 2.15);
+                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(195 * eff, 0, 235), c.R, c.G, c.B));
                 innerBrush.Freeze();
-                PenPopoverPreviewGlowInner.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, innerScale, 0.12, outlinePasses);
+                PenPopoverPreviewGlowInner.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, innerScale, 0.14, outlinePasses);
                 PenPopoverPreviewGlowInner.Stroke = null;
                 PenPopoverPreviewGlowInner.Fill = innerBrush;
                 PenPopoverPreviewGlowInner.Visibility = Visibility.Visible;
             }
 
-            double coreScale = Math.Clamp(0.46 + (previewThickness - 3.0) * 0.008, 0.42, 0.56);
-            var coreBrush = new SolidColorBrush(Color.FromArgb(252, 255, 255, 255));
+            double coreScale = 0.34;
+            var coreBrush = new SolidColorBrush(Color.FromArgb(255, 255, 255, 255));
             coreBrush.Freeze();
-            PenPopoverPreviewCore.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, coreScale, 0.06, outlinePasses);
+            PenPopoverPreviewCore.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, coreScale, 0.05, outlinePasses);
             PenPopoverPreviewCore.Stroke = null;
             PenPopoverPreviewCore.Fill = coreBrush;
             PenPopoverPreviewCore.Visibility = Visibility.Visible;

@@ -296,26 +296,30 @@ public static class SeewoStrokeAlgorithm
 
         double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
         var fitted = CatmullRomFit(stroke.RawPoints, continuousDebounce);
-        // 激光笔 & 希沃钢笔起笔自然入锋（激光笔较明显，钢笔微收斜入不鼓圆棒槌）
-        if ((stroke.PenStyle == PenStyle.Laser || stroke.PenStyle == PenStyle.SeewoCalligraphy) && fitted.Count >= 4)
+        if (stroke.PenStyle == PenStyle.SeewoCalligraphy && fitted.Count >= 2)
+        {
+            fitted = ApplySeewoCalligraphyPauseDynamics(
+                fitted,
+                stroke.FilteredVelocity,
+                stroke.BaseThickness,
+                stroke.EndDwellMs,
+                stroke.EnableDwellTaperShorten,
+                stroke.DwellTaperSensitivity);
+        }
+        else if (stroke.PenStyle == PenStyle.Laser && fitted.Count >= 4)
         {
             var cum = new double[fitted.Count];
             for (int i = 1; i < fitted.Count; i++)
                 cum[i] = cum[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
             double totalLen = cum[^1];
-            bool isLaser = stroke.PenStyle == PenStyle.Laser;
-            double minLen = isLaser ? 28.0 : 18.0;
-            if (totalLen >= minLen)
+            if (totalLen >= 28.0)
             {
-                double startTaper = isLaser
-                    ? Math.Min(totalLen * 0.12, Math.Max(8.0, stroke.BaseThickness * 2.2))
-                    : Math.Min(totalLen * 0.09, Math.Max(5.0, stroke.BaseThickness * 1.35));
-                double floorFactor = isLaser ? 0.52 : 0.80;
+                double startTaper = Math.Min(totalLen * 0.12, Math.Max(8.0, stroke.BaseThickness * 2.2));
                 for (int i = 0; i < fitted.Count && cum[i] < startTaper; i++)
                 {
                     double u = cum[i] / startTaper;
                     double smoothU = u * u * (3.0 - 2.0 * u);
-                    double factor = floorFactor + (1.0 - floorFactor) * smoothU;
+                    double factor = 0.52 + 0.48 * smoothU;
                     fitted[i] = fitted[i] with { Radius = Math.Max(0.10, fitted[i].Radius * factor) };
                 }
             }
@@ -328,10 +332,115 @@ public static class SeewoStrokeAlgorithm
 
         stroke.SmoothedPoints = fitted;
         stroke.CachedLaserOuterHaloGeometry = null;
+        stroke.CachedLaserMidHaloGeometry = null;
         stroke.CachedLaserInnerHaloGeometry = null;
         stroke.CachedLaserCoreGeometry = null;
         stroke.CachedLaserCorePointCount = 0;
         BuildGeometryFromFittedPoints(stroke, fitted);
+    }
+
+    private static List<InkSamplePoint> ApplySeewoCalligraphyPauseDynamics(
+        List<InkSamplePoint> fitted,
+        double endVelocity,
+        double baseThickness,
+        double endDwellMs,
+        bool enableDwellShorten,
+        double dwellSensitivity)
+    {
+        int n = fitted.Count;
+        if (n < 2)
+            return fitted;
+
+        var cumLen = new double[n];
+        for (int i = 1; i < n; i++)
+            cumLen[i] = cumLen[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
+
+        double totalLen = cumLen[n - 1];
+        var mul = new double[n];
+        Array.Fill(mul, 1.0);
+
+        // 1. 起笔斜尖切入 + 顿按加粗（0.42× 锋尖入纸 -> 1.28× 顿笔 -> 平滑回落至 1.0×）
+        if (totalLen >= 10.0)
+        {
+            double peakLen = Math.Min(totalLen * 0.14, Math.Max(5.5, baseThickness * 1.45));
+            double releaseLen = Math.Min(totalLen * 0.30, Math.Max(12.0, baseThickness * 2.9));
+            if (releaseLen > peakLen + 0.5)
+            {
+                for (int i = 0; i < n && cumLen[i] <= releaseLen; i++)
+                {
+                    double s = cumLen[i];
+                    if (s <= peakLen)
+                    {
+                        double u = Math.Clamp(s / Math.Max(1.0, peakLen), 0.0, 1.0);
+                        double smoothU = u * u * (3.0 - 2.0 * u);
+                        mul[i] = 0.42 + (1.28 - 0.42) * smoothU;
+                    }
+                    else
+                    {
+                        double u = Math.Clamp((s - peakLen) / (releaseLen - peakLen), 0.0, 1.0);
+                        double smoothU = u * u * (3.0 - 2.0 * u);
+                        mul[i] = 1.28 - 0.28 * smoothU;
+                    }
+                }
+            }
+        }
+
+        // 2. 转折顿笔（拐角 > 30° 时明显加重顿挫）
+        if (totalLen >= 12.0 && n >= 6)
+        {
+            double turnInfluence = Math.Max(baseThickness * 1.35, 9.0);
+            int win = Math.Clamp(n / 20, 2, 4);
+            for (int i = win; i < n - win; i++)
+            {
+                Vector v1 = fitted[i].Position - fitted[i - win].Position;
+                Vector v2 = fitted[i + win].Position - fitted[i].Position;
+                if (v1.Length < 1.5 || v2.Length < 1.5)
+                    continue;
+                v1.Normalize();
+                v2.Normalize();
+                double turnDeg = Math.Acos(Math.Clamp(Vector.Multiply(v1, v2), -1.0, 1.0)) * 180.0 / Math.PI;
+                if (turnDeg <= 30.0)
+                    continue;
+
+                double cornerStrength = 0.28 * Math.Clamp((turnDeg - 30.0) / 60.0, 0.0, 1.0);
+                double centerLen = cumLen[i];
+                for (int j = i; j >= 0 && centerLen - cumLen[j] <= turnInfluence; j--)
+                {
+                    double w = 1.0 - (centerLen - cumLen[j]) / turnInfluence;
+                    mul[j] = Math.Max(mul[j], 1.0 + cornerStrength * w * w);
+                }
+                for (int j = i + 1; j < n && cumLen[j] - centerLen <= turnInfluence; j++)
+                {
+                    double w = 1.0 - (cumLen[j] - centerLen) / turnInfluence;
+                    mul[j] = Math.Max(mul[j], 1.0 + cornerStrength * w * w);
+                }
+            }
+        }
+
+        // 3. 停顿 / 慢收顿笔加重
+        double sens = Math.Clamp(dwellSensitivity, 0.40, 2.00);
+        double dwell = enableDwellShorten ? Math.Clamp((endDwellMs - 32.0) * sens / 105.0, 0.0, 1.0) : 0.0;
+        double slow = Math.Clamp((0.45 - endVelocity) / 0.45, 0.0, 1.0);
+        double endBoost = 0.24 * Math.Max(dwell, slow * 0.85);
+        if (totalLen >= 10.0 && endBoost > 0.02)
+        {
+            double endLen = Math.Min(totalLen * 0.18, Math.Max(7.0, baseThickness * 1.8));
+            double startAt = totalLen - endLen;
+            for (int i = n - 1; i >= 0 && cumLen[i] >= startAt; i--)
+            {
+                double u = Math.Clamp((cumLen[i] - startAt) / Math.Max(1.0, endLen), 0.0, 1.0);
+                double rise = u * u * (3.0 - 2.0 * u);
+                mul[i] += endBoost * rise;
+            }
+        }
+
+        double minFloor = Math.Max(0.18, baseThickness * 0.08);
+        for (int i = 0; i < n; i++)
+        {
+            if (Math.Abs(mul[i] - 1.0) > 1e-4)
+                fitted[i] = fitted[i] with { Radius = Math.Max(minFloor, fitted[i].Radius * mul[i]) };
+        }
+        return fitted;
     }
 
     public static void FinalizeStroke(InkStrokeData stroke)
@@ -456,12 +565,25 @@ public static class SeewoStrokeAlgorithm
                 return ell;
             }
 
-            // 希沃钢笔单点：顺滑微倾长圆水滴点（既不硬方也非臃肿纯圆）
-            var dotGeo = new EllipseGeometry(
-                p.Position,
-                r * 1.06,
-                Math.Max(minRadiusFloor * 0.85, r * 0.82),
-                new RotateTransform(-30.0, p.Position.X, p.Position.Y));
+            // 希沃钢笔单点：顺滑斜水滴点「丶」（尖起腹饱，绝非圆球）
+            const double cosA = 0.7880; // -38°
+            const double sinA = -0.6157;
+            var c = p.Position;
+            Point LocalToWorld(double lx, double ly) =>
+                new(c.X + lx * cosA - ly * sinA, c.Y + lx * sinA + ly * cosA);
+
+            Point tip = LocalToWorld(-r * 1.25, -r * 0.25);
+            Point topCtrl = LocalToWorld(r * 0.15, -r * 0.95);
+            Point tail = LocalToWorld(r * 1.05, r * 0.22);
+            Point botCtrl = LocalToWorld(r * 0.22, r * 1.05);
+
+            var dotGeo = new StreamGeometry { FillRule = FillRule.Nonzero };
+            using (var ctx = dotGeo.Open())
+            {
+                ctx.BeginFigure(tip, isFilled: true, isClosed: true);
+                ctx.QuadraticBezierTo(topCtrl, tail, true, true);
+                ctx.QuadraticBezierTo(botCtrl, tip, true, true);
+            }
             dotGeo.Freeze();
             return dotGeo;
         }
@@ -536,24 +658,18 @@ public static class SeewoStrokeAlgorithm
             double enx = -ety;
             double eny = etx;
 
-            if (endR < bodyRefR * 0.42)
+            if (endR < bodyRefR * 0.46)
             {
-                poly.Add(new Point(endP.X + etx * (0.22 * endR) + enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) + eny * (0.42 * endR)));
-                poly.Add(new Point(endP.X + etx * (0.62 * endR), endP.Y + ety * (0.62 * endR)));
-                poly.Add(new Point(endP.X + etx * (0.22 * endR) - enx * (0.42 * endR), endP.Y + ety * (0.22 * endR) - eny * (0.42 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.28 * endR) + enx * (0.36 * endR), endP.Y + ety * (0.28 * endR) + eny * (0.36 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.85 * endR), endP.Y + ety * (0.85 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.28 * endR) - enx * (0.36 * endR), endP.Y + ety * (0.28 * endR) - eny * (0.36 * endR)));
             }
             else
             {
-                const int stopSteps = 6;
-                for (int i = 1; i < stopSteps; i++)
-                {
-                    double t = Math.PI / 2.0 - (Math.PI * i) / stopSteps;
-                    double cosT = Math.Max(0.0, Math.Cos(t));
-                    double sinT = Math.Sin(t);
-                    double axial = 0.72 * Math.Pow(cosT, 0.88) * endR;
-                    double lateral = sinT * (1.0 - 0.14 * cosT) * endR;
-                    poly.Add(new Point(endP.X + etx * axial + enx * lateral, endP.Y + ety * axial + eny * lateral));
-                }
+                // 停顿顿笔：不对称斜杏仁尖收束（绝不圆头）
+                poly.Add(new Point(endP.X + etx * (0.24 * endR) + enx * (0.62 * endR), endP.Y + ety * (0.24 * endR) + eny * (0.62 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.62 * endR) + enx * (0.18 * endR), endP.Y + ety * (0.62 * endR) + eny * (0.18 * endR)));
+                poly.Add(new Point(endP.X + etx * (0.16 * endR) - enx * (0.58 * endR), endP.Y + ety * (0.16 * endR) - eny * (0.58 * endR)));
             }
         }
         else
@@ -582,16 +698,10 @@ public static class SeewoStrokeAlgorithm
             double sty = Math.Sin(startAngle);
             double snx = -sty;
             double sny = stx;
-            const int startSteps = 6;
-            for (int i = 1; i < startSteps; i++)
-            {
-                double t = -Math.PI / 2.0 + (Math.PI * i) / startSteps;
-                double cosT = Math.Max(0.0, Math.Cos(t));
-                double sinT = Math.Sin(t);
-                double axial = 0.68 * Math.Pow(cosT, 0.88) * startR;
-                double lateral = (sinT * (1.0 - 0.16 * cosT) - 0.06 * cosT) * startR;
-                poly.Add(new Point(startP.X - stx * axial + snx * lateral, startP.Y - sty * axial + sny * lateral));
-            }
+            // 起笔斜尖锋（绝不圆头，自带锋芒切入感）
+            poly.Add(new Point(startP.X - stx * (0.28 * startR) - snx * (0.52 * startR), startP.Y - sty * (0.28 * startR) - sny * (0.52 * startR)));
+            poly.Add(new Point(startP.X - stx * (0.82 * startR) - snx * (0.24 * startR), startP.Y - sty * (0.82 * startR) - sny * (0.24 * startR)));
+            poly.Add(new Point(startP.X - stx * (0.18 * startR) + snx * (0.58 * startR), startP.Y - sty * (0.18 * startR) + sny * (0.58 * startR)));
         }
         else
         {
@@ -2478,6 +2588,7 @@ public static class SeewoStrokeAlgorithm
             Bounds = src.Bounds,
             CachedGeometry = src.CachedGeometry,
             CachedLaserOuterHaloGeometry = src.CachedLaserOuterHaloGeometry,
+            CachedLaserMidHaloGeometry = src.CachedLaserMidHaloGeometry,
             CachedLaserInnerHaloGeometry = src.CachedLaserInnerHaloGeometry,
             CachedLaserCoreGeometry = src.CachedLaserCoreGeometry,
             CachedLaserCorePointCount = src.CachedLaserCorePointCount
