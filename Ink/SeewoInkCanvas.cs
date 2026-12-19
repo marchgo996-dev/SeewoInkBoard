@@ -3432,12 +3432,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _cachedLaserKey = key;
 
-        double eff = intensity > 0.01 ? Math.Max(intensity, 0.45) : 0.0;
-        double blurRadius = intensity > 0.01 ? Math.Clamp(baseW * (0.90 + spread * 0.50), 5.0, 22.0) : 0.0;
+        double eff = intensity > 0.01 ? Math.Max(intensity, 0.72) : 0.0;
+        double blurRadius = intensity > 0.01 ? Math.Clamp(baseW * (1.25 + spread * 0.65), 8.0, 28.0) : 0.0;
         if (Math.Abs(_laserHaloBlurEffect.Radius - blurRadius) > 0.1)
             _laserHaloBlurEffect.Radius = blurRadius;
 
-        var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(230 * eff, 0, 255), c.R, c.G, c.B));
+        var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(255 * eff, 0, 255), c.R, c.G, c.B));
         haloBrush.Freeze();
         _cachedLaserHaloBrush = haloBrush;
         _cachedLaserOuterPen = new Pen(haloBrush, baseW * (1.28 + spread * 0.25))
@@ -3607,7 +3607,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
 
         double baseW = Math.Max(1.2, stroke.BaseThickness);
-        double haloScale = Math.Clamp(1.16 + spread * 0.08, 1.20, 1.48);
+        double haloScale = Math.Clamp(1.42 + spread * 0.14, 1.50, 2.05);
         double coreScale = Math.Clamp(0.34 + (baseW - 3.0) * 0.006, 0.30, 0.42);
 
         double minHaloFloor = Math.Clamp(baseW * 0.06, 0.14, 0.42);

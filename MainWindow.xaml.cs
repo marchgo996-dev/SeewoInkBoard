@@ -2155,15 +2155,16 @@ public partial class MainWindow : Window
 
             if (intensity > 0.01)
             {
-                double eff = Math.Max(intensity, 0.45);
-                var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(230 * eff, 0, 255), c.R, c.G, c.B));
+                double eff = Math.Max(intensity, 0.75);
+                double haloScale = Math.Clamp(1.45 + spread * 0.12, 1.50, 1.95);
+                var haloBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Clamp(255 * eff, 0, 255), c.R, c.G, c.B));
                 haloBrush.Freeze();
-                PenPopoverPreviewGlowOuter.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, 1.22, 0.16, outlinePasses);
+                PenPopoverPreviewGlowOuter.Data = SeewoStrokeAlgorithm.BuildScaledCalligraphyGeometry(pts, haloScale, 0.18, outlinePasses);
                 PenPopoverPreviewGlowOuter.Stroke = null;
                 PenPopoverPreviewGlowOuter.Fill = haloBrush;
                 PenPopoverPreviewGlowOuter.Effect = new System.Windows.Media.Effects.BlurEffect
                 {
-                    Radius = Math.Clamp(previewThickness * (0.85 + spread * 0.42), 5.0, 18.0),
+                    Radius = Math.Clamp(previewThickness * (1.15 + spread * 0.55), 8.0, 22.0),
                     KernelType = System.Windows.Media.Effects.KernelType.Gaussian,
                     RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance
                 };
