@@ -35,6 +35,7 @@ public partial class FlipClockWindow : Window
     private bool _countdownFinished;
 
     private bool _isFullscreen;
+    private bool _panelOpen;
     private Rect _windowedBounds;
     private WindowState _windowedState = WindowState.Normal;
     private Effect? _windowedRootEffect;
@@ -359,6 +360,28 @@ public partial class FlipClockWindow : Window
 
     private void BtnFullscreen_Click(object sender, RoutedEventArgs e) => ToggleFullscreen();
 
+    private void BtnGear_Click(object sender, RoutedEventArgs e) => SetPanelOpen(!_panelOpen);
+
+    private void BtnGear_MouseEnter(object sender, MouseEventArgs e)
+    {
+        BtnGear.Opacity = 1.0;
+    }
+
+    private void BtnGear_MouseLeave(object sender, MouseEventArgs e)
+    {
+        BtnGear.Opacity = _panelOpen ? 1.0 : 0.34;
+    }
+
+    private void SetPanelOpen(bool open)
+    {
+        _panelOpen = open;
+        ControlPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        BtnGear.Content = open ? "✕" : "⚙";
+        BtnGear.Opacity = open ? 1.0 : 0.34;
+        if (open)
+            UpdateModeControls();
+    }
+
     private void ToggleFullscreen()
     {
         if (_isFullscreen)
@@ -375,6 +398,7 @@ public partial class FlipClockWindow : Window
         _windowedBounds = new Rect(Left, Top, Width, Height);
         _windowedRootEffect = RootCard.Effect;
         _isFullscreen = true;
+        SetPanelOpen(false);
 
         WindowState = WindowState.Normal;
         var screen = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle);
@@ -393,7 +417,7 @@ public partial class FlipClockWindow : Window
         RootCard.CornerRadius = new CornerRadius(0);
         RootCard.BorderThickness = new Thickness(0);
         RootCard.Effect = null; // 全屏放大后关闭大半径阴影，避免触摸大屏上无谓的 GPU 开销
-        BtnFullscreen.Content = "⛶ 退出全屏";
+        BtnFullscreen.Content = "退出全屏";
         Topmost = true;
         Activate();
     }
@@ -407,7 +431,7 @@ public partial class FlipClockWindow : Window
         RootCard.CornerRadius = new CornerRadius(34);
         RootCard.BorderThickness = new Thickness(1);
         RootCard.Effect = _windowedRootEffect;
-        BtnFullscreen.Content = "⛶ 全屏";
+        BtnFullscreen.Content = "全屏";
         WindowState = WindowState.Normal;
         Left = _windowedBounds.Left;
         Top = _windowedBounds.Top;
@@ -422,10 +446,7 @@ public partial class FlipClockWindow : Window
     {
         if (e.ClickCount == 2)
         {
-            if (_mode == ClockMode.Clock)
-                ToggleHourFormat();
-            else
-                ToggleFullscreen();
+            ToggleFullscreen();
             e.Handled = true;
             return;
         }
@@ -447,6 +468,8 @@ public partial class FlipClockWindow : Window
             // 全屏时 Esc 先退回窗口模式；窗口模式下 Esc 才关闭时钟。
             if (_isFullscreen)
                 ExitFullscreen();
+            else if (_panelOpen)
+                SetPanelOpen(false);
             else
                 Close();
             e.Handled = true;

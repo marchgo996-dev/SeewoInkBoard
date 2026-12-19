@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:SeewoInkBoard.Dialogs"
-        Title="翻页时钟 · FlipFlow 风格"
+        Title="FlipFlow 翻页时钟"
         Width="1092"
         Height="568"
         WindowStyle="None"
@@ -43,58 +43,48 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="GearButtonStyle" TargetType="Button" BasedOn="{StaticResource ClockChipStyle}">
+            <Setter Property="FontSize" Value="19"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Width" Value="38"/>
+            <Setter Property="Height" Value="38"/>
+            <Setter Property="Background" Value="#121318"/>
+            <Setter Property="BorderBrush" Value="#262931"/>
+            <Setter Property="Foreground" Value="#8D929E"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="GearBg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="19">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="GearBg" Property="Background" Value="#242730"/>
+                                <Setter Property="Foreground" Value="#F2F1EC"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
 
-    <!-- Viewbox 让窗口模式、计时模式与全屏共用同一套矢量排版：全屏时整块时钟等比放大铺满屏幕 -->
+    <!-- 极致简洁：默认只显示一块悬浮在近黑背景上的机械翻牌时钟；右下角小齿轮唤出全部设置 -->
     <Viewbox x:Name="RootViewbox" Stretch="Uniform" StretchDirection="Both">
-        <!-- FlipFlow 风格：近黑极简背景 + 高对比暖白大字 + 真实上下分体机械翻牌 -->
-        <Border x:Name="RootCard" Width="1064" Height="540" Margin="14" CornerRadius="34" BorderBrush="#2B2D34" BorderThickness="1" MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
+        <Border x:Name="RootCard" Width="1064" Height="540" Margin="14" CornerRadius="34" BorderBrush="#202228" BorderThickness="1" MouseLeftButtonDown="Chrome_MouseLeftButtonDown">
             <Border.Background>
-                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
-                    <GradientStop Color="#17181C" Offset="0"/>
-                    <GradientStop Color="#0D0E11" Offset="0.55"/>
-                    <GradientStop Color="#08090B" Offset="1"/>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                    <GradientStop Color="#111216" Offset="0"/>
+                    <GradientStop Color="#0A0B0E" Offset="1"/>
                 </LinearGradientBrush>
             </Border.Background>
             <Border.Effect>
                 <DropShadowEffect Color="#000000" BlurRadius="38" ShadowDepth="12" Opacity="0.68" RenderingBias="Performance"/>
             </Border.Effect>
 
-            <Grid Margin="28,17,28,18">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <!-- 极简标题栏 -->
-                <DockPanel x:Name="HeaderBar" Grid.Row="0" Background="Transparent" Cursor="SizeAll">
-                    <Button DockPanel.Dock="Right" Width="34" Height="34" Content="✕" Click="BtnClose_Click"
-                            Foreground="#9CA1AD" Background="#1B1D22" BorderBrush="#333640" BorderThickness="1" FontSize="13" Cursor="Hand" ToolTip="关闭翻页时钟">
-                        <Button.Template>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="CloseBg" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="17">
-                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="CloseBg" Property="Background" Value="#3A3E49"/>
-                                        <Setter Property="Foreground" Value="White"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Button.Template>
-                    </Button>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="FLIPFLOW" Foreground="#F2F1EC" FontFamily="Bahnschrift, Segoe UI" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                        <TextBlock Text="  ·  翻页时钟" Foreground="#8B909C" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" VerticalAlignment="Center" Margin="2,1,0,0"/>
-                        <TextBlock Text="   拖动标题栏移动 · 每秒真实折页 · 可计时 / 全屏" Foreground="#555A66" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="11" VerticalAlignment="Center" Margin="12,2,0,0"/>
-                    </StackPanel>
-                </DockPanel>
-
-                <!-- 六张真实分体翻牌 HH : MM : SS -->
-                <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,12,0,8">
+            <Grid>
+                <!-- 六张真实上下分体翻牌：无任何标题/说明文字干扰，居中呈现 -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
                     <TextBlock x:Name="PeriodText" Visibility="Collapsed" Text="AM" FontFamily="Bahnschrift, Segoe UI" FontSize="18" FontWeight="SemiBold" Foreground="#D6B36A" VerticalAlignment="Center" Width="38" TextAlignment="Right" Margin="0,0,8,0"/>
                     <local:FlipDigitTile x:Name="TileH10"/>
                     <local:FlipDigitTile x:Name="TileH1"/>
@@ -106,35 +96,39 @@
                     <local:FlipDigitTile x:Name="TileS1"/>
                 </StackPanel>
 
-                <!-- 计时模式工具栏：时钟 / 正计时 / 倒计时；计时可开始、暂停、重置，倒计时可选常用时长 -->
-                <StackPanel x:Name="ModeBar" Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,0,0,9">
-                    <Button x:Name="BtnModeClock" Content="时钟" Tag="clock" Style="{StaticResource ClockChipStyle}" Padding="17,6" Click="BtnMode_Click"/>
-                    <Button x:Name="BtnModeStopwatch" Content="正计时" Tag="stopwatch" Style="{StaticResource ClockChipStyle}" Padding="15,6" Margin="7,0,0,0" Click="BtnMode_Click" ToolTip="秒表式计时：从 00:00:00 开始累计，可暂停 / 继续 / 清零"/>
-                    <Button x:Name="BtnModeCountdown" Content="倒计时" Tag="countdown" Style="{StaticResource ClockChipStyle}" Padding="15,6" Margin="7,0,0,0" Click="BtnMode_Click" ToolTip="倒计时：选择常用时长后开始，翻牌逐秒递减，归零提醒"/>
-                    <Rectangle x:Name="ModeSeparator" Width="1" Height="22" Fill="#3A3D47" Margin="14,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-                    <Button x:Name="BtnTimingStart" Content="开始" Style="{StaticResource ClockChipStyle}" Padding="18,6" Background="#F2F1EC" Foreground="#15161A" BorderBrush="#F2F1EC" Visibility="Collapsed" Click="BtnTimingStart_Click"/>
-                    <Button x:Name="BtnTimingReset" Content="重置" Style="{StaticResource ClockChipStyle}" Padding="16,6" Margin="7,0,0,0" Visibility="Collapsed" Click="BtnTimingReset_Click"/>
-                    <StackPanel x:Name="PresetPanel" Orientation="Horizontal" Visibility="Collapsed">
-                        <Button Content="1分" Tag="60" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="12,0,0,0" Click="BtnPreset_Click"/>
-                        <Button Content="3分" Tag="180" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click"/>
-                        <Button Content="5分" Tag="300" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click"/>
-                        <Button Content="10分" Tag="600" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click"/>
-                        <Button Content="25分" Tag="1500" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click" ToolTip="番茄工作法常用 25 分钟"/>
+                <!-- 设置面板：默认隐藏，点击右下角齿轮才浮现；模式、计时、全屏、关闭都在这里 -->
+                <Border x:Name="ControlPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="24,0,24,16"
+                        Background="#F414151A" BorderBrush="#2C2F37" BorderThickness="1" CornerRadius="24" Padding="18,11,18,10">
+                    <StackPanel>
+                        <StackPanel x:Name="ModeBar" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Button x:Name="BtnModeClock" Content="时钟" Tag="clock" Style="{StaticResource ClockChipStyle}" Padding="17,6" Click="BtnMode_Click"/>
+                            <Button x:Name="BtnModeStopwatch" Content="正计时" Tag="stopwatch" Style="{StaticResource ClockChipStyle}" Padding="15,6" Margin="7,0,0,0" Click="BtnMode_Click" ToolTip="秒表式计时：从 00:00:00 开始累计，可暂停 / 继续 / 清零"/>
+                            <Button x:Name="BtnModeCountdown" Content="倒计时" Tag="countdown" Style="{StaticResource ClockChipStyle}" Padding="15,6" Margin="7,0,0,0" Click="BtnMode_Click" ToolTip="倒计时：选择常用时长后开始，翻牌逐秒递减，归零提醒"/>
+                            <Rectangle x:Name="ModeSeparator" Width="1" Height="22" Fill="#3A3D47" Margin="14,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                            <Button x:Name="BtnTimingStart" Content="开始" Style="{StaticResource ClockChipStyle}" Padding="18,6" Background="#F2F1EC" Foreground="#15161A" BorderBrush="#F2F1EC" Visibility="Collapsed" Click="BtnTimingStart_Click"/>
+                            <Button x:Name="BtnTimingReset" Content="重置" Style="{StaticResource ClockChipStyle}" Padding="16,6" Margin="7,0,0,0" Visibility="Collapsed" Click="BtnTimingReset_Click"/>
+                            <StackPanel x:Name="PresetPanel" Orientation="Horizontal" Visibility="Collapsed">
+                                <Button Content="1分" Tag="60" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="12,0,0,0" Click="BtnPreset_Click"/>
+                                <Button Content="3分" Tag="180" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click"/>
+                                <Button Content="5分" Tag="300" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click"/>
+                                <Button Content="10分" Tag="600" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click"/>
+                                <Button Content="25分" Tag="1500" Style="{StaticResource ClockChipStyle}" Padding="11,6" Margin="5,0,0,0" Click="BtnPreset_Click" ToolTip="番茄工作法常用 25 分钟"/>
+                            </StackPanel>
+                            <Rectangle Width="1" Height="22" Fill="#3A3D47" Margin="14,0" VerticalAlignment="Center"/>
+                            <Button x:Name="BtnHourFormat" Content="24 小时制" Style="{StaticResource ClockChipStyle}" Click="BtnHourFormat_Click" ToolTip="切换 12 / 24 小时制"/>
+                            <Button x:Name="BtnFullscreen" Content="全屏" Style="{StaticResource ClockChipStyle}" Margin="7,0,0,0" Click="BtnFullscreen_Click" ToolTip="进入 / 退出全屏（F11）；全屏为无边框置顶，只留下翻页时钟本身"/>
+                            <Button Content="关闭" Style="{StaticResource ClockChipStyle}" Margin="7,0,0,0" Click="BtnClose_Click" ToolTip="关闭翻页时钟（Esc）"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,9,0,0">
+                            <Ellipse x:Name="StatusDot" Width="6" Height="6" Fill="#8D929E" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                            <TextBlock x:Name="DateText" Text="" Foreground="#818694" FontSize="12.5" FontFamily="Microsoft YaHei UI, Segoe UI" VerticalAlignment="Center"/>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
+                </Border>
 
-                <!-- 日期 / 计时状态与极简控制 -->
-                <DockPanel Grid.Row="3" LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="BtnHourFormat" Content="24 小时制" Style="{StaticResource ClockChipStyle}" Click="BtnHourFormat_Click" ToolTip="切换 12 / 24 小时制（时钟模式下也可双击标题栏或时钟区域）"/>
-                        <Button x:Name="BtnFullscreen" Content="⛶ 全屏" Style="{StaticResource ClockChipStyle}" Margin="8,0,0,0" Click="BtnFullscreen_Click" ToolTip="进入 / 退出全屏（F11）：无边框置顶等比放大铺满屏幕，适合教室大屏"/>
-                        <Button Content="关闭时钟" Style="{StaticResource ClockChipStyle}" Margin="8,0,0,0" Click="BtnClose_Click" ToolTip="关闭翻页时钟（Esc）"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Ellipse x:Name="StatusDot" Width="6" Height="6" Fill="#8D929E" VerticalAlignment="Center" Margin="0,0,9,0"/>
-                        <TextBlock x:Name="DateText" Text="" Foreground="#7C818D" FontSize="13.5" FontFamily="Microsoft YaHei UI, Segoe UI" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </DockPanel>
+                <!-- FlipFlow 式低调齿轮：常驻右下角但仅半透明微光，悬停或展开时变亮 -->
+                <Button x:Name="BtnGear" Content="⚙" Style="{StaticResource GearButtonStyle}" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,16,16" Opacity="0.34"
+                        Click="BtnGear_Click" MouseEnter="BtnGear_MouseEnter" MouseLeave="BtnGear_MouseLeave" ToolTip="设置：时钟 / 正计时 / 倒计时 / 全屏（F11 · 双击任意位置全屏）"/>
             </Grid>
         </Border>
     </Viewbox>
