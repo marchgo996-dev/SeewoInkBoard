@@ -608,6 +608,11 @@ public sealed class InkStrokeData
     public Rect RecognizedBaseRect { get; set; } = Rect.Empty;
 
     public Geometry? CachedGeometry { get; set; }
+    /// <summary>
+    /// 精准橡皮已对坐标系/函数曲线的可见描边做过布尔切削：CachedGeometry 是切削后的实心矢量轮廓，
+    /// 应直接填充绘制，不再按原始几何重新描边，也不重建整条坐标轴。
+    /// </summary>
+    public bool IsVectorCarved { get; set; }
     public Geometry? CachedLaserOuterHaloGeometry { get; set; }
     public Geometry? CachedLaserCoreGeometry { get; set; }
     public int CachedLaserCorePointCount { get; set; }

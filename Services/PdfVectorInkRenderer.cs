@@ -136,7 +136,7 @@ internal static class PdfVectorInkRenderer
         if (stroke.IsShape)
         {
             Geometry pdfGeometry = stroke.CachedGeometry;
-            if (stroke.ShapeMode == ToolMode.ShapeAxes && stroke.AxesTickMode == AxesTickMode.UnitAndKey && stroke.AxesPxPerUnit > 2.0)
+            if (!stroke.IsVectorCarved && stroke.ShapeMode == ToolMode.ShapeAxes && stroke.AxesTickMode == AxesTickMode.UnitAndKey && stroke.AxesPxPerUnit > 2.0)
             {
                 // 旧归档/记忆中的坐标轴几何带有 2、5、10… 等距短刻度；导出时按新规则只保留单位刻度1。
                 var legacyAxesRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
@@ -146,6 +146,15 @@ internal static class PdfVectorInkRenderer
             var path = BuildPdfPath(pdfGeometry, map);
             if (path == null)
                 return;
+
+            if (stroke.IsVectorCarved)
+            {
+                // 精准橡皮局部切削后的坐标系/函数：以实心轮廓填充，保留原元数据所以智能刻度仍可识别。
+                if (renderColor.A > 0)
+                    gfx.DrawPath(Solid(renderColor), path);
+                DrawShapeDecorations(gfx, stroke, map, renderColor, pageStrokes);
+                return;
+            }
 
             // 1) 半透明高亮填色（若该图形被荧光笔填色）
             if (stroke.FillColor is { } fc)

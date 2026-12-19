@@ -362,6 +362,9 @@ public static class SeewoStrokeAlgorithm
     public static void RebuildStrokeGeometry(InkStrokeData stroke, bool applyTailTaper = true)
     {
         stroke.CachedIsAutoStar = null;
+        // 局部擦除后的坐标系/函数以实心布尔轮廓为准，改颜色/笔宽等操作也不能从原始元数据重建回完整图形。
+        if (stroke.IsVectorCarved && stroke.CachedGeometry != null)
+            return;
         if (stroke.IsShape)
         {
             RebuildShapeGeometry(stroke);
@@ -2409,7 +2412,36 @@ public static class SeewoStrokeAlgorithm
                 continue;
             }
 
-            // 几何图形采用沿整条擦除线段命中擦除（防止快划跨过图形）
+            // 坐标系 / 函数曲线支持精准局部擦除：先把可见描边转成实心矢量轮廓，再做布尔切削。
+            if (stroke.IsShape && stroke.ShapeMode is ToolMode.CustomFunction or ToolMode.ShapeAxes)
+            {
+                eraserGeo ??= BuildEraserCapsuleGeometry(p0, p1, eraserRadius);
+                Geometry? inkOutline = stroke.IsVectorCarved
+                    ? stroke.CachedGeometry
+                    : BuildCarvedInkOutline(stroke);
+                if (inkOutline == null || inkOutline.FillContainsWithDetail(eraserGeo) == IntersectionDetail.Empty)
+                {
+                    nextStrokes.Add(stroke);
+                    continue;
+                }
+                Geometry diff = Geometry.Combine(inkOutline, eraserGeo, GeometryCombineMode.Exclude, null, 0.25, ToleranceType.Absolute);
+                changed = true;
+                if (diff.IsEmpty() || diff.Bounds.IsEmpty || diff.GetArea(0.3, ToleranceType.Absolute) < 0.5)
+                    continue;
+                diff.Freeze();
+                var carvedShape = CloneStroke(stroke);
+                carvedShape.CachedGeometry = diff;
+                carvedShape.Bounds = diff.Bounds;
+                carvedShape.IsVectorCarved = true;
+                // 只保存切削后的实心轮廓，避免归档恢复时又从原始表达式/坐标轴重建整条曲线。
+                carvedShape.RawPoints.Clear();
+                carvedShape.SmoothedPoints = new List<InkSamplePoint>();
+                carvedShape.CustomPathPoints = null;
+                nextStrokes.Add(carvedShape);
+                continue;
+            }
+
+            // 其它几何图形仍采用整条命中擦除（防止快划跨过图形）
             if (stroke.IsShape)
             {
                 if (HitTestStrokeSegment(stroke, p0, p1, eraserRadius))
@@ -2463,6 +2495,32 @@ public static class SeewoStrokeAlgorithm
         }
 
         return changed;
+    }
+
+    /// <summary>把开放骨架几何（函数曲线/坐标轴）按绘制笔宽扩成实心轮廓，供精准橡皮逐段布尔切削；不改变未擦区域。</summary>
+    private static Geometry? BuildCarvedInkOutline(InkStrokeData stroke)
+    {
+        if (stroke.CachedGeometry == null)
+            return null;
+        try
+        {
+            var pen = new Pen(Brushes.Black, Math.Max(0.8, stroke.BaseThickness))
+            {
+                LineJoin = PenLineJoin.Round,
+                StartLineCap = PenLineCap.Round,
+                EndLineCap = PenLineCap.Round
+            };
+            pen.Freeze();
+            var widened = stroke.CachedGeometry.GetWidenedPathGeometry(pen, 0.12, ToleranceType.Absolute);
+            if (widened == null || widened.IsEmpty())
+                return null;
+            widened.Freeze();
+            return widened;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public static bool HitTestStrokeSegment(InkStrokeData stroke, Point p0, Point p1, double eraserRadius)
@@ -2867,6 +2925,7 @@ public static class SeewoStrokeAlgorithm
             IsFinalized = src.IsFinalized,
             Bounds = src.Bounds,
             CachedGeometry = src.CachedGeometry,
+            IsVectorCarved = src.IsVectorCarved,
             CachedLaserOuterHaloGeometry = src.CachedLaserOuterHaloGeometry,
             CachedLaserCoreGeometry = src.CachedLaserCoreGeometry,
             CachedLaserCorePointCount = src.CachedLaserCorePointCount
@@ -2886,6 +2945,9 @@ public static class SeewoStrokeAlgorithm
     public static Point[] GetShapeControlPoints(InkStrokeData stroke)
     {
         if (!stroke.IsShape)
+            return [];
+        // 已局部擦除的坐标系/函数只剩实心轮廓片段，不再提供会重建整条原始几何的顶点手柄。
+        if (stroke.IsVectorCarved)
             return [];
 
         if (stroke.ShapeMode is ToolMode.ShapeLine or ToolMode.ShapeDashedLine or ToolMode.ShapeArrow or ToolMode.ShapeDoubleArrow)

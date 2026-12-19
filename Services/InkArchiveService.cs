@@ -82,6 +82,8 @@ public static class InkArchiveService
         public string? StickerPngBase64 { get; set; }
         /// <summary>矢量切分橡皮擦后产生的无采样点布尔轮廓（WPF PathGeometry 路径数据），用于记忆恢复后继续编辑。</summary>
         public string? GeometryPathData { get; set; }
+        /// <summary>坐标系/函数曲线被精准橡皮局部切削后的实心轮廓标记（保留原几何类型与智能刻度元数据）。</summary>
+        public bool IsVectorCarved { get; set; }
         public List<double[]> Points { get; set; } = new();
         public List<double[]>? CustomPath { get; set; }
     }
@@ -270,6 +272,7 @@ public static class InkArchiveService
             AxesTickMode = st.AxesTickMode,
             AxesPxPerUnit = st.AxesPxPerUnit,
             FunctionExpression = st.FunctionExpression,
+            IsVectorCarved = st.IsVectorCarved,
             AxesOriginRatioX = st.AxesOriginRatioX,
             AxesOriginRatioY = st.AxesOriginRatioY,
             AxesXMin = st.AxesXMin,
@@ -304,7 +307,7 @@ public static class InkArchiveService
 
         // 精准矢量切分擦除后的笔迹片段只有布尔运算后的闭合轮廓、没有 RawPoints；单独保存轮廓路径，
         // 这样期末复习等场景下擦掉一部分的笔迹在下次打开时也能完整恢复并继续擦除/移动。
-        if (!st.IsShape && st.RawPoints.Count == 0 && st.CachedGeometry != null)
+        if ((!st.IsShape || st.IsVectorCarved) && st.RawPoints.Count == 0 && st.CachedGeometry != null)
         {
             try
             {
@@ -329,6 +332,7 @@ public static class InkArchiveService
             BaseThickness = Math.Clamp(dto.BaseThickness, 0.3, 60.0),
             PenStyle = Enum.IsDefined(dto.PenStyle) ? dto.PenStyle : PenStyle.SeewoCalligraphy,
             ShapeMode = dto.ShapeMode,
+            IsVectorCarved = dto.IsVectorCarved,
             HighlighterAlpha = dto.HighlighterAlpha,
             IsTapeRevealed = dto.IsTapeRevealed,
             EndDwellMs = dto.EndDwellMs ?? 0.0,
@@ -366,7 +370,7 @@ public static class InkArchiveService
         if (dto.CustomPath != null && dto.CustomPath.Count > 0)
             st.CustomPathPoints = dto.CustomPath.Where(a => a.Length >= 2).Select(a => new Point(a[0], a[1])).ToList();
 
-        if (!st.IsShape && !string.IsNullOrWhiteSpace(dto.GeometryPathData))
+        if ((!st.IsShape || dto.IsVectorCarved) && !string.IsNullOrWhiteSpace(dto.GeometryPathData))
         {
             try
             {

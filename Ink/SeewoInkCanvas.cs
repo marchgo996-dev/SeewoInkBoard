@@ -3149,7 +3149,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             if (IsRectLasso)
             {
-                if (_rectLassoCurrent.Width >= 14 && _rectLassoCurrent.Height >= 14)
+                if (_rectLassoCurrent.Width >= 4 && _rectLassoCurrent.Height >= 4)
                 {
                     _lastLassoRect = _rectLassoCurrent;
                     var rectGeo = new RectangleGeometry(_lastLassoRect);
@@ -3176,7 +3176,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 Rect loopBounds = Rect.Empty;
                 foreach (var pt in simplified)
                     loopBounds.Union(pt);
-                if (loopBounds.Width >= 14 && loopBounds.Height >= 14)
+                // 只要圈到一点即可：细长/很小的套索（例如贴着函数线绕一圈）也进行命中判定。
+                if (loopBounds.Width >= 3 && loopBounds.Height >= 3)
                 {
                     _lastLassoRect = loopBounds;
                     _committedLassoLoop.AddRange(simplified);
@@ -4486,7 +4487,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
         }
 
-        if (IsShapeGeometryEdgeHit(stroke.CachedGeometry, null, lassoRect, Math.Max(stroke.BaseThickness * 0.5, 4.0)))
+        if (IsShapeGeometryEdgeHit(stroke, null, lassoRect, Math.Max(stroke.BaseThickness * 0.5, 4.0)))
             return true;
 
         if (stroke.ShowCircleCenterO && stroke.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes)
@@ -4541,7 +4542,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             }
         }
 
-        if (IsShapeGeometryEdgeHit(stroke.CachedGeometry, polygon, polygonBounds, Math.Max(stroke.BaseThickness * 0.5, 4.0)))
+        if (IsShapeGeometryEdgeHit(stroke, polygon, polygonBounds, Math.Max(stroke.BaseThickness * 0.5, 4.0)))
             return true;
 
         if (stroke.ShowCircleCenterO && stroke.ShapeMode is ToolMode.ShapeEllipse or ToolMode.ShapeAxes)
@@ -4657,82 +4658,53 @@ public sealed class SeewoInkCanvas : FrameworkElement
         return false;
     }
 
-    private static bool IsShapeGeometryEdgeHit(Geometry geo, List<Point>? polygon, Rect bounds, double hitPad)
+    /// <summary>
+    /// 套索部分命中：用图形实际绘制出来的「描边墨水区域」与套索内部求交。
+    /// 坐标轴、函数曲线都是开放/无填充的流几何，GetFlattenedPathGeometry 会得到空集合；
+    /// 因此直接用 StrokeContainsWithDetail 对外扩到笔宽的可见描边做判定：
+    /// 套索只要盖住线上任意一点（甚至只圈到半个笔宽）就命中整个对象。
+    /// </summary>
+    private static bool IsShapeGeometryEdgeHit(InkStrokeData stroke, List<Point>? polygon, Rect bounds, double hitPad)
     {
-        var flat = geo.GetFlattenedPathGeometry(3.0, ToleranceType.Absolute);
-        Point tl = bounds.TopLeft, tr = bounds.TopRight, br = bounds.BottomRight, bl = bounds.BottomLeft;
-        Point polySeed = polygon != null && polygon.Count > 0 ? polygon[0] : default;
-
-        foreach (var fig in flat.Figures)
+        var geo = stroke.CachedGeometry;
+        if (geo == null)
+            return false;
+        try
         {
-            Point prev = fig.StartPoint;
-            if (CheckPoint(prev, polygon, bounds))
-                return true;
-
-            foreach (var seg in fig.Segments)
+            Geometry lassoGeo;
+            if (polygon == null)
             {
-                if (seg is LineSegment ls)
+                lassoGeo = new RectangleGeometry(bounds);
+            }
+            else
+            {
+                if (polygon.Count < 3)
+                    return false;
+                var sg = new StreamGeometry { FillRule = FillRule.EvenOdd };
+                using (var ctx = sg.Open())
                 {
-                    if (CheckSegment(prev, ls.Point, polygon, bounds, hitPad, tl, tr, br, bl, polySeed))
-                        return true;
-                    prev = ls.Point;
+                    ctx.BeginFigure(polygon[0], isFilled: true, isClosed: true);
+                    for (int i = 1; i < polygon.Count; i++)
+                        ctx.LineTo(polygon[i], isStroked: false, isSmoothJoin: false);
                 }
-                else if (seg is PolyLineSegment pls)
-                {
-                    foreach (var p in pls.Points)
-                    {
-                        if (CheckSegment(prev, p, polygon, bounds, hitPad, tl, tr, br, bl, polySeed))
-                            return true;
-                        prev = p;
-                    }
-                }
+                sg.Freeze();
+                lassoGeo = sg;
             }
-
-            if (fig.IsClosed && CheckSegment(prev, fig.StartPoint, polygon, bounds, hitPad, tl, tr, br, bl, polySeed))
-                return true;
-        }
-        return false;
-
-        static bool CheckPoint(Point p, List<Point>? poly, Rect b)
-        {
-            if (!b.Contains(p)) return false;
-            return poly == null || SeewoStrokeAlgorithm.IsPointInPolygon(p, poly);
-        }
-
-        static bool CheckSegment(Point a, Point bPt, List<Point>? poly, Rect r, double pad,
-            Point tl, Point tr, Point br, Point bl, Point polySeed)
-        {
-            if (CheckPoint(bPt, poly, r))
-                return true;
-
-            if (Math.Max(a.X, bPt.X) + pad < r.Left || Math.Min(a.X, bPt.X) - pad > r.Right ||
-                Math.Max(a.Y, bPt.Y) + pad < r.Top || Math.Min(a.Y, bPt.Y) - pad > r.Bottom)
-                return false;
-
-            if (poly == null)
+            if (stroke.IsVectorCarved)
             {
-                Rect expanded = r;
-                expanded.Inflate(pad, pad);
-                if (expanded.Contains(a) || expanded.Contains(bPt))
-                    return true;
-                return SegmentIntersectsRect(a, bPt, r, tl, tr, br, bl);
+                // 局部擦除后的坐标系/函数保存的是实心墨迹轮廓，直接与套索内部求交（圈到任意一小块墨迹即可）。
+                return geo.FillContainsWithDetail(lassoGeo, 1.0, ToleranceType.Absolute) != IntersectionDetail.Empty;
             }
-
-            if (DistancePointToSegmentStatic(polySeed, a, bPt) <= pad)
-                return true;
-            int pn = poly.Count;
-            for (int e = 0; e < pn; e++)
-            {
-                Point ea = poly[e];
-                Point eb = poly[(e + 1) % pn];
-                if (SeewoStrokeAlgorithm.SegmentsIntersect(a, bPt, ea, eb) ||
-                    DistancePointToSegmentStatic(ea, a, bPt) <= pad)
-                    return true;
-            }
+            double width = Math.Max(stroke.BaseThickness, 1.0) + Math.Max(0.0, hitPad) * 2.0;
+            var inkPen = new Pen(Brushes.Black, width);
+            inkPen.Freeze();
+            return geo.StrokeContainsWithDetail(inkPen, lassoGeo) != IntersectionDetail.Empty;
+        }
+        catch
+        {
             return false;
         }
     }
-
     private static bool SegmentIntersectsRect(Point a, Point b, Rect r, Point tl, Point tr, Point br, Point bl)
     {
         if (Math.Max(a.X, b.X) < r.Left || Math.Min(a.X, b.X) > r.Right ||
@@ -5052,16 +5024,24 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             var penBrush = GetCachedStrokeBrush(renderColor);
             var pen = GetCachedShapePen(renderColor, stroke.BaseThickness, stroke.IsDashedShape);
-            Geometry axesGeometry = stroke.CachedGeometry;
-            if (stroke.ShapeMode == ToolMode.ShapeAxes && stroke.AxesTickMode == AxesTickMode.UnitAndKey && stroke.AxesPxPerUnit > 2.0)
+            if (stroke.IsVectorCarved)
             {
-                // 兼容旧版已保存/记忆恢复的坐标轴：旧几何里烙有 2、5、10、15… 等距短刻度；
-                // 重绘时按新规则重建显示几何，只保留单位刻度 1，重要刻度由智能引擎动态补上。
-                var legacyAxesRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
-                if (legacyAxesRect.Width >= 10 && legacyAxesRect.Height >= 10)
-                    axesGeometry = Dialogs.FunctionPlotWindow.BuildAxesGeometry(legacyAxesRect, GetAxesOriginPoint(stroke), stroke.AxesPxPerUnit, 12, stroke.AxesTickMode);
+                // 精准橡皮部分擦除后的实心轮廓：直接填充，不重新描骨架，也不重建整条坐标轴。
+                dc.DrawGeometry(penBrush, null, stroke.CachedGeometry);
             }
-            dc.DrawGeometry(fillBrush, pen, axesGeometry);
+            else
+            {
+                Geometry axesGeometry = stroke.CachedGeometry;
+                if (stroke.ShapeMode == ToolMode.ShapeAxes && stroke.AxesTickMode == AxesTickMode.UnitAndKey && stroke.AxesPxPerUnit > 2.0)
+                {
+                    // 兼容旧版已保存/记忆恢复的坐标轴：旧几何里烙有 2、5、10、15… 等距短刻度；
+                    // 重绘时按新规则重建显示几何，只保留单位刻度 1，重要刻度由智能引擎动态补上。
+                    var legacyAxesRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+                    if (legacyAxesRect.Width >= 10 && legacyAxesRect.Height >= 10)
+                        axesGeometry = Dialogs.FunctionPlotWindow.BuildAxesGeometry(legacyAxesRect, GetAxesOriginPoint(stroke), stroke.AxesPxPerUnit, 12, stroke.AxesTickMode);
+                }
+                dc.DrawGeometry(fillBrush, pen, axesGeometry);
+            }
 
             if (stroke.ShapeMode == ToolMode.ShapeEllipse && stroke.ShowCircleCenterO)
             {
