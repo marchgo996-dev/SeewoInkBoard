@@ -72,6 +72,8 @@ public static class TouchScrollHelper
         {
             if (e.StylusDevice != null)
                 return;
+            if (sv.ScrollableHeight <= 1.0)
+                return;
             state.SuppressNextClick = false;
             if (IsInteractiveInput(e.OriginalSource as DependencyObject))
                 return;
@@ -144,7 +146,9 @@ public static class TouchScrollHelper
         {
             if (source is Slider or Thumb or ScrollBar or TextBox or PasswordBox)
                 return true;
-            source = VisualTreeHelper.GetParent(source);
+            source = source is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(source)
+                : LogicalTreeHelper.GetParent(source);
         }
         return false;
     }

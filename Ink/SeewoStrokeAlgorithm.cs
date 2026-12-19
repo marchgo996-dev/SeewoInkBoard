@@ -169,7 +169,7 @@ public static class SeewoStrokeAlgorithm
             for (int i = 1; i < n - 1; i++)
             {
                 double turnDeg = ComputeTurnDeg(cur[i - 1].Position, cur[i].Position, cur[i + 1].Position);
-                double cornerFactor = 1.0 - Math.Clamp((turnDeg - 26.0) / 39.0, 0.0, 1.0);
+                double cornerFactor = 1.0 - Math.Clamp((turnDeg - 36.0) / 48.0, 0.0, 0.78);
                 double lx = cur[i - 1].Position.X * 0.25 + cur[i].Position.X * 0.5 + cur[i + 1].Position.X * 0.25;
                 double ly = cur[i - 1].Position.Y * 0.25 + cur[i].Position.Y * 0.5 + cur[i + 1].Position.Y * 0.25;
                 double x = cur[i].Position.X + (lx - cur[i].Position.X) * cornerFactor;
@@ -186,7 +186,7 @@ public static class SeewoStrokeAlgorithm
             for (int i = 1; i < n - 1; i++)
             {
                 double turnDeg = ComputeTurnDeg(cur[i - 1].Position, cur[i].Position, cur[i + 1].Position);
-                double posFrac = frac * (1.0 - Math.Clamp((turnDeg - 26.0) / 39.0, 0.0, 1.0));
+                double posFrac = frac * (1.0 - Math.Clamp((turnDeg - 36.0) / 48.0, 0.0, 0.78));
                 double lx = cur[i - 1].Position.X * 0.25 + cur[i].Position.X * 0.5 + cur[i + 1].Position.X * 0.25;
                 double ly = cur[i - 1].Position.Y * 0.25 + cur[i].Position.Y * 0.5 + cur[i + 1].Position.Y * 0.25;
                 double lr = cur[i - 1].Radius * 0.25 + cur[i].Radius * 0.5 + cur[i + 1].Radius * 0.25;
@@ -258,9 +258,9 @@ public static class SeewoStrokeAlgorithm
             double t2 = Tj(t1, p1.Position, p2.Position);
             double t3 = Tj(t2, p2.Position, p3.Position);
 
-            // 急折处向线性段混合，保证折角精准跟手不圆滑切内角
-            double c1 = i > 0 ? Math.Clamp((ComputeTurnDeg(p0.Position, p1.Position, p2.Position) - 42.0) / 40.0, 0.0, 1.0) : 0.0;
-            double c2 = i + 2 < n ? Math.Clamp((ComputeTurnDeg(p1.Position, p2.Position, p3.Position) - 42.0) / 40.0, 0.0, 1.0) : 0.0;
+            // 仅对明显真折角适度向线性段靠拢，避免过度锐化放大抖动毛刺
+            double c1 = i > 0 ? Math.Clamp((ComputeTurnDeg(p0.Position, p1.Position, p2.Position) - 50.0) / 45.0, 0.0, 0.65) : 0.0;
+            double c2 = i + 2 < n ? Math.Clamp((ComputeTurnDeg(p1.Position, p2.Position, p3.Position) - 50.0) / 45.0, 0.0, 0.65) : 0.0;
 
             for (int s = 0; s < steps; s++)
             {
@@ -607,10 +607,11 @@ public static class SeewoStrokeAlgorithm
         int outlinePasses = stab < 0.05
             ? 0
             : Math.Clamp((int)Math.Round(stroke.CurveConfig.OutlineSmoothPasses * (0.45 + stab * 0.85)), 0, 5);
+        double minFloor = Math.Min(0.4, Math.Max(0.08, stroke.BaseThickness * 0.08));
         var geo = BuildScaledCalligraphyGeometry(
             points,
             1.0,
-            0.4,
+            minFloor,
             outlinePasses,
             seewoFountainCaps: stroke.PenStyle == PenStyle.SeewoCalligraphy && !stroke.CurveConfig.UseLegacyStrokeEngine);
         stroke.CachedGeometry = geo;
@@ -759,11 +760,11 @@ public static class SeewoStrokeAlgorithm
             localVel[i] = Math.Max(0.0, cumLen[vhi] - cumLen[vlo]) / dt;
         }
 
-        // 约 42° 执笔角方向不变斜切（WPF Y 轴向下）：
+        // 约 42° 执笔角方向不变斜切（收敛至 0.36，兼具辨识度与书写美感）：
         // slant = k * (u·t) * (u·n) —— 横笔呈上左下右，竖笔呈左高右低，不随笔顺反转
         const double nibCos = 0.743144825; // cos 42°
         const double nibSin = 0.669130606; // sin 42°
-        const double nibSlantK = 0.48;
+        const double nibSlantK = 0.36;
         static double ComputeNibSlant(double tx, double ty)
         {
             double nx = -ty;
@@ -800,60 +801,8 @@ public static class SeewoStrokeAlgorithm
             Point lp = new(p.X + nx * r + slantX, p.Y + ny * r + slantY);
             Point rp = new(p.X - nx * r - slantX, p.Y - ny * r - slantY);
 
-            // 速度自适应魏碑方润折肩（远离首尾端，避免起收毛刺）
-            double endGuard = Math.Max(6.0, r * 1.4);
-            if (seewoFountainCaps && i > 0 && i < n - 1 && cumLen[i] > endGuard && (totalArcLen - cumLen[i]) > endGuard)
-            {
-                double probeSpan = Math.Max(3.5, r * 0.6);
-                int lo = i;
-                while (lo > 0 && Distance(points[lo].Position, p) < probeSpan) lo--;
-                int hi = i;
-                while (hi < n - 1 && Distance(points[hi].Position, p) < probeSpan) hi++;
-                if (lo < i && hi > i)
-                {
-                    double inX = rawTx[lo];
-                    double inY = rawTy[lo];
-                    double outX = rawTx[hi];
-                    double outY = rawTy[hi];
-                    double dot = Math.Clamp(inX * outX + inY * outY, -1.0, 1.0);
-                    double turnDeg = Math.Acos(dot) * 180.0 / Math.PI;
-                    if (turnDeg > 32.0)
-                    {
-                        double slowness = Math.Clamp((0.55 - localVel[i]) / 0.40, 0.0, 1.0);
-                        double bx = inX - outX;
-                        double by = inY - outY;
-                        double bl = Math.Sqrt(bx * bx + by * by);
-                        if (bl > 1e-4 && slowness > 0.05)
-                        {
-                            double push = r * Math.Clamp((turnDeg - 32.0) / 58.0, 0.0, 1.0) * slowness * 0.32;
-                            double cross = inX * outY - inY * outX;
-                            double ox = bx / bl * push;
-                            double oy = by / bl * push;
-                            if (cross > 0)
-                                rp = new Point(rp.X + ox, rp.Y + oy);
-                            else if (cross < 0)
-                                lp = new Point(lp.X + ox, lp.Y + oy);
-                        }
-                    }
-                }
-            }
-
             leftPts.Add(lp);
             rightPts.Add(rp);
-        }
-
-        // 内弯折返钳位：曲率半径小于笔宽时阻止轮廓向后折叠交叉，彻底消除急折/钩处毛边与鱼尾缺口
-        for (int i = 1; i < n; i++)
-        {
-            double tx = txs[i];
-            double ty = tys[i];
-            double lDot = (leftPts[i].X - leftPts[i - 1].X) * tx + (leftPts[i].Y - leftPts[i - 1].Y) * ty;
-            if (lDot < -0.05)
-                leftPts[i] = new Point(leftPts[i].X - tx * lDot, leftPts[i].Y - ty * lDot);
-
-            double rDot = (rightPts[i].X - rightPts[i - 1].X) * tx + (rightPts[i].Y - rightPts[i - 1].Y) * ty;
-            if (rDot < -0.05)
-                rightPts[i] = new Point(rightPts[i].X - tx * rDot, rightPts[i].Y - ty * rDot);
         }
 
         if (leftPts.Count == 0)
@@ -984,6 +933,22 @@ public static class SeewoStrokeAlgorithm
                 ctx.BeginFigure(poly[0], isFilled: true, isClosed: true);
                 for (int i = 1; i < m; i++)
                     ctx.LineTo(poly[i], isStroked: true, isSmoothJoin: true);
+            }
+
+            // 急折处（>45°）填入干净圆角连接盘（Nonzero 填充）：杜绝内弯发丝裂缝，且零尖刺毛边
+            for (int i = 1; i < n - 1; i++)
+            {
+                double dot = Math.Clamp(rawTx[i - 1] * rawTx[i + 1] + rawTy[i - 1] * rawTy[i + 1], -1.0, 1.0);
+                double turnDeg = Math.Acos(dot) * 180.0 / Math.PI;
+                if (turnDeg <= 45.0)
+                    continue;
+                double jr = Math.Max(smoothR[i] * radiusScale, minRadiusFloor);
+                if (jr < 0.3)
+                    continue;
+                Point c = points[i].Position;
+                ctx.BeginFigure(new Point(c.X - jr, c.Y), isFilled: true, isClosed: true);
+                ctx.ArcTo(new Point(c.X + jr, c.Y), new Size(jr, jr), 0, false, SweepDirection.Clockwise, false, false);
+                ctx.ArcTo(new Point(c.X - jr, c.Y), new Size(jr, jr), 0, false, SweepDirection.Clockwise, false, false);
             }
         }
 

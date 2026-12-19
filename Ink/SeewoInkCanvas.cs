@@ -550,6 +550,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public Color PenColor { get; set; } = Color.FromRgb(239, 68, 68);
     public double PenThickness { get; set; } = 6.5;
 
+    private double GetScreenProportionalThickness()
+        => Math.Max(0.2, PenThickness / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor));
+
     public event EventHandler? StateChanged;
     public event EventHandler<bool>? PalmEraserStateChanged;
     public event EventHandler<string>? StatusToastRequested;
@@ -1434,7 +1437,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             var stroke = new InkStrokeData
             {
                 Color = PenColor,
-                BaseThickness = PenThickness,
+                BaseThickness = GetScreenProportionalThickness(),
                 PenStyle = PenStyle,
                 ShapeMode = ToolMode.Pen,
                 HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
@@ -2654,7 +2657,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             var circle = new InkStrokeData
             {
                 Color = PenColor,
-                BaseThickness = PenThickness,
+                BaseThickness = GetScreenProportionalThickness(),
                 PenStyle = PenStyle.Ballpoint,
                 ShapeMode = ToolMode.ShapeEllipse,
                 HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
@@ -2676,7 +2679,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _activeStroke = new InkStrokeData
         {
             Color = PenColor,
-            BaseThickness = PenThickness,
+            BaseThickness = GetScreenProportionalThickness(),
             PenStyle = ToolMode == ToolMode.Pen ? PenStyle : PenStyle.Ballpoint,
             ShapeMode = ToolMode,
             HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),

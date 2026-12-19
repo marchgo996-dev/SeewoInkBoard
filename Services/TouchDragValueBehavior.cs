@@ -189,7 +189,7 @@ public static class TouchNumericDrag
     {
         if (!ButtonTouchDedupTicks.TryGetValue(btn, out var box))
             return false;
-        return Environment.TickCount64 - box.Value <= 320;
+        return Environment.TickCount64 - box.Value <= 180;
     }
 
     private static void InvokeButtonDirect(ButtonBase btn)
@@ -202,7 +202,6 @@ public static class TouchNumericDrag
                 if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider sel)
                 {
                     sel.Select();
-                    RaiseClickAndCommand(rb);
                     return;
                 }
             }
@@ -212,7 +211,6 @@ public static class TouchNumericDrag
                 if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider tog)
                 {
                     tog.Toggle();
-                    RaiseClickAndCommand(tb);
                     return;
                 }
             }
@@ -402,8 +400,14 @@ public static class TouchNumericDrag
 
         Stylus.SetIsPressAndHoldEnabled(slider, false);
         Stylus.SetIsTapFeedbackEnabled(slider, false);
+        slider.IsMoveToPointEnabled = true;
 
         var activeTouchDrags = new Dictionary<int, TouchSliderDragState>();
+        slider.IsVisibleChanged += (_, _) =>
+        {
+            if (!slider.IsVisible)
+                activeTouchDrags.Clear();
+        };
 
         slider.PreviewTouchDown += (_, e) =>
         {
@@ -440,7 +444,7 @@ public static class TouchNumericDrag
                 double range = Math.Max(0.001, slider.Maximum - slider.Minimum);
                 SetSliderValue(slider, state.StartValue + (dy / 160.0) * range);
             }
-            else if (dx > 3)
+            else if (state.HasMoved)
             {
                 SetSliderValueFromTouch(slider, current);
             }
