@@ -31,8 +31,17 @@ public partial class FlipClockWindow : Window
     private bool _timingRunning;
     private long _countdownEndTimestamp;
     private double _countdownRemainingMs = 300_000.0;
-    private int _countdownPresetSeconds = 300;
+    private int _countdownConfiguredSeconds = 300;
     private bool _countdownFinished;
+
+    // 倒计时设置：在未开始/暂停状态下，上下滑动六位翻牌直接调整对应时/分/秒位（带进位/借位），滚轮同样有效。
+    private static readonly long[] DigitPlaceSeconds = [36000, 3600, 600, 60, 10, 1];
+    private const long MaxCountdownSeconds = 99 * 3600 + 59 * 60 + 59;
+    private const double SwipeStepDip = 34.0;
+    private FlipDigitTile? _dragTile;
+    private int _dragTouchId = -1;
+    private double _dragLastY;
+    private double _dragAccum;
 
     private bool _isFullscreen;
     private bool _panelOpen;
@@ -46,9 +55,6 @@ public partial class FlipClockWindow : Window
     private static readonly SolidColorBrush InactiveChipBackground = Freeze(new SolidColorBrush(Color.FromRgb(27, 29, 34)));
     private static readonly SolidColorBrush InactiveChipForeground = Freeze(new SolidColorBrush(Color.FromRgb(167, 172, 184)));
     private static readonly SolidColorBrush InactiveChipBorder = Freeze(new SolidColorBrush(Color.FromRgb(51, 54, 64)));
-    private static readonly SolidColorBrush PresetSelectedBackground = Freeze(new SolidColorBrush(Color.FromRgb(42, 45, 53)));
-    private static readonly SolidColorBrush PresetSelectedForeground = Freeze(new SolidColorBrush(Color.FromRgb(242, 241, 236)));
-    private static readonly SolidColorBrush PresetSelectedBorder = Freeze(new SolidColorBrush(Color.FromRgb(110, 116, 130)));
     private static readonly SolidColorBrush StatusIdle = Freeze(new SolidColorBrush(Color.FromRgb(141, 146, 158)));
     private static readonly SolidColorBrush StatusRunning = Freeze(new SolidColorBrush(Color.FromRgb(96, 211, 148)));
     private static readonly SolidColorBrush StatusPaused = Freeze(new SolidColorBrush(Color.FromRgb(214, 179, 106)));
@@ -59,6 +65,17 @@ public partial class FlipClockWindow : Window
     {
         InitializeComponent();
         _tiles = [TileH10, TileH1, TileM10, TileM1, TileS10, TileS1];
+        foreach (var tile in _tiles)
+        {
+            tile.MouseLeftButtonDown += Tile_MouseLeftButtonDown;
+            tile.MouseMove += Tile_MouseMove;
+            tile.MouseLeftButtonUp += Tile_MouseLeftButtonUp;
+            tile.LostMouseCapture += (_, _) => EndTileDrag(tile);
+            tile.MouseWheel += Tile_MouseWheel;
+            tile.TouchDown += Tile_TouchDown;
+            tile.TouchMove += Tile_TouchMove;
+            tile.TouchUp += Tile_TouchUp;
+        }
         _timer = new DispatcherTimer(DispatcherPriority.Render)
         {
             Interval = TimeSpan.FromMilliseconds(90)
@@ -121,6 +138,7 @@ public partial class FlipClockWindow : Window
                         _timingRunning = false;
                         _countdownFinished = true;
                         BtnTimingStart.Content = "重新开始";
+                        UpdateModeControls();
                         try { System.Media.SystemSounds.Exclamation.Play(); } catch { }
                     }
                     _countdownRemainingMs = remaining;
@@ -129,13 +147,13 @@ public partial class FlipClockWindow : Window
                 if (displaySeconds < 0) displaySeconds = 0;
                 target = FormatTimerDigits(displaySeconds);
                 if (_countdownFinished)
-                    SetStatus("倒计时结束 · 时间到！点击「重新开始」或选择其它时长", StatusFinished);
+                    SetStatus("倒计时结束 · 时间到！点击「重新开始」或上下滑动调整新时长", StatusFinished);
                 else if (_timingRunning)
                     SetStatus($"倒计时进行中… 剩余 {FormatTimerLabel(displaySeconds)}", StatusRunning);
-                else if (_countdownRemainingMs < _countdownPresetSeconds * 1000.0 - 1.0)
+                else if (_countdownRemainingMs < _countdownConfiguredSeconds * 1000.0 - 1.0)
                     SetStatus("倒计时已暂停 · 点击「继续」接着倒数", StatusPaused);
                 else
-                    SetStatus("倒计时 · 选择 1 / 3 / 5 / 10 / 25 分钟，点击「开始」", StatusIdle);
+                    SetStatus("倒计时 · 在数字上向上 / 下滑动调整时、分、秒（或滚轮），点击「开始」", StatusIdle);
                 break;
             }
             default:
@@ -212,7 +230,7 @@ public partial class FlipClockWindow : Window
         }
         else if (next == ClockMode.Countdown)
         {
-            _countdownRemainingMs = _countdownPresetSeconds * 1000.0;
+            _countdownRemainingMs = _countdownConfiguredSeconds * 1000.0;
             _countdownEndTimestamp = 0;
         }
         UpdateModeControls();
@@ -229,7 +247,6 @@ public partial class FlipClockWindow : Window
         ModeSeparator.Visibility = timing ? Visibility.Visible : Visibility.Collapsed;
         BtnTimingStart.Visibility = timing ? Visibility.Visible : Visibility.Collapsed;
         BtnTimingReset.Visibility = timing ? Visibility.Visible : Visibility.Collapsed;
-        PresetPanel.Visibility = _mode == ClockMode.Countdown ? Visibility.Visible : Visibility.Collapsed;
         BtnHourFormat.Visibility = _mode == ClockMode.Clock ? Visibility.Visible : Visibility.Collapsed;
 
         if (_mode == ClockMode.Stopwatch)
@@ -239,19 +256,12 @@ public partial class FlipClockWindow : Window
         }
         else if (_mode == ClockMode.Countdown)
         {
-            BtnTimingStart.Content = _timingRunning ? "暂停" : (_countdownFinished ? "重新开始" : (_countdownRemainingMs < _countdownPresetSeconds * 1000.0 - 1.0 ? "继续" : "开始"));
+            BtnTimingStart.Content = _timingRunning ? "暂停" : (_countdownFinished ? "重新开始" : (_countdownRemainingMs < _countdownConfiguredSeconds * 1000.0 - 1.0 ? "继续" : "开始"));
             BtnTimingReset.IsEnabled = true;
         }
-
-        foreach (var child in PresetPanel.Children)
-        {
-            if (child is not Button pb || pb.Tag is not string tagText || !int.TryParse(tagText, out int sec))
-                continue;
-            bool selected = sec == _countdownPresetSeconds;
-            pb.Background = selected ? PresetSelectedBackground : InactiveChipBackground;
-            pb.Foreground = selected ? PresetSelectedForeground : InactiveChipForeground;
-            pb.BorderBrush = selected ? PresetSelectedBorder : InactiveChipBorder;
-        }
+        var cursor = CanAdjustCountdown ? Cursors.SizeNS : Cursors.Arrow;
+        foreach (var tile in _tiles)
+            tile.Cursor = cursor;
     }
 
     private static void SetChipActive(Button btn, bool active)
@@ -277,6 +287,7 @@ public partial class FlipClockWindow : Window
                 _timingRunning = true;
                 BtnTimingStart.Content = "暂停";
             }
+            UpdateModeControls();
             UpdateClock();
         }
         else if (_mode == ClockMode.Countdown)
@@ -298,15 +309,21 @@ public partial class FlipClockWindow : Window
             }
             else
             {
+                if (_countdownConfiguredSeconds <= 0 && (_countdownFinished || _countdownRemainingMs <= 0.0))
+                {
+                    UpdateClock();
+                    return;
+                }
                 if (_countdownFinished || _countdownRemainingMs <= 0.0)
                 {
-                    _countdownRemainingMs = _countdownPresetSeconds * 1000.0;
+                    _countdownRemainingMs = _countdownConfiguredSeconds * 1000.0;
                     _countdownFinished = false;
                 }
                 _countdownEndTimestamp = Stopwatch.GetTimestamp() + (long)(_countdownRemainingMs / 1000.0 * Stopwatch.Frequency);
                 _timingRunning = true;
                 BtnTimingStart.Content = "暂停";
             }
+            UpdateModeControls();
             UpdateClock();
         }
     }
@@ -322,23 +339,154 @@ public partial class FlipClockWindow : Window
         }
         else if (_mode == ClockMode.Countdown)
         {
-            _countdownRemainingMs = _countdownPresetSeconds * 1000.0;
+            _countdownRemainingMs = _countdownConfiguredSeconds * 1000.0;
             BtnTimingStart.Content = "开始";
         }
+        UpdateModeControls();
         UpdateClock();
     }
 
-    private void BtnPreset_Click(object sender, RoutedEventArgs e)
+    // ------------------------------------------------------------------
+    // 倒计时直接操纵：在六位翻牌上向上滑增加、向下滑减少对应时/分/秒位；
+    // 滚动滚轮等效。调整过程中翻牌会以真实折页翻到新数字，支持连续多步滑动。
+    // ------------------------------------------------------------------
+
+    private bool CanAdjustCountdown => _mode == ClockMode.Countdown && !_timingRunning;
+
+    private void BeginTileDrag(FlipDigitTile tile, double y)
     {
-        if (sender is not Button btn || btn.Tag is not string tagText || !int.TryParse(tagText, out int seconds))
+        _dragTile = tile;
+        _dragLastY = y;
+        _dragAccum = 0;
+    }
+
+    private void EndTileDrag(FlipDigitTile tile)
+    {
+        if (!ReferenceEquals(_dragTile, tile))
             return;
-        _countdownPresetSeconds = Math.Clamp(seconds, 1, 99 * 3600 + 59 * 60);
-        _countdownRemainingMs = _countdownPresetSeconds * 1000.0;
-        _timingRunning = false;
+        _dragTile = null;
+        _dragTouchId = -1;
+        _dragAccum = 0;
+    }
+
+    private void Tile_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (!CanAdjustCountdown || sender is not FlipDigitTile tile)
+            return;
+        if (e.ClickCount == 2)
+        {
+            EndTileDrag(tile);
+            ToggleFullscreen();
+            e.Handled = true;
+            return;
+        }
+        _dragTouchId = -1;
+        BeginTileDrag(tile, e.GetPosition(tile).Y);
+        tile.CaptureMouse();
+        e.Handled = true;
+    }
+
+    private void Tile_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragTouchId >= 0 || !ReferenceEquals(_dragTile, sender) || sender is not FlipDigitTile tile)
+            return;
+        if (e.LeftButton != MouseButtonState.Pressed)
+        {
+            EndTileDrag(tile);
+            return;
+        }
+        TrackTileDrag(tile, e.GetPosition(tile).Y);
+        e.Handled = true;
+    }
+
+    private void Tile_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (!ReferenceEquals(_dragTile, sender) || sender is not FlipDigitTile tile)
+            return;
+        if (tile.IsMouseCaptured)
+            tile.ReleaseMouseCapture();
+        EndTileDrag(tile);
+        e.Handled = true;
+    }
+
+    private void Tile_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!CanAdjustCountdown || sender is not FlipDigitTile tile)
+            return;
+        if (AdjustCountdownTile(tile, e.Delta > 0 ? 1 : -1))
+            UpdateClock();
+        e.Handled = true;
+    }
+
+    private void Tile_TouchDown(object? sender, TouchEventArgs e)
+    {
+        if (!CanAdjustCountdown || sender is not FlipDigitTile tile)
+            return;
+        _dragTouchId = e.TouchDevice.Id;
+        BeginTileDrag(tile, e.GetTouchPoint(tile).Position.Y);
+        tile.CaptureTouch(e.TouchDevice);
+        e.Handled = true;
+    }
+
+    private void Tile_TouchMove(object? sender, TouchEventArgs e)
+    {
+        if (e.TouchDevice.Id != _dragTouchId || !ReferenceEquals(_dragTile, sender) || sender is not FlipDigitTile tile)
+            return;
+        TrackTileDrag(tile, e.GetTouchPoint(tile).Position.Y);
+        e.Handled = true;
+    }
+
+    private void Tile_TouchUp(object? sender, TouchEventArgs e)
+    {
+        if (e.TouchDevice.Id != _dragTouchId || sender is not FlipDigitTile tile)
+            return;
+        tile.ReleaseTouchCapture(e.TouchDevice);
+        EndTileDrag(tile);
+        e.Handled = true;
+    }
+
+    private void TrackTileDrag(FlipDigitTile tile, double y)
+    {
+        double dy = y - _dragLastY;
+        _dragLastY = y;
+        _dragAccum += dy;
+        bool changed = false;
+        // 手指/鼠标向上（Y 减小）增加数字，向下（Y 增大）减少数字；每移动约 34 个逻辑像素走一档。
+        while (_dragAccum <= -SwipeStepDip)
+        {
+            _dragAccum += SwipeStepDip;
+            changed |= AdjustCountdownTile(tile, +1);
+        }
+        while (_dragAccum >= SwipeStepDip)
+        {
+            _dragAccum -= SwipeStepDip;
+            changed |= AdjustCountdownTile(tile, -1);
+        }
+        if (changed)
+            UpdateClock();
+    }
+
+    /// <summary>按该位权值（时十位/时个位/分十位/分个位/秒十位/秒个位）增减倒计时设定值，带自然进位与借位。</summary>
+    private bool AdjustCountdownTile(FlipDigitTile tile, int direction)
+    {
+        if (!CanAdjustCountdown)
+            return false;
+        int index = Array.IndexOf(_tiles, tile);
+        if (index < 0)
+            return false;
+        long current = _countdownFinished
+            ? 0
+            : (long)Math.Ceiling(Math.Max(0.0, _countdownRemainingMs) / 1000.0 - 1e-9);
+        long next = Math.Clamp(current + direction * DigitPlaceSeconds[index], 0L, MaxCountdownSeconds);
+        if (next == current)
+            return false;
+
+        _countdownConfiguredSeconds = (int)next;
+        _countdownRemainingMs = next * 1000.0;
         _countdownFinished = false;
+        _timingRunning = false;
         BtnTimingStart.Content = "开始";
-        UpdateModeControls();
-        UpdateClock();
+        return true;
     }
 
     // ------------------------------------------------------------------
