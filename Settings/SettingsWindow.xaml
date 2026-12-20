@@ -577,6 +577,10 @@
                                         <ToggleButton x:Name="BtnEraserVectorSplit" Content="精准矢量切分擦除" Style="{StaticResource ToolToggleStyle}" Tag="VectorSplit" Click="EraserMode_Click"/>
                                         <ToggleButton x:Name="BtnEraserWholeStroke" Content="整笔快速擦除" Style="{StaticResource ToolToggleStyle}" Tag="WholeStroke" Click="EraserMode_Click"/>
                                     </UniformGrid>
+                                    <UniformGrid Columns="2" Margin="0,0,0,10">
+                                        <ToggleButton x:Name="BtnEraserShapeCircle" Content="圆形橡皮" Style="{StaticResource ToolToggleStyle}" Tag="Circle" Click="EraserShape_Click"/>
+                                        <ToggleButton x:Name="BtnEraserShapeRect" Content="长方形橡皮（希沃风）" Style="{StaticResource ToolToggleStyle}" Tag="Rectangle" Click="EraserShape_Click"/>
+                                    </UniformGrid>
                                     <DockPanel>
                                         <TextBlock Text="橡皮擦半径" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center" Width="120"/>
                                         <Border DockPanel.Dock="Right" Style="{StaticResource ValueChipBorderStyle}">
@@ -645,6 +649,7 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="34"/>
                                         <RowDefinition Height="34"/>
+                                        <RowDefinition Height="34"/>
                                     </Grid.RowDefinitions>
 
                                     <TextBlock Grid.Row="0" Grid.Column="0" Text="停顿触发时间" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
@@ -657,6 +662,12 @@
                                     <Slider x:Name="ShapeSensSlider" Grid.Row="1" Grid.Column="1" Minimum="0.5" Maximum="1.5" ValueChanged="ShapeSlider_Changed"/>
                                     <Border Grid.Row="1" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
                                         <TextBlock x:Name="ShapeSensText" Text="1.00" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    </Border>
+
+                                    <TextBlock Grid.Row="2" Grid.Column="0" Text="正多边形/圆敏感度" Foreground="{DynamicResource TextMutedBrush}" FontSize="12" VerticalAlignment="Center"/>
+                                    <Slider x:Name="RegularPolySensSlider" Grid.Row="2" Grid.Column="1" Minimum="0.5" Maximum="1.8" SmallChange="0.05" ValueChanged="ShapeSlider_Changed"/>
+                                    <Border Grid.Row="2" Grid.Column="2" Style="{StaticResource ValueChipBorderStyle}">
+                                        <TextBlock x:Name="RegularPolySensText" Text="1.25" Foreground="{DynamicResource AccentBrush}" FontSize="11.5" FontWeight="SemiBold" HorizontalAlignment="Center"/>
                                     </Border>
                                 </Grid>
                             </Border>

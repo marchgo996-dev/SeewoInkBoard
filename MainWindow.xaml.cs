@@ -153,6 +153,7 @@ public partial class MainWindow : Window
 
     private bool _isDraggingFloatingBall;
     private bool _floatingBallMoved;
+    private bool _returnToPenAfterCircleLasso;
     private bool _floatingBallUserPositioned;
     private bool _floatingBallOnLeftEdge;
     private Point _ballDragStart;
@@ -305,7 +306,11 @@ public partial class MainWindow : Window
             UpdateStatusBadge();
         };
         InkCanvas.StatusToastRequested += (_, msg) => ShowToast(msg);
-        InkCanvas.CircleHoldLassoTriggered += (_, _) => ApplyToolMode(ToolMode.Lasso);
+        InkCanvas.CircleHoldLassoTriggered += (_, _) =>
+        {
+            _returnToPenAfterCircleLasso = true;
+            ApplyToolMode(ToolMode.Lasso);
+        };
         InkCanvas.LassoInteractionActiveChanged += (_, active) =>
         {
             if (active)
@@ -320,6 +325,12 @@ public partial class MainWindow : Window
         };
         InkCanvas.SelectionChanged += (_, hasSel) =>
         {
+            if (!hasSel && _returnToPenAfterCircleLasso && InkCanvas.ToolMode == ToolMode.Lasso)
+            {
+                _returnToPenAfterCircleLasso = false;
+                ApplyToolMode(ToolMode.Pen);
+                return;
+            }
             bool showBubble = hasSel && InkCanvas.IsLassoBubbleVisible;
             bool wasVisible = LassoActionBar.Visibility == Visibility.Visible;
             LassoActionBar.Visibility = showBubble ? Visibility.Visible : Visibility.Collapsed;
@@ -1638,8 +1649,12 @@ public partial class MainWindow : Window
 
     private void ApplyToolMode(ToolMode mode)
     {
-        if (mode != ToolMode.Lasso && InkCanvas.HasSelection)
-            InkCanvas.ClearSelection();
+        if (mode != ToolMode.Lasso)
+        {
+            _returnToPenAfterCircleLasso = false;
+            if (InkCanvas.HasSelection)
+                InkCanvas.ClearSelection();
+        }
 
         InkCanvas.ToolMode = mode;
 
@@ -2011,6 +2026,8 @@ public partial class MainWindow : Window
         _isUiReady = false;
         PopBtnEraserVector.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
         PopBtnEraserWhole.IsChecked = _settings.EraserMode == EraserMode.WholeStroke;
+        PopBtnEraserCircle.IsChecked = _settings.EraserShape == EraserShape.Circle;
+        PopBtnEraserRect.IsChecked = _settings.EraserShape == EraserShape.Rectangle;
         double r = Math.Clamp(_settings.EraserRadius, 6, 220);
         PopEraserSizeSlider.Value = r;
         PopEraserSizeText.Text = $"{Math.Round(r)}px";
@@ -2032,6 +2049,18 @@ public partial class MainWindow : Window
             bool isWhole = mode == EraserMode.WholeStroke;
             PopEraserSizeSection.IsEnabled = !isWhole;
             PopEraserSizeSection.Opacity = isWhole ? 0.42 : 1.0;
+            InkCanvas.Settings = _settings;
+            SettingsPersistence.Save(_settings);
+        }
+    }
+
+    private void PopEraserShape_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<EraserShape>(tag, out var shape))
+        {
+            _settings.EraserShape = shape;
+            PopBtnEraserCircle.IsChecked = shape == EraserShape.Circle;
+            PopBtnEraserRect.IsChecked = shape == EraserShape.Rectangle;
             InkCanvas.Settings = _settings;
             SettingsPersistence.Save(_settings);
             UpdateStatusBadge();

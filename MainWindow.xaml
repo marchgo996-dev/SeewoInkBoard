@@ -658,8 +658,16 @@
                             </ToggleButton>
                         </UniformGrid>
 
-                        <!-- 橡皮大小预设 + 滑块（整笔擦除时禁用） -->
+                        <!-- 橡皮形状与大小预设 + 滑块（整笔擦除时禁用） -->
                         <StackPanel x:Name="PopEraserSizeSection">
+                            <UniformGrid Columns="2" Margin="0,0,0,10">
+                                <ToggleButton x:Name="PopBtnEraserCircle" Height="32" Margin="0,0,4,0" Style="{StaticResource ToolToggleStyle}" Click="PopEraserShape_Click" Tag="Circle" ToolTip="经典圆形橡皮">
+                                    <TextBlock Text="圆形橡皮" FontSize="12" VerticalAlignment="Center"/>
+                                </ToggleButton>
+                                <ToggleButton x:Name="PopBtnEraserRect" Height="32" Margin="4,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="PopEraserShape_Click" Tag="Rectangle" ToolTip="希沃风长方形板擦（随主题配色）">
+                                    <TextBlock Text="希沃方擦" FontSize="12" VerticalAlignment="Center"/>
+                                </ToggleButton>
+                            </UniformGrid>
                             <DockPanel Margin="2,0,2,4">
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                                     <ic:SymbolIcon Symbol="FullScreenMaximize" FontSize="13.5" Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,5,0"/>

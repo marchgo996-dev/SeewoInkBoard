@@ -72,6 +72,14 @@ public enum EraserMode
     WholeStroke
 }
 
+public enum EraserShape
+{
+    /// <summary>经典圆形橡皮</summary>
+    Circle,
+    /// <summary>希沃风竖向圆角长方形板擦（自动适配当前主题）</summary>
+    Rectangle
+}
+
 public enum LaserMode
 {
     /// <summary>拖尾自动淡出</summary>
@@ -363,6 +371,8 @@ public sealed class ShapeRecognitionConfig
     public bool SnapAxis { get; set; } = true;
     /// <summary>识别宽松度 (0.5 ~ 1.5，越高越容易识别为标准图形)</summary>
     public double Sensitivity { get; set; } = 1.0;
+    /// <summary>正多边形（含正圆）识别敏感度 (0.50 ~ 1.80，默认 1.25 略宽松更容易规整为正多边形/正圆)</summary>
+    public double RegularPolygonSensitivity { get; set; } = 1.25;
 }
 
 /// <summary>
@@ -396,6 +406,7 @@ public sealed class AppSettings
     public ShapeRecognitionConfig ShapeRecognition { get; set; } = new();
     public LaserConfig Laser { get; set; } = new();
     public EraserMode EraserMode { get; set; } = EraserMode.VectorSplit;
+    public EraserShape EraserShape { get; set; } = EraserShape.Circle;
     public double EraserRadius { get; set; } = 22.0;
     /// <summary>启用笔迹柔和光晕（默认关闭，仅激光笔保留光晕）</summary>
     public bool EnableInkGlow { get; set; } = false;

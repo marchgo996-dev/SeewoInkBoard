@@ -38,6 +38,7 @@ public static class SettingsPersistence
         public double LaserHaloIntensity { get; set; } = 0.90;
         public double LaserHaloSpread { get; set; } = 2.2;
         public EraserMode EraserMode { get; set; } = EraserMode.VectorSplit;
+        public EraserShape EraserShape { get; set; } = EraserShape.Circle;
         public double EraserRadius { get; set; } = 22.0;
         public bool EnableInkGlow { get; set; } = false;
         public bool EnableScribbleErase { get; set; } = true;
@@ -155,7 +156,13 @@ public static class SettingsPersistence
     {
         if (dto.Brush != null)
             settings.Brush = dto.Brush;
-        if (dto.ShapeRecognition != null) settings.ShapeRecognition = dto.ShapeRecognition;
+        if (dto.ShapeRecognition != null)
+        {
+            settings.ShapeRecognition = dto.ShapeRecognition;
+            settings.ShapeRecognition.RegularPolygonSensitivity = Math.Clamp(
+                settings.ShapeRecognition.RegularPolygonSensitivity > 0 ? settings.ShapeRecognition.RegularPolygonSensitivity : 1.25,
+                0.50, 1.80);
+        }
         settings.Laser.Mode = dto.LaserMode;
         settings.Laser.FadeDurationMs = dto.LaserFadeDurationMs;
         settings.Laser.Size = dto.LaserSize;
@@ -163,6 +170,7 @@ public static class SettingsPersistence
         settings.Laser.HaloSpread = dto.LaserHaloSpread;
         try { settings.Laser.Color = (Color)ColorConverter.ConvertFromString(dto.LaserColorHex); } catch { }
         settings.EraserMode = dto.EraserMode;
+        settings.EraserShape = Enum.IsDefined(dto.EraserShape) ? dto.EraserShape : EraserShape.Circle;
         settings.EraserRadius = dto.EraserRadius;
         settings.EnableInkGlow = dto.EnableInkGlow;
         settings.EnableScribbleErase = dto.EnableScribbleErase;
@@ -276,6 +284,7 @@ public static class SettingsPersistence
                 LaserHaloIntensity = settings.Laser.HaloIntensity,
                 LaserHaloSpread = settings.Laser.HaloSpread,
                 EraserMode = settings.EraserMode,
+                EraserShape = settings.EraserShape,
                 EraserRadius = settings.EraserRadius,
                 EnableInkGlow = settings.EnableInkGlow,
                 EnableScribbleErase = settings.EnableScribbleErase,

@@ -1328,7 +1328,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 RecognizeShapes = true,
                 HoldDelayMs = Settings.ShapeRecognition.HoldDelayMs,
                 SnapAxis = Settings.ShapeRecognition.SnapAxis,
-                Sensitivity = Math.Max(Settings.ShapeRecognition.Sensitivity, 1.15)
+                Sensitivity = Math.Max(Settings.ShapeRecognition.Sensitivity, 1.15),
+                RegularPolygonSensitivity = Settings.ShapeRecognition.RegularPolygonSensitivity
             }
             : Settings.ShapeRecognition;
 
@@ -3917,7 +3918,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (Settings.EraserMode == EraserMode.VectorSplit || _isPalmErasing)
         {
             var copy = new List<InkStrokeData>(CurrentPage.Strokes);
-            if (SeewoStrokeAlgorithm.ApplyVectorSplitErase(copy, p0, p1, effectiveRadius))
+            bool useRect = Settings.EraserShape == EraserShape.Rectangle && !_isPalmErasing;
+            if (SeewoStrokeAlgorithm.ApplyVectorSplitErase(copy, p0, p1, effectiveRadius, isRectangular: useRect))
             {
                 if (!_eraserDidRemoveAny)
                 {
@@ -5357,6 +5359,61 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         double r = Math.Max(3.0, (active || isPalm) ? _activeEraserRadius : (Settings.EraserRadius / z));
+
+        // 希沃风圆角长方形板擦（自动适配当前主题色与深浅底板）
+        if (Settings.EraserShape == EraserShape.Rectangle && !isPalm)
+        {
+            double w = r * 1.45;
+            double h = r * 2.15;
+            double cr = Math.Clamp(Math.Min(w, h) * 0.22, 3.0, 14.0);
+            var bodyRect = new Rect(pos.X - w * 0.5, pos.Y - h * 0.5, w, h);
+
+            Color panelColor = TryFindResource("PanelBgBrush") is SolidColorBrush pb ? pb.Color : Color.FromRgb(250, 251, 253);
+            Color accentColor = TryFindResource("AccentBrush") is SolidColorBrush ab ? ab.Color : Color.FromRgb(59, 130, 246);
+            Color borderColor = TryFindResource("DockBorderBrush") is SolidColorBrush bb ? bb.Color : Color.FromRgb(180, 190, 205);
+            Color mutedColor = TryFindResource("TextMutedBrush") is SolidColorBrush mb ? mb.Color : Color.FromRgb(120, 130, 145);
+
+            // 1. 柔和投影
+            var shadowRect = new Rect(bodyRect.X + 1.5 / z, bodyRect.Y + 2.5 / z, w, h);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(46, 0, 0, 0)), null, shadowRect, cr, cr);
+
+            // 2. 主体圆角板擦
+            byte bodyA = (byte)(active ? 236 : 196);
+            var bodyFill = new SolidColorBrush(Color.FromArgb(bodyA, panelColor.R, panelColor.G, panelColor.B));
+            dc.DrawRoundedRectangle(bodyFill, null, bodyRect, cr, cr);
+
+            // 3. 顶部主题色握柄区（裁剪到圆角矩形内）
+            var clipGeo = new RectangleGeometry(bodyRect, cr, cr);
+            dc.PushClip(clipGeo);
+            double capH = h * 0.36;
+            byte capA = (byte)(active ? 222 : 165);
+            var capFill = new SolidColorBrush(Color.FromArgb(capA, accentColor.R, accentColor.G, accentColor.B));
+            dc.DrawRectangle(capFill, null, new Rect(bodyRect.X, bodyRect.Y, w, capH));
+            var divPen = new Pen(new SolidColorBrush(Color.FromArgb(90, borderColor.R, borderColor.G, borderColor.B)), 1.0 / z);
+            dc.DrawLine(divPen, new Point(bodyRect.X, bodyRect.Y + capH), new Point(bodyRect.Right, bodyRect.Y + capH));
+
+            // 4. 下部擦面细微纹理防滑线
+            if (w > 18.0)
+            {
+                var linePen = new Pen(new SolidColorBrush(Color.FromArgb(72, mutedColor.R, mutedColor.G, mutedColor.B)), 1.0 / z);
+                double lx0 = bodyRect.X + w * 0.24;
+                double lx1 = bodyRect.Right - w * 0.24;
+                double y1 = bodyRect.Y + h * 0.58;
+                double y2 = bodyRect.Y + h * 0.72;
+                double y3 = bodyRect.Y + h * 0.86;
+                dc.DrawLine(linePen, new Point(lx0, y1), new Point(lx1, y1));
+                dc.DrawLine(linePen, new Point(lx0, y2), new Point(lx1, y2));
+                if (h > 44.0)
+                    dc.DrawLine(linePen, new Point(lx0, y3), new Point(lx1, y3));
+            }
+            dc.Pop();
+
+            // 5. 外边框（擦除激活时使用主题强调色）
+            Color outlineC = active ? accentColor : borderColor;
+            var outlinePen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(active ? 235 : 195), outlineC.R, outlineC.G, outlineC.B)), (active ? 1.8 : 1.25) / z);
+            dc.DrawRoundedRectangle(null, outlinePen, bodyRect, cr, cr);
+            return;
+        }
 
         // 精准圆形擦除边界与实际命中半径 r 1:1 完全一致，内部叠加小巧居中板擦准星，指哪擦哪
         dc.DrawEllipse(active ? EraserActiveFillBrush : EraserIdleFillBrush, active ? _eraserOuterPen : _eraserIdleOuterPen, pos, r, r);

@@ -2073,11 +2073,14 @@ public static class SeewoStrokeAlgorithm
 
             bool preferPolygonFirst = simplified.Count is 3 or 4 || (simplified.Count <= 6 && minCornerDeg < 115.0);
 
+            double regSens = Math.Clamp(cfg.RegularPolygonSensitivity > 0 ? cfg.RegularPolygonSensitivity : 1.25, 0.50, 1.80);
+            double circleAspectTol = Math.Clamp(0.14 * regSens, 0.06, 0.28);
+
             // 若有明显尖角或 3/4 边形特征，则优先按多边形识别，防止矩形/菱形/三角形被误判为椭圆
             if (!preferPolygonFirst && ellipseConditionMet)
             {
                 Rect rect = new(minX, minY, bboxW, bboxH);
-                bool isCircle = Math.Abs(bboxW - bboxH) / Math.Max(bboxW, bboxH) < 0.14;
+                bool isCircle = Math.Abs(bboxW - bboxH) / Math.Max(bboxW, bboxH) < circleAspectTol;
                 if (isCircle)
                 {
                     double side = (bboxW + bboxH) * 0.5;
@@ -2101,7 +2104,7 @@ public static class SeewoStrokeAlgorithm
             if (simplified.Count is >= 3 and <= 6)
             {
                 var polyVerts = cfg.SnapAxis ? SnapPolygonEdges(simplified, closed: true, angleTolDeg: 6.5) : simplified;
-                bool isRegular = IsNearlyRegularPolygon(polyVerts);
+                bool isRegular = IsNearlyRegularPolygon(polyVerts, regSens);
                 bool isRect = false;
                 bool isDiamond = false;
 
@@ -2165,7 +2168,7 @@ public static class SeewoStrokeAlgorithm
             if (ellipseConditionMet)
             {
                 Rect rect = new(minX, minY, bboxW, bboxH);
-                bool isCircle = Math.Abs(bboxW - bboxH) / Math.Max(bboxW, bboxH) < 0.14;
+                bool isCircle = Math.Abs(bboxW - bboxH) / Math.Max(bboxW, bboxH) < circleAspectTol;
                 if (isCircle)
                 {
                     double side = (bboxW + bboxH) * 0.5;
@@ -2557,11 +2560,16 @@ public static class SeewoStrokeAlgorithm
     /// <summary>
     /// 检测 3~6 边形是否接近正多边形（边长均匀度 + 顶点到质心半径均匀度）
     /// </summary>
-    private static bool IsNearlyRegularPolygon(List<Point> verts)
+    private static bool IsNearlyRegularPolygon(List<Point> verts, double sensitivity = 1.25)
     {
         int n = verts.Count;
         if (n is < 3 or > 6)
             return false;
+
+        double sens = Math.Clamp(sensitivity > 0 ? sensitivity : 1.25, 0.50, 1.80);
+        double sideTol = Math.Clamp(0.24 * sens, 0.10, 0.42);
+        double radTol = Math.Clamp(0.22 * sens, 0.09, 0.40);
+        double diagTol = Math.Clamp(0.18 * sens, 0.08, 0.34);
 
         double minSide = double.MaxValue, maxSide = 0;
         for (int i = 0; i < n; i++)
@@ -2570,7 +2578,7 @@ public static class SeewoStrokeAlgorithm
             if (len < minSide) minSide = len;
             if (len > maxSide) maxSide = len;
         }
-        if (maxSide < 1e-4 || (maxSide - minSide) / maxSide > 0.24)
+        if (maxSide < 1e-4 || (maxSide - minSide) / maxSide > sideTol)
             return false;
 
         Point center = ComputeCentroid(verts);
@@ -2581,14 +2589,14 @@ public static class SeewoStrokeAlgorithm
             if (r < minR) minR = r;
             if (r > maxR) maxR = r;
         }
-        if (maxR < 1e-4 || (maxR - minR) / maxR > 0.22)
+        if (maxR < 1e-4 || (maxR - minR) / maxR > radTol)
             return false;
 
         if (n == 4)
         {
             double d1 = Distance(verts[0], verts[2]);
             double d2 = Distance(verts[1], verts[3]);
-            if (Math.Abs(d1 - d2) / Math.Max(d1, d2) > 0.18)
+            if (Math.Abs(d1 - d2) / Math.Max(d1, d2) > diagTol)
                 return false;
         }
 
@@ -2980,16 +2988,63 @@ public static class SeewoStrokeAlgorithm
         return sg;
     }
 
-    public static bool ApplyVectorSplitErase(List<InkStrokeData> strokes, Point p0, Point p1, double eraserRadius)
+    private static Geometry BuildEraserRectSweepGeometry(Point p0, Point p1, double halfW, double halfH)
     {
-        double eMinX = Math.Min(p0.X, p1.X) - eraserRadius;
-        double eMaxX = Math.Max(p0.X, p1.X) + eraserRadius;
-        double eMinY = Math.Min(p0.Y, p1.Y) - eraserRadius;
-        double eMaxY = Math.Max(p0.Y, p1.Y) + eraserRadius;
+        double hw = Math.Max(1.0, halfW);
+        double hh = Math.Max(1.0, halfH);
+        double dx = p1.X - p0.X;
+        double dy = p1.Y - p0.Y;
+        if (Math.Abs(dx) < 0.5 && Math.Abs(dy) < 0.5)
+        {
+            var rect = new RectangleGeometry(new Rect(p0.X - hw, p0.Y - hh, hw * 2.0, hh * 2.0), Math.Min(hw, hh) * 0.28, Math.Min(hw, hh) * 0.28);
+            rect.Freeze();
+            return rect;
+        }
+
+        // Minkowski sum of segment (p0, p1) and axis-aligned rectangle [-hw..hw] × [-hh..hh]
+        Point a = dx >= 0 ? p0 : p1;
+        Point b = dx >= 0 ? p1 : p0;
+        var sg = new StreamGeometry();
+        using (var ctx = sg.Open())
+        {
+            if (b.Y >= a.Y)
+            {
+                ctx.BeginFigure(new Point(a.X - hw, a.Y - hh), isFilled: true, isClosed: true);
+                ctx.LineTo(new Point(a.X + hw, a.Y - hh), true, false);
+                ctx.LineTo(new Point(b.X + hw, b.Y - hh), true, false);
+                ctx.LineTo(new Point(b.X + hw, b.Y + hh), true, false);
+                ctx.LineTo(new Point(b.X - hw, b.Y + hh), true, false);
+                ctx.LineTo(new Point(a.X - hw, a.Y + hh), true, false);
+            }
+            else
+            {
+                ctx.BeginFigure(new Point(a.X - hw, a.Y - hh), isFilled: true, isClosed: true);
+                ctx.LineTo(new Point(b.X - hw, b.Y - hh), true, false);
+                ctx.LineTo(new Point(b.X + hw, b.Y - hh), true, false);
+                ctx.LineTo(new Point(b.X + hw, b.Y + hh), true, false);
+                ctx.LineTo(new Point(a.X + hw, a.Y + hh), true, false);
+                ctx.LineTo(new Point(a.X - hw, a.Y + hh), true, false);
+            }
+        }
+        sg.Freeze();
+        return sg;
+    }
+
+    public static bool ApplyVectorSplitErase(List<InkStrokeData> strokes, Point p0, Point p1, double eraserRadius, bool isRectangular = false)
+    {
+        double halfW = isRectangular ? eraserRadius * 0.725 : eraserRadius;
+        double halfH = isRectangular ? eraserRadius * 1.075 : eraserRadius;
+        double eMinX = Math.Min(p0.X, p1.X) - halfW;
+        double eMaxX = Math.Max(p0.X, p1.X) + halfW;
+        double eMinY = Math.Min(p0.Y, p1.Y) - halfH;
+        double eMaxY = Math.Max(p0.Y, p1.Y) + halfH;
 
         bool changed = false;
         var nextStrokes = new List<InkStrokeData>(strokes.Count);
         Geometry? eraserGeo = null;
+        Geometry GetEraserGeo() => eraserGeo ??= isRectangular
+            ? BuildEraserRectSweepGeometry(p0, p1, halfW, halfH)
+            : BuildEraserCapsuleGeometry(p0, p1, eraserRadius);
 
         foreach (var stroke in strokes)
         {
@@ -3006,7 +3061,7 @@ public static class SeewoStrokeAlgorithm
             // 坐标系 / 函数曲线支持精准局部擦除：先把可见描边、刻度、数字与符号转成实心矢量轮廓，再做布尔切削。
             if (stroke.IsShape && stroke.ShapeMode is ToolMode.CustomFunction or ToolMode.ShapeAxes)
             {
-                eraserGeo ??= BuildEraserCapsuleGeometry(p0, p1, eraserRadius);
+                eraserGeo = GetEraserGeo();
                 Geometry? inkOutline = stroke.IsVectorCarved
                     ? stroke.CachedGeometry
                     : BuildCarvedInkOutline(stroke, strokes);
@@ -3045,7 +3100,7 @@ public static class SeewoStrokeAlgorithm
             // 直接对已落笔几何执行布尔减法擦除：绝对不重算笔迹、不改变未擦除区域的形状
             if (stroke.CachedGeometry != null)
             {
-                eraserGeo ??= BuildEraserCapsuleGeometry(p0, p1, eraserRadius);
+                eraserGeo = GetEraserGeo();
                 if (stroke.CachedGeometry.FillContainsWithDetail(eraserGeo) == IntersectionDetail.Empty)
                 {
                     nextStrokes.Add(stroke);

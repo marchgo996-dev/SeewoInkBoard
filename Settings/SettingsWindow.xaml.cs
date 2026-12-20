@@ -64,6 +64,8 @@ public partial class SettingsWindow : Window
         // Eraser
         BtnEraserVectorSplit.IsChecked = _settings.EraserMode == EraserMode.VectorSplit;
         BtnEraserWholeStroke.IsChecked = _settings.EraserMode == EraserMode.WholeStroke;
+        BtnEraserShapeCircle.IsChecked = _settings.EraserShape == EraserShape.Circle;
+        BtnEraserShapeRect.IsChecked = _settings.EraserShape == EraserShape.Rectangle;
         EraserRadiusSlider.Value = _settings.EraserRadius;
 
         // Shape Recognition
@@ -75,6 +77,7 @@ public partial class SettingsWindow : Window
         ChkShapeSnapAxis.IsChecked = sr.SnapAxis;
         HoldDelaySlider.Value = Math.Clamp(sr.HoldDelayMs, 150, 1500);
         ShapeSensSlider.Value = sr.Sensitivity;
+        RegularPolySensSlider.Value = Math.Clamp(sr.RegularPolygonSensitivity > 0 ? sr.RegularPolygonSensitivity : 1.25, 0.50, 1.80);
         ChkEndpointSnap.IsChecked = _settings.EnableEndpointSnap;
         ChkPenEndpointSnap.IsChecked = _settings.EnablePenEndpointSnap;
         EndpointSnapDistSlider.Value = Math.Clamp(_settings.EndpointSnapDistancePx, 4.0, 22.0);
@@ -199,6 +202,7 @@ public partial class SettingsWindow : Window
         EraserRadiusText.Text = $"{Math.Round(_settings.EraserRadius)} px";
         HoldDelayText.Text = $"{_settings.ShapeRecognition.HoldDelayMs} ms";
         ShapeSensText.Text = $"{_settings.ShapeRecognition.Sensitivity:0.00}";
+        RegularPolySensText.Text = $"{_settings.ShapeRecognition.RegularPolygonSensitivity:0.00}";
         LaserFadeText.Text = $"{_settings.Laser.FadeDurationMs / 1000.0:0.0} s";
         LaserSizeText.Text = $"{_settings.Laser.Size:0.0} px";
         LaserHaloIntensityText.Text = $"{Math.Round(_settings.Laser.HaloIntensity * 100)}%";
@@ -511,6 +515,17 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void EraserShape_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<EraserShape>(tag, out var shape))
+        {
+            _settings.EraserShape = shape;
+            BtnEraserShapeCircle.IsChecked = shape == EraserShape.Circle;
+            BtnEraserShapeRect.IsChecked = shape == EraserShape.Rectangle;
+            NotifyChanged();
+        }
+    }
+
     private void EraserRadius_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (!_isReady) return;
@@ -539,6 +554,7 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _settings.ShapeRecognition.HoldDelayMs = (int)Math.Round(HoldDelaySlider.Value);
         _settings.ShapeRecognition.Sensitivity = ShapeSensSlider.Value;
+        _settings.ShapeRecognition.RegularPolygonSensitivity = Math.Round(RegularPolySensSlider.Value, 2);
         _settings.EndpointSnapDistancePx = EndpointSnapDistSlider.Value;
         NotifyChanged();
     }
@@ -1262,6 +1278,7 @@ public partial class SettingsWindow : Window
         _settings.ShapeRecognition = defaults.ShapeRecognition;
         _settings.Laser = defaults.Laser;
         _settings.EraserMode = defaults.EraserMode;
+        _settings.EraserShape = defaults.EraserShape;
         _settings.EraserRadius = defaults.EraserRadius;
         _settings.EnableInkGlow = defaults.EnableInkGlow;
         _settings.EnableScribbleErase = defaults.EnableScribbleErase;
