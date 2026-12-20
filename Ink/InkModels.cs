@@ -400,7 +400,7 @@ public sealed class AppSettings
     public bool DoubleTapClearToCursor { get; set; } = true;
     /// <summary>墨迹回放速度倍率 (0.5x ~ 4.0x)</summary>
     public double InkReplaySpeed { get; set; } = 1.5;
-    /// <summary>是否启用数位板/压感笔输入支持（关闭后屏蔽数位板事件，仅使用鼠标与触控屏）</summary>
+    /// <summary>是否启用数位板/压感笔硬件压感（关闭后数位板仍可正常书写，但屏蔽硬件压感改用速度计算笔锋）</summary>
     public bool EnableDrawingTabletSupport { get; set; } = true;
     /// <summary>压感笔尾/粗头倒置时自动切换橡皮擦（仿 Ink Canvas Ultra）</summary>
     public bool EnableStylusInvertedEraser { get; set; } = true;

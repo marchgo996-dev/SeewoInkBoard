@@ -1396,8 +1396,8 @@
                                     <DockPanel Margin="0,0,0,10">
                                         <CheckBox x:Name="ChkDrawingTabletSupport" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
                                         <StackPanel>
-                                            <TextBlock Text="支持数位板与压感笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
-                                            <TextBlock Text="开启后接收数位板/电磁笔压感与笔尾擦除；关闭后屏蔽数位板输入，仅使用鼠标与触控屏" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                            <TextBlock Text="支持数位板压感" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启后使用数位板/电磁笔硬件压感计算笔锋；关闭后数位板仍可正常书写，屏蔽硬件压感改用速度计算笔锋" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">

@@ -153,7 +153,6 @@ public partial class SettingsWindow : Window
         ChkDoubleTapClearToCursor.IsChecked = _settings.DoubleTapClearToCursor;
         ChkDrawingTabletSupport.IsChecked = _settings.EnableDrawingTabletSupport;
         ChkStylusInvertedEraser.IsChecked = _settings.EnableStylusInvertedEraser;
-        ChkStylusInvertedEraser.IsEnabled = _settings.EnableDrawingTabletSupport;
         InkReplaySpeedSlider.Value = Math.Clamp(_settings.InkReplaySpeed, 0.5, 4.0);
         ChkAutoMemOpt.IsChecked = _settings.AutoMemoryOptimize;
         AutoMemThresholdSlider.Value = Math.Clamp(_settings.AutoMemoryThresholdMb, 220, 1200);
@@ -851,7 +850,6 @@ public partial class SettingsWindow : Window
         _settings.DoubleTapClearToCursor = ChkDoubleTapClearToCursor.IsChecked == true;
         _settings.EnableDrawingTabletSupport = ChkDrawingTabletSupport.IsChecked == true;
         _settings.EnableStylusInvertedEraser = ChkStylusInvertedEraser.IsChecked == true;
-        ChkStylusInvertedEraser.IsEnabled = _settings.EnableDrawingTabletSupport;
         _settings.AutoMemoryOptimize = ChkAutoMemOpt.IsChecked == true;
         NotifyChanged();
     }

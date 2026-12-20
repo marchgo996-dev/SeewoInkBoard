@@ -2095,8 +2095,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
         // 关键：触摸屏事件一律交由 OnTouchDown/Move/Up 按 TouchDevice.Id 独立成笔，防止多指横跳！
         if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
             return;
-        if (!Settings.EnableDrawingTabletSupport)
-            return;
         if (ToolMode == ToolMode.Cursor || _isPalmErasing || _isTwoFingerPanning || _multiTouchStrokes.Count > 0)
             return;
         if (_activeStylusId != null && _activeStylusId != e.StylusDevice?.Id)
@@ -2123,7 +2121,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        double pressure = pts.Count > 0 ? pts[0].PressureFactor : 0.5;
+        double pressure = Settings.EnableDrawingTabletSupport && pts.Count > 0 ? pts[0].PressureFactor : 0.5;
         BeginInput(SnapAndToLogical(rawScreen, true), pressure);
         // 三点圆是逐点点击工具：每次落笔只记录一个点，不捕获/不保持持续输入，避免抬笔后仍被笔捕获而“停不下来”。
         if (ToolMode != ToolMode.ShapeThreePointCircle)
@@ -2136,15 +2134,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
         base.OnStylusMove(e);
         if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
             return;
-        if (!Settings.EnableDrawingTabletSupport)
-        {
-            if (_activeStylusId != null)
-            {
-                _activeStylusId = null;
-                ReleaseStylusCapture();
-            }
-            return;
-        }
         if (_activeStylusId != e.StylusDevice?.Id || _isTwoFingerPanning || _multiTouchStrokes.Count > 0)
             return;
 
@@ -2185,7 +2174,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        double pressure = pts.Count > 0 ? pts[^1].PressureFactor : 0.5;
+        double pressure = Settings.EnableDrawingTabletSupport && pts.Count > 0 ? pts[^1].PressureFactor : 0.5;
         ContinueInput(SnapAndToLogical(rawScreen, false), pressure);
         e.Handled = true;
     }
@@ -2195,15 +2184,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
         base.OnStylusUp(e);
         if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
             return;
-        if (!Settings.EnableDrawingTabletSupport)
-        {
-            if (_activeStylusId != null)
-            {
-                _activeStylusId = null;
-                ReleaseStylusCapture();
-            }
-            return;
-        }
         if (_activeStylusId != e.StylusDevice?.Id)
             return;
         _activeStylusId = null;
