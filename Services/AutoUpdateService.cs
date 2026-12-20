@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
@@ -38,8 +39,9 @@ public static partial class AutoUpdateService
     [
         "https://ghfast.top/",
         "https://gh-proxy.com/",
+        "https://hk.gh-proxy.com/",
+        "https://edgeone.gh-proxy.com/",
         "https://ghproxy.net/",
-        "https://mirror.ghproxy.com/",
         ""
     ];
 
@@ -179,23 +181,40 @@ public static partial class AutoUpdateService
 
         using var http = CreateHttpClient(TimeSpan.FromSeconds(10));
 
-        // 1. 尝试读取 update.json 清单（GitHub raw 默认优先 ghfast.top，单节点 6 秒超时自动切换镜像）
-        foreach (string feedCandidate in BuildCandidateUrls(target, string.Empty))
+        // 1. 并行竞速读取 update.json 清单（首个返回有效清单的镜像胜出并取消其余请求）
+        var feedCandidates = BuildCandidateUrls(target, string.Empty);
+        if (feedCandidates.Count > 0)
         {
-            try
+            using var raceCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            var tasks = feedCandidates.Select(async feedCandidate =>
             {
-                using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                reqCts.CancelAfter(TimeSpan.FromSeconds(6));
-                using var resp = await http.GetAsync(feedCandidate, reqCts.Token);
-                if (resp.IsSuccessStatusCode)
+                try
                 {
+                    using var reqCts = CancellationTokenSource.CreateLinkedTokenSource(raceCts.Token);
+                    reqCts.CancelAfter(TimeSpan.FromSeconds(6));
+                    using var resp = await http.GetAsync(feedCandidate, reqCts.Token);
+                    if (!resp.IsSuccessStatusCode)
+                        return null;
                     string json = await resp.Content.ReadAsStringAsync(reqCts.Token);
-                    var parsed = ParseFeedJson(json);
-                    if (parsed != null)
-                        return parsed;
+                    return ParseFeedJson(json);
+                }
+                catch
+                {
+                    return null;
+                }
+            }).ToList();
+
+            while (tasks.Count > 0)
+            {
+                var finished = await Task.WhenAny(tasks);
+                tasks.Remove(finished);
+                var parsed = await finished;
+                if (parsed != null)
+                {
+                    raceCts.Cancel();
+                    return parsed;
                 }
             }
-            catch when (!ct.IsCancellationRequested) { }
         }
 
         // 2. 自动回退 GitHub Releases API 检查最新版本（如果 Release 说明中带 AirPortal 链接则优先使用）
@@ -368,6 +387,82 @@ rmdir /S /Q "{tempRoot}" >nul 2>nul
         });
     }
 
+    private static async Task<List<(string Url, double BytesPerSec)>> RankCandidatesBySpeedAsync(
+        List<string> candidates,
+        IProgress<(double Percent, string Message)>? progress,
+        CancellationToken ct)
+    {
+        if (candidates.Count <= 1)
+            return candidates.Select(c => (c, 0.0)).ToList();
+
+        progress?.Report((3, $"正在并行测速 {candidates.Count} 个下载节点，自动选择最快链接..."));
+
+        const int probeBytes = 262144; // 256 KB
+        var probeTasks = candidates.Select(async candidate =>
+        {
+            try
+            {
+                using var http = CreateHttpClient(TimeSpan.FromSeconds(5));
+                using var req = new HttpRequestMessage(HttpMethod.Get, candidate);
+                req.Headers.Range = new RangeHeaderValue(0, probeBytes - 1);
+                if (candidate.Contains("airportal.cn", StringComparison.OrdinalIgnoreCase))
+                    req.Headers.Referrer = new Uri("https://airportal.cn/");
+
+                using var probeCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                probeCts.CancelAfter(TimeSpan.FromSeconds(5));
+
+                var sw = Stopwatch.StartNew();
+                using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, probeCts.Token);
+                if (!resp.IsSuccessStatusCode)
+                    return (Url: candidate, Ok: false, BytesPerSec: 0.0);
+
+                await using var stream = await resp.Content.ReadAsStreamAsync(probeCts.Token);
+                var buf = new byte[32768];
+                int totalRead = 0;
+                int b0 = -1, b1 = -1;
+
+                while (totalRead < probeBytes && sw.Elapsed.TotalSeconds < 2.5)
+                {
+                    int toRead = Math.Min(buf.Length, probeBytes - totalRead);
+                    int n = await stream.ReadAsync(buf.AsMemory(0, toRead), probeCts.Token);
+                    if (n <= 0)
+                        break;
+
+                    if (totalRead == 0)
+                        b0 = buf[0];
+                    if (totalRead <= 1 && totalRead + n > 1)
+                        b1 = buf[1 - totalRead];
+
+                    totalRead += n;
+                }
+
+                sw.Stop();
+                if (totalRead < 4 || b0 != 'P' || b1 != 'K')
+                    return (Url: candidate, Ok: false, BytesPerSec: 0.0);
+
+                double speed = totalRead / Math.Max(0.05, sw.Elapsed.TotalSeconds);
+                return (Url: candidate, Ok: true, BytesPerSec: speed);
+            }
+            catch
+            {
+                return (Url: candidate, Ok: false, BytesPerSec: 0.0);
+            }
+        }).ToList();
+
+        var results = await Task.WhenAll(probeTasks);
+        var valid = results.Where(r => r.Ok).OrderByDescending(r => r.BytesPerSec).Select(r => (r.Url, r.BytesPerSec)).ToList();
+        var failed = results.Where(r => !r.Ok).Select(r => (r.Url, 0.0)).ToList();
+
+        if (valid.Count > 0)
+        {
+            string bestHost = Uri.TryCreate(valid[0].Url, UriKind.Absolute, out var u) ? u.Host : "最快节点";
+            progress?.Report((5, $"测速完成，已选最快节点：{bestHost}（约 {valid[0].BytesPerSec / 1048576.0:0.1} MB/s）"));
+        }
+
+        valid.AddRange(failed);
+        return valid;
+    }
+
     private static async Task DownloadZipWithFallbackAsync(
         string url,
         string fallbackUrl,
@@ -379,10 +474,12 @@ rmdir /S /Q "{tempRoot}" >nul 2>nul
         if (candidates.Count == 0)
             throw new InvalidOperationException("未找到可用的更新压缩包下载地址。");
 
+        var ranked = await RankCandidatesBySpeedAsync(candidates, progress, ct);
+
         Exception? lastErr = null;
-        for (int i = 0; i < candidates.Count; i++)
+        for (int i = 0; i < ranked.Count; i++)
         {
-            string candidate = candidates[i];
+            string candidate = ranked[i].Url;
             string hostLabel = Uri.TryCreate(candidate, UriKind.Absolute, out var u) ? u.Host : "下载节点";
             try
             {
@@ -393,7 +490,7 @@ rmdir /S /Q "{tempRoot}" >nul 2>nul
                 if (candidate.Contains("airportal.cn", StringComparison.OrdinalIgnoreCase))
                     http.DefaultRequestHeaders.Referrer = new Uri("https://airportal.cn/");
 
-                progress?.Report((5, $"正在连接节点 {i + 1}/{candidates.Count}（{hostLabel}）..."));
+                progress?.Report((5, $"正在连接节点 {i + 1}/{ranked.Count}（{hostLabel}）..."));
 
                 using var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 connectCts.CancelAfter(TimeSpan.FromSeconds(12));
@@ -407,6 +504,11 @@ rmdir /S /Q "{tempRoot}" >nul 2>nul
                 {
                     var buf = new byte[65536];
                     long received = 0;
+                    long lastReportedBytes = 0;
+                    var speedSw = Stopwatch.StartNew();
+                    double lastElapsedSec = 0;
+                    double currentSpeedBytesPerSec = ranked[i].BytesPerSec;
+
                     while (true)
                     {
                         using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -417,14 +519,28 @@ rmdir /S /Q "{tempRoot}" >nul 2>nul
 
                         await fs.WriteAsync(buf.AsMemory(0, read), ct);
                         received += read;
+
+                        double nowSec = speedSw.Elapsed.TotalSeconds;
+                        double dt = nowSec - lastElapsedSec;
+                        if (dt >= 0.3)
+                        {
+                            double instSpeed = (received - lastReportedBytes) / dt;
+                            currentSpeedBytesPerSec = currentSpeedBytesPerSec > 0
+                                ? currentSpeedBytesPerSec * 0.4 + instSpeed * 0.6
+                                : instSpeed;
+                            lastReportedBytes = received;
+                            lastElapsedSec = nowSec;
+                        }
+
+                        double speedMbps = currentSpeedBytesPerSec / 1048576.0;
                         if (totalBytes is > 0)
                         {
                             double pct = Math.Clamp(received * 78.0 / totalBytes.Value, 5, 78);
-                            progress?.Report((pct, $"[{hostLabel}] 正在下载 ({received / 1048576.0:0.1} / {totalBytes.Value / 1048576.0:0.1} MB)..."));
+                            progress?.Report((pct, $"[{hostLabel}] 正在下载 ({received / 1048576.0:0.1} / {totalBytes.Value / 1048576.0:0.1} MB · {speedMbps:0.1} MB/s)..."));
                         }
                         else
                         {
-                            progress?.Report((35, $"[{hostLabel}] 正在下载 ({received / 1048576.0:0.1} MB)..."));
+                            progress?.Report((35, $"[{hostLabel}] 正在下载 ({received / 1048576.0:0.1} MB · {speedMbps:0.1} MB/s)..."));
                         }
                     }
                 }
@@ -450,9 +566,9 @@ rmdir /S /Q "{tempRoot}" >nul 2>nul
             {
                 lastErr = ex;
                 try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
-                if (i < candidates.Count - 1)
+                if (i < ranked.Count - 1)
                 {
-                    progress?.Report((8, $"节点 {i + 1}/{candidates.Count}（{hostLabel}）超时或失败，正在自动切换备用下载源..."));
+                    progress?.Report((8, $"节点 {i + 1}/{ranked.Count}（{hostLabel}）超时或失败，正在自动切换下一最快节点..."));
                 }
             }
         }
