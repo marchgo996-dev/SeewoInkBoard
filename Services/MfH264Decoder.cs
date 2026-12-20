@@ -327,7 +327,7 @@ public sealed class MfH264Decoder : IDisposable
         if (_bgrBuf.Length < needed)
             _bgrBuf = new byte[needed];
 
-        for (int y = 0; y < height; y++)
+        Parallel.For(0, height, y =>
         {
             int yRow = y * stride;
             int uvRow = yPlaneSize + (y >> 1) * stride;
@@ -351,7 +351,7 @@ public sealed class MfH264Decoder : IDisposable
                 _bgrBuf[p + 2] = (byte)(r < 0 ? 0 : (r > 255 ? 255 : r));
                 _bgrBuf[p + 3] = 255;
             }
-        }
+        });
 
         var bmp = BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, _bgrBuf, bgrStride);
         bmp.Freeze();

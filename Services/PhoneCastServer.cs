@@ -527,9 +527,8 @@ public sealed class PhoneCastServer : IDisposable
                     ActiveSourceLabel = subMode == 1 ? "无线共享屏幕 (H.264)" : "手机无线摄像头 (H.264)";
                     if (!IsFrozen)
                     {
-                        var h264Buf = fullMessage;
-                        int h264Len = fullLen - 3;
-                        _ = Task.Run(() => DecodeAndPublishH264Frame(h264Buf, 3, h264Len, isKey));
+                        // 严格顺序在当前 WS 读取线程解码，杜绝线程池乱序与参考帧堆积延迟
+                        DecodeAndPublishH264Frame(fullMessage, 3, fullLen - 3, isKey);
                     }
                     continue;
                 }
@@ -1326,7 +1325,7 @@ function ensureH264Encoder(w, h) {
   if (h264Disabled || typeof VideoEncoder !== 'function' || !window.isSecureContext) return false;
   var ew = Math.max(2, w & ~1);
   var eh = Math.max(2, h & ~1);
-  var bitrate = isHdMode ? 1800000 : 850000;
+  var bitrate = isHdMode ? 1400000 : 650000;
   var key = ew + 'x' + eh + ':' + bitrate;
   if (h264Encoder && h264CfgKey === key && h264Encoder.state === 'configured') return true;
   stopH264Encoder();
@@ -1335,6 +1334,7 @@ function ensureH264Encoder(w, h) {
     h264Encoder = new VideoEncoder({
       output: function(chunk) {
         if (!wsReady || !wsConn || wsConn.readyState !== 1) return;
+        if (wsConn.bufferedAmount > 180000 && chunk.type !== 'key') return;
         var out = new Uint8Array(3 + chunk.byteLength);
         out[0] = 3;
         out[1] = subMode;
@@ -1345,7 +1345,7 @@ function ensureH264Encoder(w, h) {
         var now = Date.now();
         if (now - lastFpsTime >= 1000) {
           var fps = Math.round(sentFrames * 1000 / (now - lastFpsTime));
-          setStatus('H.264 ' + fps + ' fps · ' + ew + 'x' + eh, 'live');
+          setStatus('H.264 硬编 ' + fps + 'fps · ' + ew + 'x' + eh, 'live');
           sentFrames = 0;
           lastFpsTime = now;
         }
@@ -1362,6 +1362,7 @@ function ensureH264Encoder(w, h) {
       bitrate: bitrate,
       framerate: 24,
       latencyMode: 'realtime',
+      hardwareAcceleration: 'prefer-hardware',
       avc: { format: 'annexb' }
     });
     h264CfgKey = key;
@@ -2231,12 +2232,39 @@ function pumpNextFrame() {
       canvas.height = h;
     }
 
+    // H.264 零 Canvas 直出：无数字放大时直接喂 video 给硬件编码器 + 背压丢帧防延迟堆积
+    if (preferredStreamMode === 'h264' && wsReady) {
+      if (wsConn && wsConn.bufferedAmount > 120000) {
+        setTimeout(pumpNextFrame, 25);
+        return;
+      }
+      if (digitalZoom <= 1.02) {
+        var directW = Math.max(2, vw & ~1);
+        var directH = Math.max(2, vh & ~1);
+        if (ensureH264Encoder(directW, directH)) {
+          try {
+            var directVf = new VideoFrame(video, { timestamp: h264FrameIdx * 41667 });
+            var directKey = (h264FrameIdx % 25) === 0;
+            h264Encoder.encode(directVf, { keyFrame: directKey });
+            directVf.close();
+            h264FrameIdx++;
+            if (streaming && !isFrozen) {
+              setTimeout(pumpNextFrame, Math.max(0, 42 - (Date.now() - frameStart)));
+            }
+            return;
+          } catch (e) {
+            // 若设备不支持直接编码 video，回退到 canvas 路径
+          }
+        }
+      }
+    }
+
     ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
 
     if (preferredStreamMode === 'h264' && wsReady && ensureH264Encoder(w, h)) {
       try {
         var vf = new VideoFrame(canvas, { timestamp: h264FrameIdx * 41667 });
-        var needKey = (h264FrameIdx % 30) === 0;
+        var needKey = (h264FrameIdx % 25) === 0;
         h264Encoder.encode(vf, { keyFrame: needKey });
         vf.close();
         h264FrameIdx++;
@@ -2264,7 +2292,7 @@ function pumpNextFrame() {
         var now = Date.now();
         if (now - lastFpsTime >= 1000) {
           var fps = Math.round(sentFrames * 1000 / (now - lastFpsTime));
-          setStatus((currentMode === 'screen' ? '录屏 ' : '') + fps + ' fps · ' + w + 'x' + h, 'live');
+          setStatus('JPEG ' + fps + 'fps · ' + w + 'x' + h, 'live');
           sentFrames = 0;
           lastFpsTime = now;
         }
