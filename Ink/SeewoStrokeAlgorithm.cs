@@ -571,17 +571,24 @@ public static class SeewoStrokeAlgorithm
             for (int i = 1; i < fitted.Count; i++)
                 cum[i] = cum[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
             double totalLen = cum[^1];
-            double minStartLen = Math.Min(20.0, Math.Max(2.5, stroke.BaseThickness * 2.4));
-            if (totalLen >= minStartLen)
+            double lenLo = Math.Max(1.0, stroke.BaseThickness * 0.8);
+            double lenHi = Math.Max(lenLo + 2.0, stroke.BaseThickness * 3.5);
+            double lenT = Math.Clamp((totalLen - lenLo) / (lenHi - lenLo), 0.0, 1.0);
+            double startBlend = lenT * lenT * (3.0 - 2.0 * lenT);
+            if (startBlend > 0.005)
             {
-                double startTaper = Math.Min(totalLen * 0.13, Math.Max(stroke.BaseThickness * 2.2, 5.0));
-                double minR = Math.Min(0.10, Math.Max(0.03, stroke.BaseThickness * 0.04));
-                for (int i = 0; i < fitted.Count && cum[i] < startTaper; i++)
+                double startTaper = Math.Min(totalLen * 0.16, Math.Max(stroke.BaseThickness * 2.4, 5.0)) * startBlend;
+                if (startTaper > 0.2)
                 {
-                    double u = cum[i] / startTaper;
-                    double smoothU = u * u * (3.0 - 2.0 * u);
-                    double factor = 0.54 + 0.46 * smoothU;
-                    fitted[i] = fitted[i] with { Radius = Math.Max(minR, fitted[i].Radius * factor) };
+                    double entryFloor = 1.0 - 0.42 * startBlend;
+                    double minR = Math.Min(0.10, Math.Max(0.03, stroke.BaseThickness * 0.04));
+                    for (int i = 0; i < fitted.Count && cum[i] < startTaper; i++)
+                    {
+                        double u = cum[i] / startTaper;
+                        double smoothU = u * u * (3.0 - 2.0 * u);
+                        double factor = entryFloor + (1.0 - entryFloor) * smoothU;
+                        fitted[i] = fitted[i] with { Radius = Math.Max(minR, fitted[i].Radius * factor) };
+                    }
                 }
             }
         }

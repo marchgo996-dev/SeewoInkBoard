@@ -82,6 +82,7 @@ public partial class SettingsWindow : Window
         var l = _settings.Laser;
         BtnLaserTrail.IsChecked = l.Mode == LaserMode.Trail;
         BtnLaserDot.IsChecked = l.Mode == LaserMode.Dot;
+        ChkLaserHoldShape.IsChecked = _settings.EnableLaserHoldShapeRecognition;
         LaserFadeSlider.Value = l.FadeDurationMs;
         LaserSizeSlider.Value = Math.Clamp(l.Size, 2.5, 18.0);
         LaserHaloIntensitySlider.Value = l.HaloIntensity;
@@ -549,6 +550,13 @@ public partial class SettingsWindow : Window
             BtnLaserDot.IsChecked = mode == LaserMode.Dot;
             NotifyChanged();
         }
+    }
+
+    private void LaserCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _settings.EnableLaserHoldShapeRecognition = ChkLaserHoldShape.IsChecked == true;
+        NotifyChanged();
     }
 
     private void LaserColor_Click(object sender, RoutedEventArgs e)
@@ -1261,6 +1269,7 @@ public partial class SettingsWindow : Window
         _settings.ConfirmBeforeDeleteSticker = defaults.ConfirmBeforeDeleteSticker;
         _settings.EnableEndpointSnap = defaults.EnableEndpointSnap;
         _settings.EnablePenEndpointSnap = defaults.EnablePenEndpointSnap;
+        _settings.EnableLaserHoldShapeRecognition = defaults.EnableLaserHoldShapeRecognition;
         _settings.EndpointSnapDistancePx = defaults.EndpointSnapDistancePx;
         _settings.EnableClearConfirm = defaults.EnableClearConfirm;
         _settings.ClearConfirmMinStrokes = defaults.ClearConfirmMinStrokes;

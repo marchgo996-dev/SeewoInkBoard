@@ -2804,7 +2804,6 @@
             <!-- 收起后的侧边醒目画笔悬浮条（紧贴左/右屏幕边缘，不遮挡桌面，可沿边上下拖动或甩到对侧，轻点即展开进入批注） -->
             <Border x:Name="FloatingBall"
                     Visibility="Collapsed"
-                    Canvas.Right="0"
                     Width="44"
                     Height="72"
                     CornerRadius="16,0,0,16"

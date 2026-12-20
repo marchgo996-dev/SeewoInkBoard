@@ -153,6 +153,8 @@ public partial class MainWindow : Window
 
     private bool _isDraggingFloatingBall;
     private bool _floatingBallMoved;
+    private bool _floatingBallUserPositioned;
+    private bool _floatingBallOnLeftEdge;
     private Point _ballDragStart;
     private double _ballStartLeft;
     private double _ballStartTop;
@@ -729,6 +731,8 @@ public partial class MainWindow : Window
         {
             if (_isGridVisible)
                 RedrawTeachingGrid();
+            if (FloatingBall.Visibility == Visibility.Visible)
+                PositionFloatingBallOnEdge();
         };
     }
 
@@ -2795,21 +2799,7 @@ public partial class MainWindow : Window
         fade.Completed += (_, _) =>
         {
             DockContainer.Visibility = Visibility.Collapsed;
-            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
-            if (double.IsNaN(Canvas.GetLeft(FloatingBall)) && double.IsNaN(Canvas.GetRight(FloatingBall)))
-            {
-                Canvas.SetRight(FloatingBall, double.NaN);
-                Canvas.SetLeft(FloatingBall, Math.Max(0, w - FloatingBall.Width));
-                ApplyFloatingBallEdgeStyle(isLeftEdge: false);
-            }
-            if (double.IsNaN(Canvas.GetTop(FloatingBall)))
-            {
-                Canvas.SetBottom(FloatingBall, double.NaN);
-                // 侧边画笔悬浮按钮默认停在屏幕下端三分之一分界线附近（垂直中心 = 屏高 × 2/3），不遮挡中部课件。
-                double lowerThirdTop = h * (2.0 / 3.0) - FloatingBall.Height * 0.5;
-                Canvas.SetTop(FloatingBall, Math.Clamp(lowerThirdTop, 40, Math.Max(40, h - FloatingBall.Height - 24)));
-            }
+            PositionFloatingBallOnEdge();
             FloatingBall.Visibility = Visibility.Visible;
             var pop = new DoubleAnimation(0.72, 1.0, TimeSpan.FromMilliseconds(200))
             {
@@ -2823,6 +2813,42 @@ public partial class MainWindow : Window
         DockContainer.BeginAnimation(OpacityProperty, fade);
     }
 
+    private void PositionFloatingBallOnEdge(bool? forceLeftEdge = null)
+    {
+        FloatingBall.BeginAnimation(Canvas.LeftProperty, null);
+        double w = UiOverlayCanvas.ActualWidth > 0 ? UiOverlayCanvas.ActualWidth : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+        double h = UiOverlayCanvas.ActualHeight > 0 ? UiOverlayCanvas.ActualHeight : (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
+
+        bool onLeft;
+        if (forceLeftEdge.HasValue)
+        {
+            onLeft = forceLeftEdge.Value;
+            _floatingBallOnLeftEdge = onLeft;
+        }
+        else if (!_floatingBallUserPositioned)
+        {
+            double dockLeft = Canvas.GetLeft(DockContainer);
+            double dockCenterX = !double.IsNaN(dockLeft) ? dockLeft + DockContainer.ActualWidth * 0.5 : w * 0.5;
+            bool isLeftSnapMode = _settings.DockSnapMode == DockSnapMode.BottomLeft;
+            onLeft = isLeftSnapMode || (!double.IsNaN(dockLeft) && DockContainer.ActualWidth > 0 && dockCenterX < w * 0.4);
+            _floatingBallOnLeftEdge = onLeft;
+        }
+        else
+        {
+            onLeft = _floatingBallOnLeftEdge;
+        }
+
+        Canvas.SetRight(FloatingBall, double.NaN);
+        Canvas.SetBottom(FloatingBall, double.NaN);
+        Canvas.SetLeft(FloatingBall, onLeft ? 0.0 : Math.Max(0.0, w - FloatingBall.Width));
+
+        double rawTop = (!_floatingBallUserPositioned || double.IsNaN(Canvas.GetTop(FloatingBall)))
+            ? h * (2.0 / 3.0) - FloatingBall.Height * 0.5
+            : Canvas.GetTop(FloatingBall);
+        Canvas.SetTop(FloatingBall, Math.Clamp(rawTop, 24.0, Math.Max(24.0, h - FloatingBall.Height - 24.0)));
+        ApplyFloatingBallEdgeStyle(onLeft);
+    }
+
     private void FloatingBall_MouseDown(object sender, MouseButtonEventArgs e)
     {
         _isDraggingFloatingBall = true;
@@ -2830,14 +2856,14 @@ public partial class MainWindow : Window
         FloatingBall.BeginAnimation(Canvas.LeftProperty, null);
         _ballDragStart = e.GetPosition(UiOverlayCanvas);
 
-        double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-        double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+        double w = UiOverlayCanvas.ActualWidth > 0 ? UiOverlayCanvas.ActualWidth : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+        double h = UiOverlayCanvas.ActualHeight > 0 ? UiOverlayCanvas.ActualHeight : (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
 
         double left = Canvas.GetLeft(FloatingBall);
         if (double.IsNaN(left))
         {
             double right = Canvas.GetRight(FloatingBall);
-            if (double.IsNaN(right)) right = 28;
+            if (double.IsNaN(right)) right = 0;
             left = w - FloatingBall.Width - right;
             Canvas.SetRight(FloatingBall, double.NaN);
             Canvas.SetLeft(FloatingBall, left);
@@ -2849,7 +2875,7 @@ public partial class MainWindow : Window
             double bottom = Canvas.GetBottom(FloatingBall);
             if (double.IsNaN(bottom))
             {
-                top = Math.Clamp(h * (2.0 / 3.0) - FloatingBall.Height * 0.5, 40, Math.Max(40, h - FloatingBall.Height - 24));
+                top = Math.Clamp(h * (2.0 / 3.0) - FloatingBall.Height * 0.5, 24, Math.Max(24, h - FloatingBall.Height - 24));
             }
             else
             {
@@ -2876,10 +2902,10 @@ public partial class MainWindow : Window
 
         if (_floatingBallMoved)
         {
-            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
-            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            double w = UiOverlayCanvas.ActualWidth > 0 ? UiOverlayCanvas.ActualWidth : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+            double h = UiOverlayCanvas.ActualHeight > 0 ? UiOverlayCanvas.ActualHeight : (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
             Canvas.SetLeft(FloatingBall, Math.Clamp(_ballStartLeft + dx, 0, Math.Max(0, w - FloatingBall.Width)));
-            Canvas.SetTop(FloatingBall, Math.Clamp(_ballStartTop + dy, 16, Math.Max(16, h - FloatingBall.Height - 16)));
+            Canvas.SetTop(FloatingBall, Math.Clamp(_ballStartTop + dy, 24, Math.Max(24, h - FloatingBall.Height - 24)));
         }
         e.Handled = true;
     }
@@ -2909,14 +2935,21 @@ public partial class MainWindow : Window
 
         if (_floatingBallMoved)
         {
-            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double w = UiOverlayCanvas.ActualWidth > 0 ? UiOverlayCanvas.ActualWidth : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
             double curLeft = Canvas.GetLeft(FloatingBall);
             bool snapLeft = curLeft + FloatingBall.Width * 0.5 < w * 0.5;
             double targetLeft = snapLeft ? 0.0 : Math.Max(0.0, w - FloatingBall.Width);
+            _floatingBallUserPositioned = true;
+            _floatingBallOnLeftEdge = snapLeft;
             ApplyFloatingBallEdgeStyle(snapLeft);
             var snapAnim = new DoubleAnimation(curLeft, targetLeft, TimeSpan.FromMilliseconds(180))
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            };
+            snapAnim.Completed += (_, _) =>
+            {
+                FloatingBall.BeginAnimation(Canvas.LeftProperty, null);
+                Canvas.SetLeft(FloatingBall, targetLeft);
             };
             FloatingBall.BeginAnimation(Canvas.LeftProperty, snapAnim);
             if (_settings.FloatingBallAutoEdgeHide)

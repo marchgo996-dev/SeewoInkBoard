@@ -703,10 +703,17 @@
                                 <StackPanel>
                                     <TextBlock Text="激光笔工作模式" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" Margin="0,0,0,4"/>
                                     <TextBlock Text="拖尾模式下自带实时笔锋与外光晕；只要有一条激光仍在书写，屏幕其余激光轨迹保持常亮不消失" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,0,0,10"/>
-                                    <UniformGrid Columns="2">
-                                        <ToggleButton x:Name="BtnLaserTrail" Content="拖尾激光（笔锋 + 图形识别）" Style="{StaticResource ToolToggleStyle}" Tag="Trail" Click="LaserMode_Click"/>
+                                    <UniformGrid Columns="2" Margin="0,0,0,10">
+                                        <ToggleButton x:Name="BtnLaserTrail" Content="拖尾激光（笔锋）" Style="{StaticResource ToolToggleStyle}" Tag="Trail" Click="LaserMode_Click"/>
                                         <ToggleButton x:Name="BtnLaserDot" Content="点状激光（径向光晕指示）" Style="{StaticResource ToolToggleStyle}" Tag="Dot" Click="LaserMode_Click"/>
                                     </UniformGrid>
+                                    <DockPanel>
+                                        <CheckBox x:Name="ChkLaserHoldShape" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="LaserCheck_Changed" Unchecked="LaserCheck_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="激光笔停顿图形识别" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="默认关闭；开启后使用拖尾激光笔停顿可自动识别直线与几何图形" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                 </StackPanel>
                             </Border>
 

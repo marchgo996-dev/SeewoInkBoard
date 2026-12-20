@@ -416,7 +416,10 @@ public sealed class AppSettings
     /// <summary>几何图形/直线端点靠近已有图形顶点时自动磁吸闭合</summary>
     public bool EnableEndpointSnap { get; set; } = true;
     /// <summary>平常书写时起笔/收笔靠近已有笔迹/图形端点时自动吸附连接</summary>
+    /// <summary>启用普通书写长按停顿图形识别（默认关闭）</summary>
     public bool EnablePenEndpointSnap { get; set; } = false;
+    /// <summary>激光笔停顿图形识别（默认关闭）</summary>
+    public bool EnableLaserHoldShapeRecognition { get; set; } = false;
     public double EndpointSnapDistancePx { get; set; } = 12.0;
     /// <summary>画布笔迹较多时点击清屏弹窗二次确认防误触</summary>
     public bool EnableClearConfirm { get; set; } = true;

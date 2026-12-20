@@ -49,6 +49,7 @@ public static class SettingsPersistence
         public bool EnableDualSideTouchWings { get; set; } = false;
         public bool EnableEndpointSnap { get; set; } = true;
         public bool EnablePenEndpointSnap { get; set; } = false;
+        public bool EnableLaserHoldShapeRecognition { get; set; } = false;
         public double EndpointSnapDistancePx { get; set; } = 12.0;
         public bool EnableClearConfirm { get; set; } = true;
         public int ClearConfirmMinStrokes { get; set; } = 12;
@@ -172,6 +173,7 @@ public static class SettingsPersistence
         settings.EnableDualSideTouchWings = dto.EnableDualSideTouchWings;
         settings.EnableEndpointSnap = dto.EnableEndpointSnap;
         settings.EnablePenEndpointSnap = dto.EnablePenEndpointSnap;
+        settings.EnableLaserHoldShapeRecognition = dto.EnableLaserHoldShapeRecognition;
         settings.EndpointSnapDistancePx = Math.Clamp(dto.EndpointSnapDistancePx, 4.0, 22.0);
         settings.EnableClearConfirm = dto.EnableClearConfirm;
         settings.ClearConfirmMinStrokes = Math.Clamp(dto.ClearConfirmMinStrokes, 1, 100);
@@ -283,6 +285,7 @@ public static class SettingsPersistence
                 EnableDualSideTouchWings = settings.EnableDualSideTouchWings,
                 EnableEndpointSnap = settings.EnableEndpointSnap,
                 EnablePenEndpointSnap = settings.EnablePenEndpointSnap,
+                EnableLaserHoldShapeRecognition = settings.EnableLaserHoldShapeRecognition,
                 EndpointSnapDistancePx = settings.EndpointSnapDistancePx,
                 EnableClearConfirm = settings.EnableClearConfirm,
                 ClearConfirmMinStrokes = settings.ClearConfirmMinStrokes,
