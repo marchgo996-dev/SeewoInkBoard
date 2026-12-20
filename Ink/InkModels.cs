@@ -590,8 +590,12 @@ public sealed class ChmlFrpSettings
     public bool PreferPublicTunnel { get; set; }
     public string FrpcExePath { get; set; } = "";
     public string UserToken { get; set; } = "";
+    /// <summary>ME Frp 启动密钥（mefrpc -t 使用）</summary>
+    public string FrpToken { get; set; } = "";
+    public string PhoneCastProxyId { get; set; } = "";
     public string PhoneCastTunnelIni { get; set; } = "";
     public string PhoneCastPublicUrl { get; set; } = "";
+    public string BoardShareProxyId { get; set; } = "";
     public string BoardShareTunnelIni { get; set; } = "";
     public string BoardSharePublicUrl { get; set; } = "";
     public int BoardShareLocalPort { get; set; } = 8081;

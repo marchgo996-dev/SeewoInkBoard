@@ -28,7 +28,9 @@ public partial class BoardShareWindow : Window
         double pdfMb = server.PdfSizeBytes / (1024.0 * 1024.0);
         SummaryText.Text = $"共 {server.PageCount} 页板书 · 全套 PDF {pdfMb:0.00} MB";
         RefreshNetworkList();
-        if (_settings.ChmlFrp.PreferPublicTunnel && !string.IsNullOrWhiteSpace(_settings.ChmlFrp.BoardShareTunnelIni))
+        if (_settings.ChmlFrp.PreferPublicTunnel &&
+            (!string.IsNullOrWhiteSpace(_settings.ChmlFrp.BoardShareTunnelIni) ||
+             (!string.IsNullOrWhiteSpace(_settings.ChmlFrp.FrpToken) && !string.IsNullOrWhiteSpace(_settings.ChmlFrp.BoardShareProxyId))))
             _ = ActivatePublicTunnelAsync();
     }
 
@@ -93,7 +95,8 @@ public partial class BoardShareWindow : Window
     private async Task ActivatePublicTunnelAsync()
     {
         var cfg = _settings.ChmlFrp ??= new ChmlFrpSettings();
-        if (string.IsNullOrWhiteSpace(cfg.BoardShareTunnelIni) || ChmlFrpService.ResolveFrpcExePath(cfg.FrpcExePath) == null)
+        bool hasQuick = !string.IsNullOrWhiteSpace(cfg.FrpToken) && !string.IsNullOrWhiteSpace(cfg.BoardShareProxyId);
+        if ((string.IsNullOrWhiteSpace(cfg.BoardShareTunnelIni) && !hasQuick) || ChmlFrpService.ResolveFrpcExePath(cfg.FrpcExePath) == null)
         {
             var dlg = new ChmlFrpConfigWindow(_settings) { Owner = this };
             if (dlg.ShowDialog() != true)
@@ -110,7 +113,7 @@ public partial class BoardShareWindow : Window
         BtnModeFrp.IsChecked = true;
         LanSelectorPanel.Visibility = Visibility.Collapsed;
         FrpStatusBanner.Visibility = Visibility.Visible;
-        FrpHintText.Text = "正在启动 ChmlFrp 板书分享隧道...";
+        FrpHintText.Text = "正在启动 ME Frp 板书分享隧道...";
 
         string pubUrl = string.IsNullOrWhiteSpace(cfg.BoardSharePublicUrl)
             ? ChmlFrpService.TryInferPublicUrl(cfg.BoardShareTunnelIni, preferHttps: false)
@@ -126,7 +129,9 @@ public partial class BoardShareWindow : Window
             "boardshare",
             cfg.BoardShareTunnelIni,
             cfg.FrpcExePath,
-            status => Dispatcher.Invoke(() => FrpHintText.Text = status));
+            status => Dispatcher.Invoke(() => FrpHintText.Text = status),
+            cfg.FrpToken,
+            cfg.BoardShareProxyId);
 
         FrpHintText.Text = msg;
         if (!ok)

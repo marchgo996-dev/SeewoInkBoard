@@ -22,9 +22,12 @@ public partial class ChmlFrpConfigWindow : Window
         var cfg = _settings.ChmlFrp ??= new ChmlFrpSettings();
         FrpcPathBox.Text = cfg.FrpcExePath;
         TokenBox.Password = cfg.UserToken;
+        FrpTokenBox.Password = cfg.FrpToken;
+        PhoneCastProxyIdBox.Text = cfg.PhoneCastProxyId;
         PhoneCastIniBox.Text = cfg.PhoneCastTunnelIni;
         PhoneCastUrlBox.Text = cfg.PhoneCastPublicUrl;
         BoardSharePortBox.Text = cfg.BoardShareLocalPort.ToString();
+        BoardShareProxyIdBox.Text = cfg.BoardShareProxyId;
         BoardShareIniBox.Text = cfg.BoardShareTunnelIni;
         BoardShareUrlBox.Text = cfg.BoardSharePublicUrl;
     }
@@ -40,7 +43,7 @@ public partial class ChmlFrpConfigWindow : Window
         {
             Process.Start(new ProcessStartInfo
             {
-                FileName = "https://panel.chmlfrp.cn/",
+                FileName = "https://www.mefrp.com/",
                 UseShellExecute = true
             });
         }
@@ -51,8 +54,8 @@ public partial class ChmlFrpConfigWindow : Window
     {
         var dlg = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "选择 ChmlFrp frpc.exe",
-            Filter = "frpc 可执行文件 (frpc*.exe)|frpc*.exe|所有可执行文件 (*.exe)|*.exe"
+            Title = "选择 ME Frp 客户端 (mefrpc.exe / frpc.exe)",
+            Filter = "ME Frp 客户端 (mefrpc*.exe;frpc*.exe)|mefrpc*.exe;frpc*.exe|所有可执行文件 (*.exe)|*.exe"
         };
         if (dlg.ShowDialog(this) == true)
             FrpcPathBox.Text = dlg.FileName;
@@ -63,12 +66,12 @@ public partial class ChmlFrpConfigWindow : Window
         string token = TokenBox.Password.Trim();
         if (string.IsNullOrEmpty(token))
         {
-            ApiStatusText.Text = "请先填写 ChmlFrp 用户 Token（在网页面板个人信息中复制）";
+            ApiStatusText.Text = "请先填写 ME Frp API Token（Bearer Token）";
             return;
         }
 
         BtnFetchTunnels.IsEnabled = false;
-        ApiStatusText.Text = "正在连接 ChmlFrp API v2 拉取隧道列表...";
+        ApiStatusText.Text = "正在连接 ME Frp 开放 API 拉取隧道列表...";
         try
         {
             var (ok, tunnels, msg) = await ChmlFrpService.FetchTunnelsAsync(token);
@@ -106,9 +109,18 @@ public partial class ChmlFrpConfigWindow : Window
             return;
         }
 
-        string token = TokenBox.Password.Trim();
         var tunnel = _tunnels[idx];
-        ApiStatusText.Text = $"正在获取隧道「{tunnel.Name}」配置...";
+        if (isPhoneCast)
+            PhoneCastProxyIdBox.Text = tunnel.Id.ToString();
+        else
+        {
+            BoardShareProxyIdBox.Text = tunnel.Id.ToString();
+            if (tunnel.LocalPort is >= 1024 and <= 65535)
+                BoardSharePortBox.Text = tunnel.LocalPort.ToString();
+        }
+
+        string token = TokenBox.Password.Trim();
+        ApiStatusText.Text = $"正在获取隧道「{tunnel.Name}」TOML 配置...";
         var (ok, configText, msg) = await ChmlFrpService.FetchTunnelConfigAsync(token, tunnel);
         ApiStatusText.Text = msg;
         if (!ok || string.IsNullOrWhiteSpace(configText))
@@ -124,8 +136,6 @@ public partial class ChmlFrpConfigWindow : Window
         else
         {
             BoardShareIniBox.Text = configText;
-            if (tunnel.LocalPort is >= 1024 and <= 65535)
-                BoardSharePortBox.Text = tunnel.LocalPort.ToString();
             string inferred = ChmlFrpService.TryInferPublicUrl(configText, preferHttps: false);
             if (!string.IsNullOrEmpty(inferred))
                 BoardShareUrlBox.Text = inferred;
@@ -157,8 +167,11 @@ public partial class ChmlFrpConfigWindow : Window
         var cfg = _settings.ChmlFrp ??= new ChmlFrpSettings();
         cfg.FrpcExePath = FrpcPathBox.Text.Trim();
         cfg.UserToken = TokenBox.Password.Trim();
+        cfg.FrpToken = FrpTokenBox.Password.Trim();
+        cfg.PhoneCastProxyId = PhoneCastProxyIdBox.Text.Trim();
         cfg.PhoneCastTunnelIni = PhoneCastIniBox.Text.Trim();
         cfg.PhoneCastPublicUrl = PhoneCastUrlBox.Text.Trim();
+        cfg.BoardShareProxyId = BoardShareProxyIdBox.Text.Trim();
         cfg.BoardShareTunnelIni = BoardShareIniBox.Text.Trim();
         cfg.BoardSharePublicUrl = BoardShareUrlBox.Text.Trim();
         if (int.TryParse(BoardSharePortBox.Text.Trim(), out int port) && port is >= 1024 and <= 65535)

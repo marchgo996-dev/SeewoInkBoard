@@ -42,7 +42,7 @@
                     <Button Content="⚙ 穿透配置" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Click="BtnOpenFrpConfig_Click"/>
                     <StackPanel Orientation="Horizontal">
                         <ToggleButton x:Name="BtnModeLan" Content="🏠 局域网/热点" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Click="ModeToggle_Click"/>
-                        <ToggleButton x:Name="BtnModeFrp" Content="🌐 ChmlFrp 公网穿透" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="6,0,0,0" Click="ModeToggle_Click"/>
+                        <ToggleButton x:Name="BtnModeFrp" Content="🌐 ME Frp 公网穿透" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="6,0,0,0" Click="ModeToggle_Click"/>
                     </StackPanel>
                 </DockPanel>
                 <StackPanel x:Name="LanSelectorPanel">
@@ -57,7 +57,7 @@
                               SelectionChanged="IpComboBox_SelectionChanged"/>
                 </StackPanel>
                 <Border x:Name="FrpStatusBanner" Visibility="Collapsed" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8,6">
-                    <TextBlock x:Name="FrpHintText" Text="已切换为 ChmlFrp 公网穿透模式（4G/5G 流量可扫码）" Foreground="{DynamicResource AccentBrush}" FontSize="11" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="FrpHintText" Text="已切换为 ME Frp 公网穿透模式（4G/5G 流量可扫码）" Foreground="{DynamicResource AccentBrush}" FontSize="11" TextWrapping="Wrap"/>
                 </Border>
             </StackPanel>
 

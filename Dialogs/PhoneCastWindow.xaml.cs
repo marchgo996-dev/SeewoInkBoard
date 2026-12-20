@@ -27,7 +27,9 @@ public partial class PhoneCastWindow : Window
         Services.TouchNumericDrag.AttachToWindow(this);
         WindowMotionHelper.AttachEntranceAnimation(this);
         RefreshNetworkList();
-        if (_settings.ChmlFrp.PreferPublicTunnel && !string.IsNullOrWhiteSpace(_settings.ChmlFrp.PhoneCastTunnelIni))
+        if (_settings.ChmlFrp.PreferPublicTunnel &&
+            (!string.IsNullOrWhiteSpace(_settings.ChmlFrp.PhoneCastTunnelIni) ||
+             (!string.IsNullOrWhiteSpace(_settings.ChmlFrp.FrpToken) && !string.IsNullOrWhiteSpace(_settings.ChmlFrp.PhoneCastProxyId))))
             _ = ActivatePublicTunnelAsync();
     }
 
@@ -102,7 +104,8 @@ public partial class PhoneCastWindow : Window
     private async Task ActivatePublicTunnelAsync()
     {
         var cfg = _settings.ChmlFrp ??= new ChmlFrpSettings();
-        if (string.IsNullOrWhiteSpace(cfg.PhoneCastTunnelIni) || ChmlFrpService.ResolveFrpcExePath(cfg.FrpcExePath) == null)
+        bool hasQuick = !string.IsNullOrWhiteSpace(cfg.FrpToken) && !string.IsNullOrWhiteSpace(cfg.PhoneCastProxyId);
+        if ((string.IsNullOrWhiteSpace(cfg.PhoneCastTunnelIni) && !hasQuick) || ChmlFrpService.ResolveFrpcExePath(cfg.FrpcExePath) == null)
         {
             var dlg = new ChmlFrpConfigWindow(_settings) { Owner = this };
             if (dlg.ShowDialog() != true)
@@ -119,7 +122,7 @@ public partial class PhoneCastWindow : Window
         BtnModeFrp.IsChecked = true;
         LanSelectorPanel.Visibility = Visibility.Collapsed;
         FrpStatusBanner.Visibility = Visibility.Visible;
-        FrpHintText.Text = "正在启动 ChmlFrp 手机同传隧道...";
+        FrpHintText.Text = "正在启动 ME Frp 手机同传隧道...";
 
         string pubUrl = string.IsNullOrWhiteSpace(cfg.PhoneCastPublicUrl)
             ? ChmlFrpService.TryInferPublicUrl(cfg.PhoneCastTunnelIni, preferHttps: ChkHttpFallback?.IsChecked != true)
@@ -139,7 +142,9 @@ public partial class PhoneCastWindow : Window
             {
                 FrpHintText.Text = status;
                 StatusText.Text = $"状态：{status}";
-            }));
+            }),
+            cfg.FrpToken,
+            cfg.PhoneCastProxyId);
 
         FrpHintText.Text = msg;
         if (!ok)

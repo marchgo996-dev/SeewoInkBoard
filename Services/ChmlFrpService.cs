@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -19,24 +20,35 @@ public sealed class ChmlFrpTunnelInfo
     public string NodeIp { get; init; } = "";
 
     public string DisplayName =>
-        $"[{Type.ToUpperInvariant()}] {Name} · 本地 {LocalPort} → {RemotePortOrDomain} ({Node})";
+        $"#{Id} [{Type.ToUpperInvariant()}] {Name} · 本地 {LocalPort} → {RemotePortOrDomain} ({Node})";
 }
 
 /// <summary>
-/// ChmlFrp 内网穿透管理服务（零额外依赖）：
-/// - 支持从本地/便携目录自动定位 frpc.exe；
-/// - 支持通过 ChmlFrp API v2 (cf-v2.uapis.cn) 使用用户 Token 拉取隧道列表与配置；
+/// ME Frp (https://www.mefrp.com/) 内网穿透管理服务（零额外依赖）：
+/// - 支持自动定位 mefrpc.exe / frpc.exe；
+/// - 支持通过 ME Frp 5.0 开放 API (https://api.mefrp.com) 使用 Bearer Token 拉取隧道列表与 TOML 配置；
+/// - 支持两种启动方式：配置文件 (-c frpc.toml/ini) 与 ME Frp 快捷参数 (-t frpToken -p proxyId)；
 /// - 按 key 管理子进程生命周期（phonecast / boardshare），关闭或退出软件时自动清理。
 /// </summary>
 public sealed class ChmlFrpService
 {
     public static ChmlFrpService Instance { get; } = new();
 
-    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
+    private const string ApiBase = "https://api.mefrp.com";
+    private const string ApiUserAgent = "InkFlow/1.2 (SeewoInkBoard)";
+
+    private static readonly HttpClient Http = CreateHttpClient();
     private readonly object _gate = new();
     private readonly Dictionary<string, Process> _running = new(StringComparer.OrdinalIgnoreCase);
 
     private ChmlFrpService() { }
+
+    private static HttpClient CreateHttpClient()
+    {
+        var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(ApiUserAgent);
+        return client;
+    }
 
     public bool IsRunning(string key)
     {
@@ -63,8 +75,11 @@ public sealed class ChmlFrpService
         string baseDir = AppContext.BaseDirectory;
         string[] candidates =
         [
+            Path.Combine(baseDir, "mefrpc.exe"),
             Path.Combine(baseDir, "frpc.exe"),
+            Path.Combine(baseDir, "Tools", "mefrpc.exe"),
             Path.Combine(baseDir, "Tools", "frpc.exe"),
+            Path.Combine(AppDataPaths.DataRoot, "mefrp", "mefrpc.exe"),
             Path.Combine(AppDataPaths.DataRoot, "frpc", "frpc.exe"),
             Path.Combine(AppDataPaths.DataRoot, "frpc.exe")
         ];
@@ -78,7 +93,7 @@ public sealed class ChmlFrpService
     }
 
     /// <summary>
-    /// 从 ChmlFrp 生成的 frpc.ini 或 frpc.toml 文本中自动推断公网访问地址。
+    /// 从 ME Frp 生成的 frpc.toml 或 frpc.ini 文本中自动推断公网访问地址。
     /// </summary>
     public static string TryInferPublicUrl(string? configText, bool preferHttps)
     {
@@ -90,7 +105,6 @@ public sealed class ChmlFrpService
         string customDomain = "";
         string proxyType = "";
 
-        // 兼容 INI (key = val) 与 TOML (key = "val" / key = ["domain"])
         var mServer = Regex.Match(configText, @"(?mi)^\s*(?:server_addr|serverAddr)\s*=\s*[""']?([^""'\r\n#\s]+)");
         if (mServer.Success) serverAddr = mServer.Groups[1].Value.Trim();
 
@@ -124,31 +138,33 @@ public sealed class ChmlFrpService
     }
 
     /// <summary>
-    /// 调用 ChmlFrp API v2 获取当前 Token 名下的隧道列表。
+    /// 调用 ME Frp 5.0 开放 API 获取当前 Bearer Token 名下的隧道列表。
     /// </summary>
     public static async Task<(bool Ok, List<ChmlFrpTunnelInfo> Tunnels, string Message)> FetchTunnelsAsync(
-        string userToken,
+        string apiToken,
         CancellationToken ct = default)
     {
-        string token = userToken.Trim();
+        string token = apiToken.Trim();
         if (string.IsNullOrEmpty(token))
-            return (false, new List<ChmlFrpTunnelInfo>(), "请先填写 ChmlFrp 用户 Token");
+            return (false, new List<ChmlFrpTunnelInfo>(), "请先填写 ME Frp API Token");
 
         try
         {
-            string url = $"https://cf-v2.uapis.cn/tunnel?token={Uri.EscapeDataString(token)}";
-            using var resp = await Http.GetAsync(url, ct).ConfigureAwait(false);
+            using var req = new HttpRequestMessage(HttpMethod.Get, $"{ApiBase}/api/auth/proxy/list");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Headers.TryAddWithoutValidation("User-Agent", ApiUserAgent);
+
+            using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
             string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
-                return (false, new List<ChmlFrpTunnelInfo>(), $"接口返回 HTTP {(int)resp.StatusCode}");
+                return (false, new List<ChmlFrpTunnelInfo>(), $"ME Frp 接口返回 HTTP {(int)resp.StatusCode}");
 
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            if (root.TryGetProperty("state", out var stateEl) &&
-                !string.Equals(stateEl.GetString(), "success", StringComparison.OrdinalIgnoreCase))
+            if (root.TryGetProperty("code", out var codeEl) && codeEl.ValueKind == JsonValueKind.Number && codeEl.GetInt32() != 200)
             {
-                string msg = root.TryGetProperty("msg", out var msgEl) ? msgEl.GetString() ?? "拉取失败" : "拉取失败";
-                return (false, new List<ChmlFrpTunnelInfo>(), msg);
+                string msg = ReadString(root, "message", "msg");
+                return (false, new List<ChmlFrpTunnelInfo>(), string.IsNullOrEmpty(msg) ? "拉取隧道失败" : msg);
             }
 
             var list = new List<ChmlFrpTunnelInfo>();
@@ -156,19 +172,16 @@ public sealed class ChmlFrpService
             {
                 foreach (var item in dataEl.EnumerateArray())
                 {
-                    int id = ReadInt(item, "id");
-                    string name = ReadString(item, "name");
-                    string node = ReadString(item, "node");
-                    string type = ReadString(item, "type");
+                    int id = ReadInt(item, "proxyId", "id");
+                    string name = ReadString(item, "proxyName", "name");
+                    string node = ReadString(item, "nodeName", "node");
+                    string type = ReadString(item, "proxyType", "type");
                     if (string.IsNullOrEmpty(type)) type = "tcp";
-                    string localIp = ReadString(item, "localip");
+                    string localIp = ReadString(item, "localIp", "local_ip", "localip");
                     if (string.IsNullOrEmpty(localIp)) localIp = "127.0.0.1";
-                    int localPort = ReadInt(item, "nport");
-                    if (localPort <= 0) localPort = ReadInt(item, "local_port");
-                    string dorp = ReadString(item, "dorp");
-                    if (string.IsNullOrEmpty(dorp)) dorp = ReadString(item, "remote_port");
-                    string nodeIp = ReadString(item, "ip");
-                    if (string.IsNullOrEmpty(nodeIp)) nodeIp = ReadString(item, "node_ip");
+                    int localPort = ReadInt(item, "localPort", "local_port", "nport");
+                    string remote = ReadString(item, "remotePort", "remote_port", "domain", "customDomain", "dorp");
+                    string nodeIp = ReadString(item, "nodeHostname", "nodeIp", "node_ip", "ip");
 
                     list.Add(new ChmlFrpTunnelInfo
                     {
@@ -178,19 +191,19 @@ public sealed class ChmlFrpService
                         Type = type,
                         LocalIp = localIp,
                         LocalPort = localPort,
-                        RemotePortOrDomain = dorp,
+                        RemotePortOrDomain = remote,
                         NodeIp = nodeIp
                     });
                 }
             }
 
             if (list.Count == 0)
-                return (true, list, "已连接，但该账号下暂无隧道");
-            return (true, list, $"成功拉取 {list.Count} 条隧道");
+                return (true, list, "已连接 ME Frp，但该账号下暂无隧道");
+            return (true, list, $"成功拉取 {list.Count} 条 ME Frp 隧道");
         }
         catch (TaskCanceledException)
         {
-            return (false, new List<ChmlFrpTunnelInfo>(), "请求 ChmlFrp 接口超时，请检查网络");
+            return (false, new List<ChmlFrpTunnelInfo>(), "请求 ME Frp 接口超时，请检查网络");
         }
         catch (Exception ex)
         {
@@ -199,90 +212,100 @@ public sealed class ChmlFrpService
     }
 
     /// <summary>
-    /// 拉取指定隧道的 frpc 配置文本；若 API 未直接返回配置正文，则根据隧道元数据合成标准 INI 配置。
+    /// 通过 ME Frp 5.0 API 获取单条隧道的 TOML 配置文件。
     /// </summary>
     public static async Task<(bool Ok, string ConfigText, string Message)> FetchTunnelConfigAsync(
-        string userToken,
+        string apiToken,
         ChmlFrpTunnelInfo tunnel,
         CancellationToken ct = default)
     {
-        string token = userToken.Trim();
+        string token = apiToken.Trim();
         if (string.IsNullOrEmpty(token))
-            return (false, "", "缺少 ChmlFrp Token");
+            return (false, "", "缺少 ME Frp API Token");
 
         try
         {
-            string url = $"https://cf-v2.uapis.cn/tunnel_config?token={Uri.EscapeDataString(token)}&node={Uri.EscapeDataString(tunnel.Node)}&tunnel_names={Uri.EscapeDataString(tunnel.Name)}";
-            using var resp = await Http.GetAsync(url, ct).ConfigureAwait(false);
-            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (resp.IsSuccessStatusCode && !string.IsNullOrWhiteSpace(json))
+            string body = JsonSerializer.Serialize(new { proxyId = tunnel.Id, format = "TOML" });
+            using var req = new HttpRequestMessage(HttpMethod.Post, $"{ApiBase}/api/auth/proxy/config")
             {
-                using var doc = JsonDocument.Parse(json);
-                var root = doc.RootElement;
-                if (root.TryGetProperty("data", out var dataEl) && dataEl.ValueKind == JsonValueKind.String)
+                Content = new StringContent(body, Encoding.UTF8, "application/json")
+            };
+            req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            req.Headers.TryAddWithoutValidation("User-Agent", ApiUserAgent);
+
+            using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
+            string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+                return (false, "", $"获取配置失败（HTTP {(int)resp.StatusCode}），你也可使用 frpToken + 隧道 ID 快捷启动");
+
+            using var doc = JsonDocument.Parse(json);
+            var root = doc.RootElement;
+            if (root.TryGetProperty("data", out var dataEl))
+            {
+                if (dataEl.ValueKind == JsonValueKind.Object && dataEl.TryGetProperty("config", out var cfgEl) && cfgEl.ValueKind == JsonValueKind.String)
+                {
+                    string cfg = cfgEl.GetString() ?? "";
+                    if (!string.IsNullOrWhiteSpace(cfg))
+                        return (true, cfg.Trim(), "已获取 ME Frp 官方隧道配置");
+                }
+                else if (dataEl.ValueKind == JsonValueKind.String)
                 {
                     string cfg = dataEl.GetString() ?? "";
-                    if (cfg.Contains("[common]", StringComparison.OrdinalIgnoreCase) || cfg.Contains("serverAddr", StringComparison.OrdinalIgnoreCase))
-                        return (true, cfg.Trim(), "已获取官方隧道配置");
+                    if (!string.IsNullOrWhiteSpace(cfg))
+                        return (true, cfg.Trim(), "已获取 ME Frp 官方隧道配置");
                 }
             }
+
+            string errMsg = ReadString(root, "message", "msg");
+            return (false, "", string.IsNullOrEmpty(errMsg) ? "未返回配置正文，可直接用 frpToken + 隧道 ID 启动" : errMsg);
         }
-        catch
+        catch (Exception ex)
         {
-            // 网络或接口路径差异时降级为标准模板合成
+            return (false, "", $"获取配置异常：{ex.Message}（也可直接使用 frpToken + 隧道 ID 启动）");
         }
-
-        string fallback = BuildFallbackIni(token, tunnel);
-        return (true, fallback, "已生成标准 INI 配置（如无法连通请从面板复制粘贴）");
-    }
-
-    private static string BuildFallbackIni(string token, ChmlFrpTunnelInfo t)
-    {
-        string serverAddr = !string.IsNullOrWhiteSpace(t.NodeIp) ? t.NodeIp : t.Node;
-        var sb = new StringBuilder();
-        sb.AppendLine("[common]");
-        sb.AppendLine($"server_addr = {serverAddr}");
-        sb.AppendLine("server_port = 7000");
-        sb.AppendLine("tls_enable = false");
-        sb.AppendLine($"user = {token}");
-        sb.AppendLine();
-        sb.AppendLine($"[{t.Name}]");
-        sb.AppendLine($"type = {t.Type.ToLowerInvariant()}");
-        sb.AppendLine($"local_ip = {t.LocalIp}");
-        sb.AppendLine($"local_port = {t.LocalPort}");
-        if (t.Type.Equals("http", StringComparison.OrdinalIgnoreCase) || t.Type.Equals("https", StringComparison.OrdinalIgnoreCase))
-            sb.AppendLine($"custom_domains = {t.RemotePortOrDomain}");
-        else
-            sb.AppendLine($"remote_port = {t.RemotePortOrDomain}");
-        return sb.ToString();
     }
 
     public async Task<(bool Ok, string Message)> StartTunnelAsync(
         string key,
         string configText,
         string? frpcPathOverride,
-        Action<string>? onStatus = null)
+        Action<string>? onStatus = null,
+        string? frpToken = null,
+        string? proxyId = null)
     {
         StopTunnel(key);
 
-        if (string.IsNullOrWhiteSpace(configText))
-            return (false, "隧道配置为空，请先在穿透配置中填入 frpc.ini/toml 或用 Token 拉取");
+        bool hasConfig = !string.IsNullOrWhiteSpace(configText);
+        bool hasQuickArgs = !string.IsNullOrWhiteSpace(frpToken) && !string.IsNullOrWhiteSpace(proxyId);
+        if (!hasConfig && !hasQuickArgs)
+            return (false, "请先填入 ME Frp 配置文本，或填写 frpToken + 隧道 ID");
 
         string? exePath = ResolveFrpcExePath(frpcPathOverride);
         if (exePath == null)
-            return (false, "未找到 frpc.exe，请在穿透配置中指定路径（或放到软件目录）");
+            return (false, "未找到 mefrpc.exe / frpc.exe，请在穿透配置中指定路径（或放到软件目录）");
 
         string runDir = Path.Combine(AppDataPaths.DataRoot, "frpc_run");
         Directory.CreateDirectory(runDir);
-        bool isToml = configText.Contains("serverAddr", StringComparison.OrdinalIgnoreCase);
-        string ext = isToml ? "toml" : "ini";
-        string cfgPath = Path.Combine(runDir, $"chmlfrp_{key}.{ext}");
-        AppDataPaths.WriteAllTextAtomic(cfgPath, configText);
+
+        string args;
+        if (hasConfig)
+        {
+            bool isToml = configText.Contains("serverAddr", StringComparison.OrdinalIgnoreCase) ||
+                          configText.Contains("[[proxies]]", StringComparison.OrdinalIgnoreCase);
+            string ext = isToml ? "toml" : "ini";
+            string cfgPath = Path.Combine(runDir, $"mefrp_{key}.{ext}");
+            AppDataPaths.WriteAllTextAtomic(cfgPath, configText);
+            args = $"-c \"{cfgPath}\"";
+        }
+        else
+        {
+            args = $"-t \"{frpToken!.Trim()}\" -p \"{proxyId!.Trim()}\"";
+        }
 
         var psi = new ProcessStartInfo
         {
             FileName = exePath,
-            Arguments = $"-c \"{cfgPath}\"",
+            Arguments = args,
             WorkingDirectory = Path.GetDirectoryName(exePath) ?? runDir,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -303,14 +326,15 @@ public sealed class ChmlFrpService
                 string lower = line.ToLowerInvariant();
                 if (lower.Contains("start proxy success") || lower.Contains("代理启动成功"))
                 {
-                    onStatus?.Invoke("ChmlFrp 公网穿透已连通 ✓");
-                    readyTcs.TrySetResult((true, "ChmlFrp 公网穿透已连通 ✓"));
+                    onStatus?.Invoke("ME Frp 公网穿透已连通 ✓");
+                    readyTcs.TrySetResult((true, "ME Frp 公网穿透已连通 ✓"));
                 }
                 else if (lower.Contains("login to server success") || lower.Contains("登录服务器成功"))
                 {
-                    onStatus?.Invoke("已登录 ChmlFrp 节点，正在启动隧道...");
+                    onStatus?.Invoke("已登录 ME Frp 节点，正在启动隧道...");
                 }
-                else if (lower.Contains("login to server failed") || lower.Contains("start error") || lower.Contains("port already used") || lower.Contains("token"))
+                else if (lower.Contains("login to server failed") || lower.Contains("start error") ||
+                         lower.Contains("port already used") || lower.Contains("token") || lower.Contains("fail") || lower.Contains("error"))
                 {
                     if (lower.Contains("fail") || lower.Contains("error") || lower.Contains("already used"))
                     {
@@ -325,11 +349,11 @@ public sealed class ChmlFrpService
             proc.ErrorDataReceived += (_, e) => HandleLine(e.Data);
             proc.Exited += (_, _) =>
             {
-                readyTcs.TrySetResult((false, "frpc 进程已意外退出，请检查配置文件"));
+                readyTcs.TrySetResult((false, "mefrpc/frpc 进程已意外退出，请检查配置或密钥"));
             };
 
             if (!proc.Start())
-                return (false, "无法启动 frpc.exe");
+                return (false, "无法启动 mefrpc.exe / frpc.exe");
 
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
@@ -339,18 +363,18 @@ public sealed class ChmlFrpService
                 _running[key] = proc;
             }
 
-            onStatus?.Invoke("正在连接 ChmlFrp 节点...");
+            onStatus?.Invoke("正在连接 ME Frp 节点...");
             var completed = await Task.WhenAny(readyTcs.Task, Task.Delay(5000)).ConfigureAwait(false);
             if (completed == readyTcs.Task)
                 return await readyTcs.Task.ConfigureAwait(false);
 
             return proc.HasExited
-                ? (false, "frpc 启动失败，请检查配置与网络")
-                : (true, "frpc 已在后台运行，正在等待节点响应...");
+                ? (false, "mefrpc/frpc 启动失败，请检查配置与网络")
+                : (true, "ME Frp 已在后台运行，正在等待节点响应...");
         }
         catch (Exception ex)
         {
-            return (false, $"启动 frpc 失败：{ex.Message}");
+            return (false, $"启动 ME Frp 客户端失败：{ex.Message}");
         }
     }
 
@@ -402,22 +426,31 @@ public sealed class ChmlFrpService
         }
     }
 
-    private static string ReadString(JsonElement obj, string prop)
+    private static string ReadString(JsonElement obj, params string[] props)
     {
-        if (!obj.TryGetProperty(prop, out var el)) return "";
-        return el.ValueKind switch
+        foreach (string prop in props)
         {
-            JsonValueKind.String => el.GetString() ?? "",
-            JsonValueKind.Number => el.GetRawText(),
-            _ => ""
-        };
+            if (!obj.TryGetProperty(prop, out var el)) continue;
+            string s = el.ValueKind switch
+            {
+                JsonValueKind.String => el.GetString() ?? "",
+                JsonValueKind.Number => el.GetRawText(),
+                _ => ""
+            };
+            if (!string.IsNullOrEmpty(s))
+                return s;
+        }
+        return "";
     }
 
-    private static int ReadInt(JsonElement obj, string prop)
+    private static int ReadInt(JsonElement obj, params string[] props)
     {
-        if (!obj.TryGetProperty(prop, out var el)) return 0;
-        if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int v)) return v;
-        if (el.ValueKind == JsonValueKind.String && int.TryParse(el.GetString(), out int sv)) return sv;
+        foreach (string prop in props)
+        {
+            if (!obj.TryGetProperty(prop, out var el)) continue;
+            if (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out int v)) return v;
+            if (el.ValueKind == JsonValueKind.String && int.TryParse(el.GetString(), out int sv)) return sv;
+        }
         return 0;
     }
 }

@@ -269,8 +269,11 @@ public static class SettingsPersistence
                 PreferPublicTunnel = dto.ChmlFrp.PreferPublicTunnel,
                 FrpcExePath = dto.ChmlFrp.FrpcExePath ?? "",
                 UserToken = dto.ChmlFrp.UserToken ?? "",
+                FrpToken = dto.ChmlFrp.FrpToken ?? "",
+                PhoneCastProxyId = dto.ChmlFrp.PhoneCastProxyId ?? "",
                 PhoneCastTunnelIni = dto.ChmlFrp.PhoneCastTunnelIni ?? "",
                 PhoneCastPublicUrl = dto.ChmlFrp.PhoneCastPublicUrl ?? "",
+                BoardShareProxyId = dto.ChmlFrp.BoardShareProxyId ?? "",
                 BoardShareTunnelIni = dto.ChmlFrp.BoardShareTunnelIni ?? "",
                 BoardSharePublicUrl = dto.ChmlFrp.BoardSharePublicUrl ?? "",
                 BoardShareLocalPort = dto.ChmlFrp.BoardShareLocalPort is >= 1024 and <= 65535
