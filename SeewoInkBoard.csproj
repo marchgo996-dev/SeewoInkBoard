@@ -13,9 +13,9 @@
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <Version>1.2.3</Version>
-    <AssemblyVersion>1.2.3.0</AssemblyVersion>
-    <FileVersion>1.2.3.0</FileVersion>
+    <Version>1.2.4</Version>
+    <AssemblyVersion>1.2.4.0</AssemblyVersion>
+    <FileVersion>1.2.4.0</FileVersion>
     <Product>InkFlow 流墨教学白板</Product>
     <Description>适配希沃一体机的流畅笔锋教学白板、透明屏幕批注、PDF讲义、实物展台与手机无线传屏工具</Description>
     <DefaultItemExcludes>$(DefaultItemExcludes);Installer\**;dist\**</DefaultItemExcludes>
