@@ -576,6 +576,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _laserHaloPlane.Children.Add(_laserTrailHaloLayer);
         _laserHaloPlane.Children.Add(_activeLaserLiveHalo);
         _activeLaserLiveHalo.Effect = _activeLaserHaloBlurEffect;
+        _activeLaserLiveHalo.CacheMode = new BitmapCache { RenderAtScale = 0.5 };
 
         _laserBodyPlane.Children.Add(_laserTrailBodyLayer);
         _laserBodyPlane.Children.Add(_activeLaserLiveBody);
@@ -3039,7 +3040,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 if (dwell > 55.0 && Math.Abs(dwell - _activeStroke.EndDwellMs) >= 35.0)
                 {
                     _activeStroke.EndDwellMs = dwell;
-                    if (_activeStroke.PenStyle != PenStyle.Laser)
+                    if (_activeStroke.PenStyle == PenStyle.Laser)
+                    {
+                        RenderActiveLaserIncremental();
+                    }
+                    else
                     {
                         SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke);
                         RenderActiveLayer();
@@ -3306,9 +3311,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
 
-            // 抬笔后分三平面（高斯柔光晕层 -> 饱和色主边层 -> 纯白亮芯层）合批渲染：
-            // 无分层圈边，多笔交叉叠加时纯白中心始终通透干净
-            SeewoStrokeAlgorithm.FinalizeStroke(finished);
+            // 抬笔后分三平面（半分辨率柔光晕层 -> 饱和色主边层 -> 纯白亮芯层）合批渲染，三层笔锋严格同源
+            finished.IsFinalized = true;
+            double laserSpread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+            double laserBaseW = Math.Max(1.2, finished.BaseThickness);
+            double laserHaloScale = Math.Clamp(1.42 + laserSpread * 0.14, 1.50, 2.05);
+            double laserCoreScale = Math.Clamp(0.34 + (laserBaseW - 3.0) * 0.006, 0.30, 0.42);
+            if (!finished.IsShape)
+                SeewoStrokeAlgorithm.BuildLaserTripleGeometries(finished, laserHaloScale, laserCoreScale, applyTailTaper: true);
+            else
+                SeewoStrokeAlgorithm.FinalizeStroke(finished);
             ClearActiveLaserVisuals();
 
             var haloVisual = new DrawingVisual();
@@ -3325,7 +3337,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 trailBlur.Freeze();
                 haloVisual.Effect = trailBlur;
             }
-            haloVisual.CacheMode = new BitmapCache();
+            haloVisual.CacheMode = new BitmapCache { RenderAtScale = 0.5 };
 
             var bodyVisual = new DrawingVisual();
             using (var bdc = bodyVisual.RenderOpen())
@@ -3772,56 +3784,28 @@ public sealed class SeewoInkCanvas : FrameworkElement
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         EnsureLaserResources(_activeStroke.Color, _activeStroke.BaseThickness, intensity, spread);
 
-        Geometry? centerGeo = null;
-        if (total > 260)
-        {
-            centerGeo = BuildSmoothCenterGeometry(_activeStroke.RawPoints);
-            using (var hdc = _activeLaserLiveHalo.RenderOpen())
-            {
-                if (intensity > 0.01 && centerGeo != null)
-                    hdc.DrawGeometry(null, _cachedLaserOuterPen, centerGeo);
-            }
-            using (var bdc = _activeLaserLiveBody.RenderOpen())
-            {
-                if (centerGeo != null)
-                    bdc.DrawGeometry(null, _cachedLaserBodyPen, centerGeo);
-            }
-            using (var cdc = _activeLaserLiveCore.RenderOpen())
-            {
-                if (centerGeo != null)
-                    cdc.DrawGeometry(null, _cachedLaserCorePen, centerGeo);
-            }
-            return;
-        }
-
-        // 单次构建主体轮廓，光晕直接复用主体+扩边画笔，亮芯直接走轻量中心线，性能提升 3 倍以上且零弹窗切换感
-        SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: true);
-        var pts = _activeStroke.SmoothedPoints.Count >= 1 ? _activeStroke.SmoothedPoints : _activeStroke.RawPoints;
-        centerGeo = BuildSmoothCenterGeometry(pts);
+        // 单遍 O(1) 有界生成三层带笔锋闭合轮廓：光晕、主笔、白芯全部实时出锋且丝滑不卡
+        double baseW = Math.Max(1.2, _activeStroke.BaseThickness);
+        double haloScale = Math.Clamp(1.42 + spread * 0.14, 1.50, 2.05);
+        double coreScale = Math.Clamp(0.34 + (baseW - 3.0) * 0.006, 0.30, 0.42);
+        SeewoStrokeAlgorithm.BuildLaserTripleGeometries(_activeStroke, haloScale, coreScale, applyTailTaper: true);
 
         using (var hdc = _activeLaserLiveHalo.RenderOpen())
         {
-            if (intensity > 0.01)
-            {
-                if (_activeStroke.CachedGeometry != null)
-                    hdc.DrawGeometry(_cachedLaserHaloBrush, _cachedLaserHaloExpandPen, _activeStroke.CachedGeometry);
-                else if (centerGeo != null)
-                    hdc.DrawGeometry(null, _cachedLaserOuterPen, centerGeo);
-            }
+            if (intensity > 0.01 && _activeStroke.CachedLaserOuterHaloGeometry != null)
+                hdc.DrawGeometry(_cachedLaserHaloBrush, null, _activeStroke.CachedLaserOuterHaloGeometry);
         }
 
         using (var bdc = _activeLaserLiveBody.RenderOpen())
         {
             if (_activeStroke.CachedGeometry != null)
                 bdc.DrawGeometry(_cachedLaserMainBrush, null, _activeStroke.CachedGeometry);
-            else if (centerGeo != null)
-                bdc.DrawGeometry(null, _cachedLaserBodyPen, centerGeo);
         }
 
         using (var cdc = _activeLaserLiveCore.RenderOpen())
         {
-            if (centerGeo != null)
-                cdc.DrawGeometry(null, _cachedLaserCorePen, centerGeo);
+            if (_activeStroke.CachedLaserCoreGeometry != null)
+                cdc.DrawGeometry(_cachedLaserCoreBrush, null, _activeStroke.CachedLaserCoreGeometry);
         }
     }
 
@@ -3919,11 +3903,16 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        if (stroke.CachedGeometry == null)
-            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: true);
+        if (stroke.CachedLaserOuterHaloGeometry == null)
+        {
+            double baseW = Math.Max(1.2, stroke.BaseThickness);
+            double haloScale = Math.Clamp(1.42 + spread * 0.14, 1.50, 2.05);
+            double coreScale = Math.Clamp(0.34 + (baseW - 3.0) * 0.006, 0.30, 0.42);
+            SeewoStrokeAlgorithm.BuildLaserTripleGeometries(stroke, haloScale, coreScale, applyTailTaper: true);
+        }
 
-        if (stroke.CachedGeometry != null)
-            dc.DrawGeometry(_cachedLaserHaloBrush, _cachedLaserHaloExpandPen, stroke.CachedGeometry);
+        if (stroke.CachedLaserOuterHaloGeometry != null)
+            dc.DrawGeometry(_cachedLaserHaloBrush, null, stroke.CachedLaserOuterHaloGeometry);
     }
 
     private void DrawLaserStrokeBody(DrawingContext dc, InkStrokeData stroke, bool trimCoreTail, bool includeHalo = true)
@@ -3964,9 +3953,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        Geometry? coreGeo = GetUnifiedLaserCenterGeometry(stroke);
-        if (coreGeo != null)
-            dc.DrawGeometry(null, _cachedLaserCorePen, coreGeo);
+        if (stroke.CachedLaserCoreGeometry == null)
+        {
+            double baseW = Math.Max(1.2, stroke.BaseThickness);
+            double haloScale = Math.Clamp(1.42 + spread * 0.14, 1.50, 2.05);
+            double coreScale = Math.Clamp(0.34 + (baseW - 3.0) * 0.006, 0.30, 0.42);
+            SeewoStrokeAlgorithm.BuildLaserTripleGeometries(stroke, haloScale, coreScale, applyTailTaper: true);
+        }
+        if (stroke.CachedLaserCoreGeometry != null)
+            dc.DrawGeometry(_cachedLaserCoreBrush, null, stroke.CachedLaserCoreGeometry);
     }
 
     private static Geometry? BuildSmoothCenterGeometry(List<InkSamplePoint> pts)

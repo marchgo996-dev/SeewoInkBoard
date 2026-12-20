@@ -229,7 +229,7 @@ public static class SeewoStrokeAlgorithm
         return cur;
     }
 
-    private static List<InkSamplePoint> CatmullRomFit(List<InkSamplePoint> rawPts, double continuousDebouncePasses, double baseThickness = 6.5)
+    private static List<InkSamplePoint> CatmullRomFit(List<InkSamplePoint> rawPts, double continuousDebouncePasses, double baseThickness = 6.5, double? interpStepOverride = null)
     {
         int n = rawPts.Count;
         if (n == 0) return new List<InkSamplePoint>();
@@ -238,8 +238,8 @@ public static class SeewoStrokeAlgorithm
         var srcPts = SmoothPolyline(rawPts, continuousDebouncePasses);
         var result = new List<InkSamplePoint>(n * 4);
         const double alpha = 0.5;
-        double interpStep = Math.Clamp(baseThickness * 0.35, 0.25, InterpolationStep);
-        double minEmitDist = Math.Clamp(baseThickness * 0.16, 0.08, 1.15);
+        double interpStep = interpStepOverride ?? Math.Clamp(baseThickness * 0.35, 0.25, InterpolationStep);
+        double minEmitDist = interpStepOverride.HasValue ? interpStep * 0.45 : Math.Clamp(baseThickness * 0.16, 0.08, 1.15);
 
         static double Tj(double ti, Point p0, Point p1)
         {
@@ -839,6 +839,262 @@ public static class SeewoStrokeAlgorithm
             seewoFountainCaps: stroke.PenStyle == PenStyle.SeewoCalligraphy && stroke.CurveConfig.StrokeEngine == CalligraphyStrokeEngine.NewKaiti);
         stroke.CachedGeometry = geo;
         stroke.Bounds = geo?.Bounds ?? Rect.Empty;
+    }
+
+    /// <summary>
+    /// 单次遍历同时生成激光笔三层带笔锋闭合轮廓（外光晕 / 主笔 / 纯白亮芯）。
+    /// 实时书写阶段对超长点列执行 O(1) 有界抽稀并保留尾部高密度采样，保证 60fps 丝滑不卡且三层笔锋严格同源。
+    /// </summary>
+    public static void BuildLaserTripleGeometries(
+        InkStrokeData stroke,
+        double haloScale,
+        double coreScale,
+        bool applyTailTaper = true)
+    {
+        if (stroke.RawPoints.Count == 0)
+        {
+            stroke.CachedGeometry = null;
+            stroke.CachedLaserOuterHaloGeometry = null;
+            stroke.CachedLaserCoreGeometry = null;
+            stroke.CachedLaserCorePointCount = 0;
+            stroke.Bounds = Rect.Empty;
+            return;
+        }
+
+        double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
+        var cleanRaw = SanitizeEndpointNoise(stroke.RawPoints, stroke.BaseThickness);
+
+        // 实时拖动阶段 O(1) 有界抽稀：头部保留起笔、中段均匀采样至 ~85 点、尾部保留最后 24 点全分辨率
+        List<InkSamplePoint> srcRaw = cleanRaw;
+        if (!stroke.IsFinalized && cleanRaw.Count > 110)
+        {
+            int keepTail = 24;
+            int bodyEnd = cleanRaw.Count - keepTail;
+            int targetBody = 85;
+            srcRaw = new List<InkSamplePoint>(1 + targetBody + keepTail) { cleanRaw[0] };
+            double step = (double)(bodyEnd - 1) / targetBody;
+            for (int k = 1; k < targetBody; k++)
+            {
+                int idx = Math.Clamp((int)Math.Round(k * step), 1, bodyEnd - 1);
+                srcRaw.Add(cleanRaw[idx]);
+            }
+            for (int i = bodyEnd; i < cleanRaw.Count; i++)
+                srcRaw.Add(cleanRaw[i]);
+        }
+
+        double? liveStepOverride = !stroke.IsFinalized && srcRaw.Count > 36
+            ? Math.Clamp(stroke.BaseThickness * 0.55, 1.2, 4.2)
+            : null;
+        var fitted = CatmullRomFit(srcRaw, continuousDebounce, stroke.BaseThickness, liveStepOverride);
+
+        // 平滑起笔渐入（无硬阈值跳变）
+        if (fitted.Count >= 4)
+        {
+            var cum = new double[fitted.Count];
+            for (int i = 1; i < fitted.Count; i++)
+                cum[i] = cum[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
+            double totalLen = cum[^1];
+            double lenLo = Math.Max(1.0, stroke.BaseThickness * 0.8);
+            double lenHi = Math.Max(lenLo + 2.0, stroke.BaseThickness * 3.5);
+            double lenT = Math.Clamp((totalLen - lenLo) / (lenHi - lenLo), 0.0, 1.0);
+            double startBlend = lenT * lenT * (3.0 - 2.0 * lenT);
+            if (startBlend > 0.005)
+            {
+                double startTaper = Math.Min(totalLen * 0.16, Math.Max(stroke.BaseThickness * 2.4, 5.0)) * startBlend;
+                if (startTaper > 0.2)
+                {
+                    double entryFloor = 1.0 - 0.42 * startBlend;
+                    double minR = Math.Min(0.10, Math.Max(0.03, stroke.BaseThickness * 0.04));
+                    for (int i = 0; i < fitted.Count && cum[i] < startTaper; i++)
+                    {
+                        double u = cum[i] / startTaper;
+                        double smoothU = u * u * (3.0 - 2.0 * u);
+                        double factor = entryFloor + (1.0 - entryFloor) * smoothU;
+                        fitted[i] = fitted[i] with { Radius = Math.Max(minR, fitted[i].Radius * factor) };
+                    }
+                }
+            }
+        }
+
+        // 实时收笔笔锋（三层共用同一个 fitted.Radius，保证光晕/主笔/白芯同步出锋）
+        if (applyTailTaper && fitted.Count >= 3)
+            fitted = ApplyTailTaper(fitted, stroke, forceBlunt: false, shortKind: ShortStrokeKind.None);
+
+        stroke.SmoothedPoints = fitted;
+        int n = fitted.Count;
+        double baseW = Math.Max(0.6, stroke.BaseThickness);
+
+        if (n == 1)
+        {
+            var p = fitted[0].Position;
+            double r = Math.Max(fitted[0].Radius, 0.12);
+            var hGeo = new EllipseGeometry(p, r * haloScale, r * haloScale); hGeo.Freeze();
+            var bGeo = new EllipseGeometry(p, r, r); bGeo.Freeze();
+            var cGeo = new EllipseGeometry(p, Math.Max(0.05, r * coreScale), Math.Max(0.05, r * coreScale)); cGeo.Freeze();
+            stroke.CachedLaserOuterHaloGeometry = hGeo;
+            stroke.CachedGeometry = bGeo;
+            stroke.CachedLaserCoreGeometry = cGeo;
+            stroke.CachedLaserCorePointCount = 1;
+            stroke.Bounds = bGeo.Bounds;
+            return;
+        }
+
+        // 3 轮半径平滑（锁定起笔与收锋尖端）
+        var smoothR = new double[n];
+        for (int i = 0; i < n; i++) smoothR[i] = fitted[i].Radius;
+        var tmpR = new double[n];
+        for (int pass = 0; pass < 3; pass++)
+        {
+            tmpR[0] = smoothR[0];
+            tmpR[n - 1] = smoothR[n - 1];
+            for (int i = 1; i < n - 1; i++)
+                tmpR[i] = smoothR[i - 1] * 0.25 + smoothR[i] * 0.5 + smoothR[i + 1] * 0.25;
+            Array.Copy(tmpR, smoothR, n);
+            smoothR[0] = fitted[0].Radius;
+            smoothR[n - 1] = Math.Min(smoothR[n - 1], fitted[n - 1].Radius);
+            if (n >= 3)
+                smoothR[n - 2] = Math.Min(smoothR[n - 2], fitted[n - 2].Radius * 1.05);
+        }
+
+        // 单遍计算切线 + 1 轮平滑
+        var txs = new double[n];
+        var tys = new double[n];
+        for (int i = 0; i < n; i++)
+        {
+            int lo = Math.Max(0, i - 1);
+            int hi = Math.Min(n - 1, i + 1);
+            double dx = fitted[hi].Position.X - fitted[lo].Position.X;
+            double dy = fitted[hi].Position.Y - fitted[lo].Position.Y;
+            double len = Math.Sqrt(dx * dx + dy * dy);
+            if (len > 1e-4)
+            {
+                txs[i] = dx / len;
+                tys[i] = dy / len;
+            }
+            else if (i > 0)
+            {
+                txs[i] = txs[i - 1];
+                tys[i] = tys[i - 1];
+            }
+            else
+            {
+                txs[i] = 1.0;
+                tys[i] = 0.0;
+            }
+        }
+        var ntx = new double[n];
+        var nty = new double[n];
+        ntx[0] = txs[0]; nty[0] = tys[0];
+        ntx[n - 1] = txs[n - 1]; nty[n - 1] = tys[n - 1];
+        for (int i = 1; i < n - 1; i++)
+        {
+            double sx = txs[i - 1] * 0.25 + txs[i] * 0.5 + txs[i + 1] * 0.25;
+            double sy = tys[i - 1] * 0.25 + tys[i] * 0.5 + tys[i + 1] * 0.25;
+            double sl = Math.Sqrt(sx * sx + sy * sy);
+            if (sl > 1e-4) { ntx[i] = sx / sl; nty[i] = sy / sl; }
+            else { ntx[i] = txs[i]; nty[i] = tys[i]; }
+        }
+        txs = ntx;
+        tys = nty;
+
+        double bodyFloor = Math.Clamp(baseW * 0.03, 0.05, 0.22);
+        double haloFloor = Math.Clamp(baseW * 0.05, 0.08, 0.34);
+        double coreFloor = Math.Clamp(baseW * 0.015, 0.03, 0.12);
+        double tailTipFloor = Math.Min(0.06, coreFloor);
+
+        var haloL = new List<Point>(n);
+        var haloR = new List<Point>(n);
+        var bodyL = new List<Point>(n);
+        var bodyR = new List<Point>(n);
+        var coreL = new List<Point>(n);
+        var coreR = new List<Point>(n);
+
+        for (int i = 0; i < n; i++)
+        {
+            var p = fitted[i].Position;
+            double nx = -tys[i];
+            double ny = txs[i];
+            double rawR = smoothR[i];
+            bool isTailTip = i >= n - 2;
+            double rh = Math.Max(rawR * haloScale, isTailTip ? tailTipFloor * 1.4 : haloFloor);
+            double rb = Math.Max(rawR, isTailTip ? tailTipFloor : bodyFloor);
+            double rc = Math.Max(rawR * coreScale, isTailTip ? tailTipFloor * 0.6 : coreFloor);
+
+            haloL.Add(new Point(p.X + nx * rh, p.Y + ny * rh));
+            haloR.Add(new Point(p.X - nx * rh, p.Y - ny * rh));
+            bodyL.Add(new Point(p.X + nx * rb, p.Y + ny * rb));
+            bodyR.Add(new Point(p.X - nx * rb, p.Y - ny * rb));
+            coreL.Add(new Point(p.X + nx * rc, p.Y + ny * rc));
+            coreR.Add(new Point(p.X - nx * rc, p.Y - ny * rc));
+        }
+
+        Point startP = fitted[0].Position;
+        Point endP = fitted[n - 1].Position;
+        double startAngle = Math.Atan2(tys[0], txs[0]);
+        double endAngle = Math.Atan2(tys[n - 1], txs[n - 1]);
+        double srH = Math.Max(smoothR[0] * haloScale, haloFloor);
+        double erH = Math.Max(smoothR[n - 1] * haloScale, tailTipFloor * 1.4);
+        double srB = Math.Max(smoothR[0], bodyFloor);
+        double erB = Math.Max(smoothR[n - 1], tailTipFloor);
+        double srC = Math.Max(smoothR[0] * coreScale, coreFloor);
+        double erC = Math.Max(smoothR[n - 1] * coreScale, tailTipFloor * 0.6);
+
+        static Geometry BuildLaserRibbon(
+            List<Point> left, List<Point> right,
+            Point sP, Point eP,
+            double sAng, double eAng,
+            double sR, double eR,
+            double uniqueEps)
+        {
+            var poly = new List<Point>(left.Count + right.Count + 10);
+            void AddPt(Point pt)
+            {
+                if (poly.Count == 0 || Distance(pt, poly[^1]) >= uniqueEps)
+                    poly.Add(pt);
+            }
+            for (int i = 0; i < left.Count; i++) AddPt(left[i]);
+            const int capSteps = 4;
+            for (int i = 1; i < capSteps; i++)
+            {
+                double a = eAng + Math.PI / 2.0 - (Math.PI * i) / capSteps;
+                AddPt(new Point(eP.X + Math.Cos(a) * eR, eP.Y + Math.Sin(a) * eR));
+            }
+            for (int i = right.Count - 1; i >= 0; i--) AddPt(right[i]);
+            for (int i = 1; i < capSteps; i++)
+            {
+                double a = sAng - Math.PI / 2.0 - (Math.PI * i) / capSteps;
+                AddPt(new Point(sP.X + Math.Cos(a) * sR, sP.Y + Math.Sin(a) * sR));
+            }
+
+            if (poly.Count < 3)
+            {
+                var ell = new EllipseGeometry(eP, Math.Max(eR, 0.08), Math.Max(eR, 0.08));
+                ell.Freeze();
+                return ell;
+            }
+
+            var geo = new StreamGeometry { FillRule = FillRule.Nonzero };
+            using (var ctx = geo.Open())
+            {
+                int m = poly.Count;
+                ctx.BeginFigure(Midpoint(poly[m - 1], poly[0]), isFilled: true, isClosed: true);
+                for (int i = 0; i < m; i++)
+                    ctx.QuadraticBezierTo(poly[i], Midpoint(poly[i], poly[(i + 1) % m]), true, true);
+            }
+            geo.Freeze();
+            return geo;
+        }
+
+        double eps = Math.Clamp(baseW * 0.02, 0.03, 0.18);
+        var haloGeo = BuildLaserRibbon(haloL, haloR, startP, endP, startAngle, endAngle, srH, erH, eps * 1.4);
+        var bodyGeo = BuildLaserRibbon(bodyL, bodyR, startP, endP, startAngle, endAngle, srB, erB, eps);
+        var coreGeo = BuildLaserRibbon(coreL, coreR, startP, endP, startAngle, endAngle, srC, erC, eps * 0.7);
+
+        stroke.CachedLaserOuterHaloGeometry = haloGeo;
+        stroke.CachedGeometry = bodyGeo;
+        stroke.CachedLaserCoreGeometry = coreGeo;
+        stroke.CachedLaserCorePointCount = n;
+        stroke.Bounds = bodyGeo.Bounds;
     }
 
     /// <summary>
