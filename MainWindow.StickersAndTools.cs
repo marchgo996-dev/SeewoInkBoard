@@ -1890,4 +1890,90 @@ public partial class MainWindow
             ShowToast($"已绘制函数 y = {dlg.Expression}");
         }
     }
+
+    private bool _chemLabExitHooked;
+
+    private void EnsureChemLabExitHooked()
+    {
+        if (_chemLabExitHooked) return;
+        _chemLabExitHooked = true;
+        ChemLabHostService.Instance.Exited += () =>
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                ChemLabBar.Visibility = Visibility.Collapsed;
+                ToolsChemLabLabel.Text = "化学实验";
+            });
+        };
+    }
+
+    private void BtnOpenChemLab_Click(object sender, RoutedEventArgs e)
+    {
+        CloseAllPopovers();
+        if (ChemLabHostService.Instance.IsRunning)
+            StopChemLab();
+        else
+            StartChemLab("元素实验室.html");
+    }
+
+    private void StartChemLab(string entryFile)
+    {
+        EnsureChemLabExitHooked();
+        var (ok, msg) = ChemLabHostService.Instance.Start(entryFile);
+        if (!ok)
+        {
+            ShowToast(msg);
+            return;
+        }
+
+        SetWhiteboardMode(false);
+        ApplyToolMode(ToolMode.Cursor);
+        ChemLabBar.Visibility = Visibility.Visible;
+        ToolsChemLabLabel.Text = "关实验室";
+
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        WebRtcReceiverHost.EnsureWindowAboveReceiver(hwnd);
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(600).ConfigureAwait(false);
+            if (!ChemLabHostService.Instance.IsRunning) return;
+            _ = Dispatcher.BeginInvoke(() =>
+            {
+                if (ChemLabHostService.Instance.IsRunning)
+                    WebRtcReceiverHost.EnsureWindowAboveReceiver(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+            });
+        });
+
+        ShowToast("化学实验室已打开：当前为鼠标操作模式，点工具栏画笔即可在实验上直接批注");
+    }
+
+    private void StopChemLab()
+    {
+        ChemLabHostService.Instance.Stop();
+        ChemLabBar.Visibility = Visibility.Collapsed;
+        ToolsChemLabLabel.Text = "化学实验";
+        ShowToast("已关闭化学实验室");
+    }
+
+    private void BtnChemLabAnnotate_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyToolMode(ToolMode.Pen);
+        ShowToast("已切到批注模式，可在实验画面上直接书写");
+    }
+
+    private void BtnChemLabInteract_Click(object sender, RoutedEventArgs e)
+    {
+        ApplyToolMode(ToolMode.Cursor);
+        ShowToast("已切到操作模式，可点击和拖拽实验器材");
+    }
+
+    private void BtnChemLabFree_Click(object sender, RoutedEventArgs e)
+    {
+        StartChemLab("free.html");
+    }
+
+    private void BtnCloseChemLab_Click(object sender, RoutedEventArgs e)
+    {
+        StopChemLab();
+    }
 }

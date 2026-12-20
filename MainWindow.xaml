@@ -1420,6 +1420,12 @@
                                     <TextBlock Text="扫码带走" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
                                 </StackPanel>
                             </Button>
+                            <Button x:Name="BtnOpenChemLab" Height="64" Margin="3" Style="{StaticResource PillButtonStyle}" Click="BtnOpenChemLab_Click" ToolTip="打开交互式元素周期表与化学实验室（可直接在实验画面上批注）">
+                                <StackPanel HorizontalAlignment="Center">
+                                    <ic:SymbolIcon Symbol="Beaker" FontSize="20" Foreground="#FF10B981" HorizontalAlignment="Center"/>
+                                    <TextBlock x:Name="ToolsChemLabLabel" Text="化学实验" FontSize="11" HorizontalAlignment="Center" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Button>
                         </UniformGrid>
 
                         <TextBlock Text="界面与系统" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="4,8,0,4"/>
@@ -2822,6 +2828,29 @@
                         </StackPanel>
                     </StackPanel>
                 </Grid>
+            </Border>
+
+            <!-- 化学实验室悬浮快捷条（开启化学实验室时显示在右上角，支持一键切换操作/批注/自由实验/退出） -->
+            <Border x:Name="ChemLabBar"
+                    Visibility="Collapsed"
+                    Canvas.Top="14"
+                    Canvas.Right="18"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="10,5">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="18" ShadowDepth="4" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <ic:SymbolIcon Symbol="Beaker" FontSize="15" Foreground="#FF10B981" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                    <TextBlock Text="化学实验室" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <Button Content="操作" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Margin="0,0,4,0" Click="BtnChemLabInteract_Click" ToolTip="切换到鼠标操作模式，点击和拖拽实验器材"/>
+                    <Button Content="批注" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Margin="0,0,4,0" Click="BtnChemLabAnnotate_Click" ToolTip="切换到画笔模式，直接在实验画面上批注"/>
+                    <Button Content="自由实验" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Margin="0,0,6,0" Click="BtnChemLabFree_Click" ToolTip="直接跳转到自由实验台"/>
+                    <Button Content="退出实验室" Style="{StaticResource PillButtonStyle}" Foreground="#FFEF4444" FontWeight="SemiBold" Padding="8,3" FontSize="11" Click="BtnCloseChemLab_Click" ToolTip="关闭化学实验室窗口"/>
+                </StackPanel>
             </Border>
 
             <!-- 收起后的侧边醒目画笔悬浮条（紧贴左/右屏幕边缘，不遮挡桌面，可沿边上下拖动或甩到对侧，轻点即展开进入批注） -->

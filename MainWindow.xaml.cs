@@ -1215,6 +1215,7 @@ public partial class MainWindow : Window
         StopPerfMonitorSampling();
         _ = _cameraService.StopAsync();
         WebRtcReceiverHost.Instance.Stop();
+        ChemLabHostService.Instance.Stop();
         ChmlFrpService.Instance.StopAll();
         _phoneCastServer.Dispose();
         _memoryOptimizer.Dispose();
@@ -3180,7 +3181,7 @@ public partial class MainWindow : Window
         if (_wasWhiteboardBeforeCollapse)
             SetWhiteboardMode(true);
         UpdateMediaSplitLayout();
-        if (_hasPhoneCastActive && _isWebRtcDirectActive)
+        if ((_hasPhoneCastActive && _isWebRtcDirectActive) || ChemLabHostService.Instance.IsRunning)
             WebRtcReceiverHost.EnsureWindowAboveReceiver(new WindowInteropHelper(this).Handle);
         ApplyPptFlipButtonLayout();
         ApplyToolMode(_toolBeforeCollapse);

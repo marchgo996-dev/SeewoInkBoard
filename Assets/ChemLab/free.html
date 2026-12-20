@@ -1,0 +1,2880 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>自由实验台 · 元素</title><style>@font-face{font-family:"Noto Sans SC";src:url("./assets/fonts/NotoSansSC.ttf") format("truetype");font-weight:100 900;font-display:swap}
+@font-face{font-family:"Manrope";src:url("./assets/fonts/Manrope.ttf") format("truetype");font-weight:200 800;font-display:swap}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#202120;--panel:#262726;--line:#ffffff13;--text:#e7e7e2;--muted:#93968f;--subtle:#646861;--accent:#b6c9b2;--a:#b6c9b2;--u:clamp(48px,min(4.6vw,6.88vh),90px);--gap:6px;--w:calc(100vw - 112px);font:13px/1.5 "Manrope","Noto Sans SC",sans-serif;background:var(--bg);color:var(--text)}
+body{margin:0;min-width:340px}
+a{color:inherit;text-decoration:none}
+button,input{font:inherit;color:inherit}
+button{border:0;padding:0;cursor:pointer;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .18s,color .18s,border-color .18s,opacity .18s;touch-action:manipulation}
+button:hover{color:#fff;background:#ffffff06}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:1px solid var(--accent);outline-offset:4px}
+button:disabled{cursor:default;opacity:.35}
+svg{display:block;flex-shrink:0}
+i{font-style:normal;display:inline-flex;flex-shrink:0}
+b,strong{font-weight:550}
+em{font-style:normal}
+[hidden]{display:none!important}
+.iconbtn{width:32px;height:32px;border-radius:5px;color:#a3a5a4;flex-shrink:0}
+.iconbtn:hover{background:#ffffff09;color:#edeee9}
+.iconbtn svg{width:17px;height:17px}
+header{height:70px;border-bottom:1px solid var(--line);padding:0 36px;display:flex;align-items:center;justify-content:space-between;gap:32px}
+.brand{display:flex;align-items:center;gap:10px;white-space:nowrap;flex:1}
+.brand>svg{color:var(--accent)}
+.brand>b{font-size:20px;font-weight:500;letter-spacing:3px}
+.brand>span{font-size:12px;color:var(--muted);margin-left:7px;border-left:1px solid #ffffff1b;padding-left:16px;letter-spacing:1px}
+.mainnav{height:100%;display:flex;gap:30px;align-items:stretch}
+.mainnav a{display:flex;align-items:center;color:#939594;position:relative;font-size:13px;padding:0 2px}
+.mainnav a:hover{color:var(--text)}
+.mainnav a.active{color:var(--text)}
+.mainnav a.active:after{position:absolute;content:'';height:2px;background:var(--accent);left:0;right:0;bottom:0}
+.header-tools{flex:1;display:flex;justify-content:end;align-items:center;gap:8px}
+.search{width:218px;height:32px;border:1px solid #ffffff16;border-radius:5px;display:flex;align-items:center;gap:9px;padding:0 9px;position:relative;margin-right:10px}
+.search>i{color:#919392}
+.search>i svg{width:14px;height:14px}
+.search input{outline:0;border:0;background:none;width:100%;min-width:0;font-size:12px}
+.search:focus-within{border-color:#b1b3b277}
+::placeholder{color:#7b7d7c}
+kbd{font:11px "Manrope","Noto Sans SC",sans-serif;border:1px solid #ffffff14;border-radius:3px;padding:0 4px;color:#898b8a}
+#results{position:absolute;left:0;top:38px;width:265px;padding:6px;background:#2b2d2a;border:1px solid #ffffff21;box-shadow:0 12px 30px #0004;z-index:20;border-radius:7px}
+#results button{width:100%;justify-content:start;padding:8px 10px;border-radius:4px;font-size:12px}
+#results b{font-size:18px;width:30px;text-align:left}
+#results span{color:var(--muted);margin-left:auto;font-size:11px}
+#results p{padding:4px 8px;color:var(--muted)}
+.page{animation:appear .45s both}
+#tablePage{width:var(--w);max-width:1780px;margin:auto}
+.page-heading{display:flex;justify-content:space-between;align-items:center;margin:30px 0 28px}
+h1{font-size:26px;letter-spacing:.06em;line-height:1.3;font-weight:500;margin:0}
+.page-heading p{color:var(--muted);font-size:12px;letter-spacing:.02em;margin:8px 0 0}
+.table-options{display:flex;align-items:center;gap:17px}
+#only{font-size:12px;gap:9px;color:#a7a9a8;padding:5px 0}
+.switch{width:26px;height:14px;border:1px solid #ffffff26;border-radius:9px;padding:2px;display:block}
+.switch:before{content:'';width:8px;height:8px;background:#7b7d7c;border-radius:50%;display:block;transition:transform .2s,background .2s}
+[aria-pressed=true] .switch{border-color:#b7b9b880}
+[aria-pressed=true] .switch:before{transform:translateX(12px);background:var(--accent)}
+#board{display:grid;grid-template-columns:repeat(18,minmax(0,1fr));grid-template-rows:repeat(7,var(--u)) calc(var(--u)*.17) repeat(2,var(--u));gap:var(--gap);position:relative}.axis-groups{position:absolute;inset:-24px 0 auto;height:18px;display:grid;grid-template-columns:repeat(18,1fr);gap:var(--gap);pointer-events:none;color:#7d8b84;font:10px Manrope;text-align:center}.axis-periods{position:absolute;left:-27px;top:0;display:grid;grid-template-rows:repeat(7,var(--u));gap:var(--gap);pointer-events:none;color:#7d8b84;font:10px Manrope;text-align:center;align-items:center}.axis-periods span{width:16px}.axis-groups{position:absolute;inset:-24px 0 auto;height:18px;display:grid;grid-template-columns:repeat(18,1fr);gap:var(--gap);pointer-events:none;color:#7d8b84;font:10px Manrope;text-align:center}.axis-periods{position:absolute;left:-27px;top:0;display:grid;grid-template-rows:repeat(7,var(--u));gap:var(--gap);pointer-events:none;color:#7d8b84;font:10px Manrope;text-align:center;align-items:center}.axis-periods span{width:16px}
+.hero{grid-area:1/3/4/13;display:flex;align-items:center;justify-content:space-between;padding:10px 11% 18px 13%;min-width:0;position:relative}
+.element-preview{position:relative;z-index:2;min-width:185px;cursor:pointer;user-select:none}
+.preview-top{display:flex;gap:14px;font-size:11px;color:#8d8f8e;letter-spacing:.04em}
+.preview-top span+span:before{content:'·';margin-right:14px;opacity:.4}
+.preview-name{display:flex;align-items:center;gap:22px;margin:6px 0 4px}
+.preview-name strong{font:450 clamp(52px,6vw,88px)/1.2 "Manrope","Noto Sans SC",sans-serif;letter-spacing:-3px}
+.preview-name div{display:flex;flex-direction:column;gap:4px}
+.preview-name b{font-weight:400;font-size:18px}
+.preview-name span{font-size:12px;color:#999b9a;font-variant-numeric:tabular-nums}
+#previewLink{color:#b0b2b1;font-size:12px;gap:12px;padding:6px 0}
+#previewLink svg{width:15px}
+#previewLink:hover{color:var(--accent);background:none}
+#atom{width:53%;height:110%;position:absolute;right:-1%;top:-10px;pointer-events:none;opacity:.74}
+.cell,.range{position:relative;border:1px solid var(--c);border-radius:5px;background:transparent;min-width:0}
+.cell{display:flex;flex-direction:column;justify-content:center;gap:0;padding-top:5%;line-height:1;animation:assemble .75s cubic-bezier(.2,.7,.15,1) var(--d) backwards;transition:opacity .2s,background .2s,box-shadow .2s,transform .22s;isolation:isolate}
+.cell b{font:500 clamp(18px,calc(var(--u)*.325),31px)/1.07 "Manrope","Noto Sans SC",sans-serif;letter-spacing:-.04em;color:#e6e7e1}
+.cell span{font:400 clamp(10px,calc(var(--u)*.166),15px)/1.2 "Noto Sans SC","SimSun-ExtB","SimSun-ExtG",sans-serif;color:#b0b2b1;margin-top:2px}
+.cell em{font:400 clamp(8px,calc(var(--u)*.126),11px)/1.1 "Manrope","Noto Sans SC",sans-serif;color:#868887;margin-top:5px;letter-spacing:.025em}
+.cell sup{position:absolute;top:6%;left:9%;font:400 clamp(8px,calc(var(--u)*.133),12px)/1 "Manrope","Noto Sans SC",sans-serif;color:#9b9d9c}
+.cell:hover,.cell:focus-visible,.cell.hit{background:#ffffff07;transform:translateY(-2px);box-shadow:0 0 0 1px var(--c);z-index:3;opacity:1}
+.cell:hover b{color:#fff}
+.beacon{display:block;width:4px;height:4px;background:#c3c5c4;border-radius:50%}
+.cell .beacon{position:absolute;top:9%;right:9%;width:3px;height:3px}
+.cell.dim{opacity:.18}
+.range{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:5px;color:#9b9d9c;border-style:dashed;border-color:#72747366;font-size:11px;animation:appear .8s .25s backwards}
+.range span{font-size:10px;color:#a1a3a2}
+.marker{display:flex;align-items:center;justify-content:end;padding-right:15px;color:#999b9a;font-size:11px;gap:12px}
+.marker span{font-size:10px;color:#6e706f}
+.marker:before{content:'';background:#6d6f6e60;width:30px;height:1px}
+.table-footer{display:flex;align-items:center;gap:16px;border-top:1px solid var(--line);margin:22px 0 0;padding:17px 0 20px;font-size:10px;color:#7c7e7d}
+#legend{display:flex;gap:20px}
+#legend button{color:#adafae;font-size:11px;gap:7px;white-space:nowrap}
+#legend button:before{content:'';width:9px;height:9px;border:1px solid var(--c);border-radius:2px}
+#legend button.active{color:#fff}
+#legend button.active:before{background:var(--c)}
+.mass-note{margin:auto;font-size:10px}
+.lab-count{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.lab-count em{margin-right:-2px}
+.mobilehint{display:none}
+#tip{position:fixed;z-index:30;pointer-events:none;transform:translate(-50%,-100%);background:#353736;border:1px solid #97999840;border-radius:5px;padding:6px 10px;font-size:11px;box-shadow:0 3px 12px #0003}
+#tip span{color:#bfc1c0;margin-left:12px}
+#toast{position:fixed;bottom:35px;left:50%;transform:translate(-50%,15px);background:#3d3f3e;border:1px solid #989a9944;z-index:80;padding:11px 22px;border-radius:7px;color:#dbdddc;opacity:0;transition:.2s;pointer-events:none;max-width:90vw}
+#toast.show{opacity:1;transform:translate(-50%,0)}
+#catalogPage{width:calc(100% - 96px);max-width:1450px;margin:auto}
+.catalog-count{font:400 13px "Manrope","Noto Sans SC",sans-serif;color:#949695;vertical-align:middle;padding-left:12px}
+#catalogFilters{display:flex;gap:7px;align-items:center}
+#catalogFilters button{padding:7px 14px;border-radius:5px;color:#949695;font-size:12px;border:1px solid transparent}
+#catalogFilters [aria-pressed=true]{border-color:#b5b7b63b;background:#ffffff04;color:var(--text)}
+#list{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+.experiment-card{display:block;text-align:left;background:#242724;border:1px solid #ffffff0f;border-radius:7px;overflow:hidden;transition:.25s}
+.experiment-card:hover{border-color:#a8aaa955;background:#2b2d2c;transform:translateY(-2px)}
+.card-scene{width:100%;aspect-ratio:1.65;display:block;opacity:.88;transition:opacity .2s}
+.experiment-card:hover .card-scene{opacity:1}
+.card-label{padding:14px 17px 17px;border-top:1px solid #ffffff09}
+.card-label p{font-size:11px;color:#878988;margin:0 0 7px;display:flex;justify-content:space-between}
+.card-label h2{font-size:14px;font-weight:450;margin:0;color:#dadcdb}
+.card-label h2 i{float:right;color:#999b9a;font-size:18px}
+.catalog-note{color:#7b7d7c;font-size:11px;margin:22px 0 40px}
+body[data-page=lab]{height:100svh;overflow:hidden}
+body[data-page=lab] header{height:60px}
+body[data-page=lab] .mainnav{display:none}
+#room{display:flex;flex-direction:column;height:calc(100svh - 60px)}
+.lab-heading{height:51px;padding:0 28px;display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line);flex-shrink:0}
+.crumb{display:flex;gap:19px;align-items:center;font-size:13px}
+.crumb a{display:flex;align-items:center;gap:9px;color:#999b9a}
+.crumb a:hover{color:#dcdedd}
+.crumb a svg{width:15px}
+.crumb>span{color:#676968}
+.crumb strong{font-size:14px;font-weight:450}
+.lab-heading>div+div{display:flex;gap:10px;align-items:center}
+.simulation-tag{font-size:10px;padding:3px 8px;color:#a9abaa;border:1px solid #9a9c9b3b;border-radius:4px}
+.lab-layout{display:grid;grid-template-columns:238px minmax(0,1fr) 282px;flex:1;min-height:0}
+.experiment-sidebar,.record-sidebar{display:flex;flex-direction:column;background:#222421;overflow:auto;scrollbar-width:thin;scrollbar-color:#515352 transparent}
+.experiment-sidebar{border-right:1px solid var(--line);padding:21px 16px 15px}
+.sidebar-heading{font-size:11px;color:#8e908f;display:flex;align-items:center;justify-content:space-between;padding:0 4px}
+.sidebar-heading button{font-size:10px;color:#999b9a;gap:5px}
+.sidebar-heading button:hover{color:#e1e3e2;background:none}
+.sidebar-heading svg{width:14px;height:14px}
+#identity{display:flex;gap:13px;align-items:center;margin:17px 4px 22px}
+.identityTile{height:58px;width:58px;border:1px solid var(--c);border-radius:5px;display:grid;place-items:center;font:450 28px "Manrope","Noto Sans SC",sans-serif;flex-shrink:0}
+#identity .identityText{display:flex;flex-direction:column;font-size:12px;gap:2px;color:#cdcfce}
+.identityText span{color:#888a89;font-size:10px}
+.identityText strong{font-size:16px;font-weight:450}
+#related{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.related-item{border:1px solid transparent;border-radius:5px;padding:10px 9px;justify-content:start;text-align:left;font-size:11px;color:#a4a6a5;gap:10px;width:100%}
+.related-item em{font-size:10px;color:#5f6160;flex-shrink:0;font-variant-numeric:tabular-nums}
+.related-item span{flex:1}
+.related-item i{font-size:14px;opacity:0}
+.related-item[aria-current=true]{background:#ffffff04;border-color:#ffffff17;color:#dcdedd}
+.related-item[aria-current=true] em{color:#acaead}
+.related-item[aria-current=true] i{opacity:1}
+.sidebar-bottom{margin-top:auto;padding-top:30px}
+.sidebar-bottom p{font-size:10px;color:#6f7170;line-height:1.8;padding:0 4px;margin-bottom:20px}
+.steps{display:flex;justify-content:space-between;border-top:1px solid var(--line);padding:14px 2px 0}
+.steps button{color:#9b9d9c;font-size:10px;gap:6px}
+.steps button svg{width:13px}
+.bench{display:flex;flex-direction:column;min-width:0;background:#292c27;overflow:hidden;position:relative}
+.bench-toolbar{height:46px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;border-bottom:1px solid #ffffff0d;flex-shrink:0;z-index:3;background:#272a25}
+.bench-title{font-size:11px;color:#9c9e9d;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.status-dot{width:4px;height:4px;border-radius:50%;background:#afb1b0}
+.view-tools{display:flex;align-items:center;gap:2px}
+.view-tools b{width:1px;height:12px;background:#ffffff17;margin:0 5px}
+.view-tools .iconbtn{width:26px;height:26px}
+.view-tools svg{width:14px;height:14px}
+#zoomReset{font-size:10px;color:#a8aaa9;min-width:36px;height:24px}
+.view-tools button.active{color:#e6e8e7;background:#ffffff06}
+#compare{display:flex;background:#232524;border:1px solid #ffffff0b;border-radius:5px;padding:2px;gap:2px}
+#compare button{font-size:10px;padding:3px 13px;border-radius:3px;color:#868887}
+#compare [aria-pressed=true]{background:#3f4140;color:#d8dad9}
+.viewport{position:relative;flex:1;min-height:180px;overflow:hidden;isolation:isolate}
+#scene{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#scene:active{cursor:grabbing}
+#stageBadge{position:absolute;top:17px;left:20px;font-size:10px;color:#9a9c9b;letter-spacing:.06em;pointer-events:none}
+#stageBadge:before{content:'';display:inline-block;height:4px;width:4px;background:currentColor;border-radius:50%;margin-right:7px;vertical-align:middle}
+#caption{position:absolute;bottom:17px;left:7%;width:86%;font-size:12px;line-height:1.8;text-align:center;color:#c3c5c4;text-shadow:0 2px 6px #0006;pointer-events:none}
+#startFloat{position:absolute;left:50%;top:43%;transform:translate(-50%,-50%);width:52px;height:52px;background:#2e302f9c;border:1px solid #cfd1d079;border-radius:50%;backdrop-filter:blur(8px);color:#eaeceb;transition:opacity .2s,transform .2s}
+#startFloat svg{width:19px;margin-left:2px}
+#startFloat:hover{background:#484a49cf;transform:translate(-50%,-50%) scale(1.07)}
+#startFloat.off{opacity:0;pointer-events:none}
+#dropHint{position:absolute;inset:12px;display:grid;place-items:center;border:1px dashed #c6c8c796;background:#2a2c2bc9;font-size:16px;color:#e5e7e6;border-radius:5px;pointer-events:none;opacity:0;transition:opacity .2s}
+.viewport.dragover #dropHint{opacity:1}
+.view-hint{position:absolute;bottom:7px;right:12px;color:#818382;font-size:9px;opacity:0;pointer-events:none;transition:opacity .25s}
+.viewport:hover .view-hint{opacity:.8}
+#equipment{background:#282a29;border-top:1px solid var(--line);padding:12px 18px 14px}
+.equipment-heading{font-size:10px;color:#a7a9a8;display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}
+.equipment-heading span{font-size:9px;color:#747675}
+#tray{display:flex;gap:7px}
+.tool{display:flex;align-items:center;border:1px solid #ffffff12;border-radius:5px;min-width:0;flex:1;gap:9px;padding:8px 7px;color:#b9bbba;text-align:left;cursor:default;background:#ffffff02}
+.tool svg{width:26px;height:34px;color:#afb1b0}
+.tool span{font-size:10px;line-height:1.45;min-width:0}
+.tool[data-action]{cursor:grab;border-color:#9b9d9c5e}
+.tool[data-action]:hover{border-color:#ced0cfa9;background:#ced0cf07}
+.tool[data-action] em{display:block;font-size:9px;color:#939594}
+#controls{display:flex;align-items:center;gap:13px;height:66px;background:#252726;border-top:1px solid var(--line);padding:0 18px;flex-shrink:0}
+.primary{background:#c7c9c8;border-radius:4px;padding:8px 12px;font-size:11px;color:#2a2c2b;gap:7px;border:1px solid #dbdddc;min-width:96px;white-space:nowrap}
+.primary:hover{background:#d7d9d8;color:#292b2a}
+.primary svg{width:14px;height:14px}
+#seek{flex:1;min-width:20px;height:3px;accent-color:#bec0bf;cursor:pointer}
+#clock{font-size:10px;color:#929493;white-space:nowrap;font-variant-numeric:tabular-nums}
+#controls .iconbtn svg{width:15px}
+.record-sidebar{border-left:1px solid var(--line);padding:21px 21px 18px}
+.record-title{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:#c8cac9;margin-bottom:24px}
+.record-title span{font-size:9px;color:#747675;letter-spacing:1px}
+#milestones{display:flex;flex-direction:column;gap:0}
+.milestone{position:relative;display:flex;align-items:stretch;gap:12px;font-size:11px;text-align:left;justify-content:start;padding:0 0 24px;cursor:pointer;color:#7a7c7b;min-height:77px}
+.milestone:before{position:absolute;content:'';height:calc(100% - 25px);width:1px;background:#5f616052;top:24px;left:10px}
+.milestone:last-child{padding-bottom:13px}
+.milestone:last-child:before{display:none}
+.milestone .num{width:22px;height:22px;border-radius:50%;border:1px solid #797b7a47;display:grid;place-items:center;font-size:9px;flex-shrink:0;line-height:1}
+.milestone b{display:block;font-size:11px;line-height:22px;color:#9d9f9e;font-weight:400}
+.milestone p{font-size:10px;line-height:1.85;color:#7b7d7c;margin:4px 0 0}
+.milestone.current .num{border-color:#c8cac9;color:#e1e3e2}
+.milestone.current b{color:#e1e3e2}
+.milestone.current p{color:#b6b8b7}
+.milestone.done .num{background:#484a49;border-color:#717372;color:#c9cbca}
+#info{border-top:1px solid var(--line);padding-top:17px;margin-top:4px}
+#info h2{font-size:11px;font-weight:450;color:#adafae;margin:0 0 11px}
+#info .formula{font:450 clamp(11px,1.05vw,15px)/1.9 "Manrope","Noto Sans SC",sans-serif;color:#dfe1e0;margin:0 0 13px;word-spacing:2px}
+#info .condition{font-size:9px;color:#858786;margin:-10px 0 13px}
+#info .explanation{font-size:10px;line-height:1.95;color:#999b9a}
+.safety{display:flex;align-items:start;gap:8px;padding-top:14px;margin-top:auto;border-top:1px solid var(--line)}
+.safety>i{margin-top:2px;color:#8c8e8d}
+.safety svg{width:13px;height:13px}
+.safety p{font-size:9px;color:#7f8180;line-height:1.9;margin:0}
+dialog{background:#2c2e2d;color:#d1d3d2;border:1px solid #aaacab3d;border-radius:8px;width:520px;max-width:93vw;padding:26px;box-shadow:0 20px 100px #0005}
+dialog::backdrop{background:#141615bf;backdrop-filter:blur(5px)}
+.dialog-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:22px}
+.dialog-heading h2{font-size:18px;font-weight:450;margin:0}
+.sample{display:flex;align-items:center;gap:25px;margin:15px 0 25px}
+.sample-cell{position:relative;width:84px;height:100px;border:1px solid #939594;border-radius:5px;display:flex;flex-direction:column;align-items:center;justify-content:center;flex-shrink:0;padding-top:10px;line-height:1.4}
+.sample-cell sup{position:absolute;left:7px;top:6px;font-size:10px;color:#969897}
+.sample-cell b{font:28px "Manrope","Noto Sans SC",sans-serif}
+.sample-cell span{font-size:13px}
+.sample-cell em{font-size:10px;color:#8a8c8b}
+.sample-cell .beacon{position:absolute;right:7px;top:8px}
+dialog ul{padding-left:14px;line-height:2.2;font-size:12px;color:#b3b5b4}
+dialog p{font-size:11px;line-height:1.9;color:#989a99}
+@keyframes appear{from{opacity:0;transform:translateY(6px)}}
+@keyframes assemble{from{opacity:0;transform:translate3d(var(--x),var(--y),0) scale(.8)}}
+@media(min-height:1000px) and (min-width:1200px){.page-heading{margin:44px 0 30px}#tablePage{padding-top:12px}.table-footer{margin-top:28px}}
+@media(max-width:1200px){:root{--w:calc(100vw - 56px);--gap:5px}header{padding:0 24px;gap:20px}.brand>span{display:none}.mainnav{gap:22px}.hero{padding-left:9%}.mass-note{font-size:9px}.lab-layout{grid-template-columns:200px minmax(0,1fr) 244px}.experiment-sidebar{padding:18px 11px 14px}.record-sidebar{padding:20px 16px}.equipment-heading span{display:none}.tool{padding:7px 5px;gap:5px}.tool svg{width:22px}.tool span{font-size:9px}#controls{gap:7px;padding:0 12px}.primary{padding:7px 10px;min-width:87px}#clock{font-size:9px}.view-tools{gap:0}#list{grid-template-columns:repeat(3,1fr)}#catalogPage{width:calc(100% - 56px)}}
+@media(max-height:800px) and (min-width:900px){header{height:60px}.page-heading{margin:22px 0 17px}h1{font-size:22px}.page-heading p{margin-top:5px}.table-footer{margin-top:16px;padding:12px 0}.hero{padding-top:0;padding-bottom:8px}.preview-name strong{font-size:65px}.preview-top{font-size:10px}#equipment{padding:9px 14px}#controls{height:58px}.lab-heading{height:46px}.record-sidebar,.experiment-sidebar{padding-top:17px}.record-title{margin-bottom:17px}.milestone{padding-bottom:18px;min-height:69px}#info{padding-top:13px}.safety{padding-top:10px}}
+@media(max-width:950px){.lab-layout{grid-template-columns:176px minmax(0,1fr)}.record-sidebar{display:none;position:absolute;z-index:10;right:0;top:106px;bottom:0;width:280px;box-shadow:-20px 0 70px #0005}.record-sidebar.shown{display:flex}.header-tools{gap:3px}.search{width:180px;margin-right:3px}.mainnav{gap:17px}.lab-heading{padding:0 20px}#list{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:760px){:root{--u:66px;--gap:5px;--w:calc(100% - 32px)}header{height:58px;padding:0 15px;gap:10px}.brand{flex:none;gap:7px}.brand>svg{width:23px}.brand>b{font-size:18px;letter-spacing:1px}.mainnav{margin-left:auto;margin-right:auto;gap:14px}.mainnav a{font-size:11px}.header-tools{flex:none}.search{width:32px;border-color:transparent;margin:0;padding:0 7px}.search input,.search kbd{display:none}.search:focus-within{position:absolute;right:10px;width:calc(100% - 120px);height:36px;background:#292b2a;z-index:20;border-color:#808281}.search:focus-within input{display:block}#results{left:auto;right:0;width:260px}#full{display:none}.iconbtn{width:28px;height:28px}.search>i{cursor:text}.page-heading{margin:24px 0 18px;align-items:start;gap:10px}h1{font-size:23px}.page-heading p{font-size:11px}.table-options{gap:9px;margin-top:6px}#only{font-size:10px;gap:7px}#help{display:none}#tablePage{width:100%}#tablePage>.page-heading{padding:0 17px}#pan{overflow-x:auto;padding:0 16px 10px;scrollbar-width:thin;scrollbar-color:#565857 transparent}#board{width:1270px}.cell b{font-size:25px}.cell span{font-size:12px}.cell em{font-size:10px}.cell sup{font-size:9px}.hero{grid-area:1/3/4/9;padding-left:8%;padding-right:8%}#atom{right:-6%;width:55%;opacity:.67}.preview-name{gap:15px}.preview-name strong{font-size:65px}.element-preview{min-width:140px}.preview-name b{font-size:16px}.preview-top{font-size:10px}.table-footer{flex-wrap:wrap;margin:14px 17px 0;padding-top:14px;gap:11px}#legend{gap:17px}#legend button{font-size:10px}.mass-note{order:3;width:100%;margin:0;font-size:9px}.lab-count{margin-left:auto;font-size:9px}.mobilehint{display:flex;font-size:10px;color:#888a89;align-items:center;justify-content:center;gap:8px;margin:3px auto 12px}.mobilehint svg{width:13px}#catalogPage{width:calc(100% - 32px)}#catalogPage .page-heading{flex-direction:column;gap:17px}#catalogFilters{gap:2px}#catalogFilters button{padding:6px 12px;font-size:10px}#list{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.card-label{padding:10px}.card-label h2{font-size:11px}.card-label p{font-size:9px}.catalog-note{font-size:10px}body[data-page=lab]{height:auto;overflow:auto}body[data-page=lab] header{height:58px}body[data-page=lab] .brand>span{display:block;font-size:10px;padding-left:10px;margin-left:0}#room{height:auto;min-height:calc(100svh - 58px)}.lab-layout{display:flex;flex-direction:column}.lab-heading{height:48px;padding:0 14px;gap:6px}.crumb{gap:10px;font-size:10px}.crumb a{gap:4px}.crumb strong{font-size:11px}.simulation-tag{font-size:9px}.lab-heading>div+div{gap:5px}.experiment-sidebar{padding:12px 14px;border-right:0;border-bottom:1px solid var(--line);overflow:visible;display:block}.sidebar-heading,#identity,.sidebar-bottom{display:none}.list-heading{display:flex;padding:0 0 4px;font-size:10px}#related{flex-direction:row;overflow-x:auto;margin-top:5px;gap:5px;padding-bottom:2px;scrollbar-width:none}.related-item{width:auto;flex-shrink:0;font-size:10px;padding:6px 9px;gap:5px}.related-item em,.related-item i{display:none}.bench{min-height:570px;height:calc(100svh - 206px);flex:none}.bench-toolbar{padding:0 10px;height:40px;gap:7px}.bench-title{font-size:10px}.view-tools .iconbtn{width:23px}.view-tools b{margin:0 3px}#compare button{padding:3px 9px}#stageBadge{font-size:9px;top:13px;left:14px}#equipment{padding:9px 12px}.equipment-heading{font-size:10px;margin-bottom:7px}.tool{padding:7px;gap:7px}.tool svg{width:23px;height:29px}.tool span{font-size:9px}#controls{height:58px;gap:8px;padding:0 12px}#caption{font-size:11px;bottom:12px}#clock{font-size:9px}.record-sidebar{display:flex;position:static;box-shadow:none;width:auto;padding:22px 20px;border-left:0;border-top:1px solid var(--line)}.record-title{margin-bottom:18px}#milestones{flex-direction:row;gap:15px}.milestone{flex:1;padding-bottom:15px;display:block}.milestone:before{display:none}.milestone .num{margin-bottom:7px}.milestone b{font-size:11px}.milestone p{font-size:10px}.safety{margin-top:15px;padding-top:15px}#info{padding-top:17px}#info .formula{font-size:16px}#info .explanation{font-size:11px}.safety p{font-size:10px}.sample{gap:17px}dialog{padding:23px}.record-sidebar.shown{display:flex}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* Typography and category color follow the same palette as the outlines. */
+:root{--bg:#202223;--panel:#282a2b;--text:#e3e7e4;--muted:#9ca5a0;--subtle:#777f7b;--accent:#a5c3b3;--a:#a5c3b3}
+body{background:var(--bg);font-optical-sizing:auto;-webkit-font-smoothing:antialiased}
+header{background:#202223}
+.brand>b{font-family:"Noto Sans SC",sans-serif;font-weight:450}
+.brand>span{color:#a0aaa4}
+.mainnav a{font-size:12px;letter-spacing:.03em}
+h1{font-family:"Noto Sans SC",sans-serif;font-weight:450}
+.page-heading p{color:#a3aba7;margin-top:10px}
+.cell{color:var(--c);border-color:var(--c);padding-top:7%;border-radius:5px}
+.cell b,.cell span,.cell sup,.cell em{color:var(--c)}
+.cell b{font-weight:550;font-size:clamp(18px,calc(var(--u)*.35),32px)}
+.cell span{font-weight:400;margin-top:3px}
+.cell sup{font-weight:500;font-size:clamp(8px,calc(var(--u)*.137),12px)}
+.cell em{font-weight:500;font-size:clamp(8px,calc(var(--u)*.14),12px);margin-top:5px;letter-spacing:.015em;opacity:.88;font-variant-numeric:lining-nums tabular-nums}
+.cell:hover b{color:var(--c)}
+.cell:hover{background:#ffffff05;box-shadow:0 0 0 1px var(--c)}
+.cell .beacon{background:var(--c);width:3px;height:3px}
+#legend button{color:var(--c)}
+.range,.marker{color:#8fa399}
+.mass-note{color:#8a948e}
+.lab-count{color:#9ba69e}
+#atom{opacity:.8}
+.preview-name strong{font-weight:400;letter-spacing:-.05em}
+.preview-name span{font-family:"Manrope","Noto Sans SC",sans-serif;color:#adb6b0;font-size:13px}
+.preview-top{color:#8f9b94}
+.preview-name b{font-family:"Noto Sans SC",sans-serif;font-weight:400}
+#previewLink{color:#b1beb5}
+.preview-name{margin:10px 0 6px}
+.element-preview{padding-bottom:10px}
+.lab-heading{background:#202223}
+.experiment-sidebar,.record-sidebar{background:#242627}
+.bench{background:#2b2e30}
+.bench-toolbar{background:#282b2c}
+#equipment{background:#26292a}
+#controls{background:#242728}
+.sidebar-heading{color:#9ba8a0}
+.sidebar-heading button{color:#a0b2a6}
+#identity .identityText{gap:5px;color:#d2dad4}
+.identityText span{color:#9ba99f;font-size:10px}
+.identityTile{color:var(--c)}
+.related-item{color:#adb9b0;font-size:12px;padding:12px 10px}
+.related-item em{color:#77867c}
+.related-item[aria-current=true]{background:#ffffff04;color:#e0e6e1}
+.related-item[aria-current=true] em{color:#aac2b4}
+.sidebar-bottom p{color:#839088;line-height:1.95;font-size:10px}
+.steps button{color:#a4b4a8}
+.record-title{font-size:13px;color:#d3ddd5}
+.record-title span{color:#8e9e94}
+.milestone{min-height:84px;padding-bottom:25px}
+.milestone b{font-size:12px;color:#aebeb2}
+.milestone p{font-size:11px;color:#94a59a;line-height:1.95}
+.milestone.current b{color:#e0e9e2}
+.milestone.current p{color:#b8c7bd}
+.milestone .num{color:#8eaa98;border-color:#5d73674d}
+.milestone.current .num{color:#c8e0d0;border-color:#9cbdac}
+.milestone.done .num{background:#35453c;color:#c2d7c7;border-color:#6b8575}
+#info{padding-top:20px;margin-top:4px}
+#info h2{color:#b0c1b6;font-size:12px;margin-bottom:15px}
+#info .formula{font-family:"Manrope","Noto Sans SC",sans-serif;color:#d6e6dc;font-size:clamp(12px,1.05vw,16px);font-weight:500;line-height:2}
+#info .condition{color:#8faaa0;font-size:10px}
+#info .explanation{color:#abbcb0;font-size:11px;line-height:2}
+.safety p{color:#9aa99f;font-size:10px;line-height:1.9}
+.safety>i{color:#a3b7a8}
+.equipment-heading{color:#bbc9bf;font-size:11px}
+.equipment-heading span{color:#8e9c92}
+.tool{color:#c4cfc7;padding:10px 9px;border-color:#ffffff17}
+.tool svg{color:#a9beb0}
+.tool span{font-size:11px}
+.tool[data-action]{border-color:#8eaf9a67}
+.tool[data-action] em{font-size:10px;color:#98b5a3;margin-top:2px}
+.primary{background:#b3cdbc;border-color:#c2d9ca;color:#263b2e;font-weight:600}
+.primary:hover{background:#c3dccd;color:#223a2c}
+#seek{accent-color:#afccbb}
+#clock{color:#a7b9ac}
+#caption{color:#d3e0d6;font-size:13px;font-weight:400}
+#stageBadge{color:#a8beb0}
+.bench-title{color:#afc0b4}
+.status-dot{background:#a4c0af}
+.view-tools button.active{color:#cde0d3}
+#zoomReset{color:#b3c6b9}
+#startFloat{background:#30453aad;border-color:#abcbb67d;color:#d8ebe0}
+#startFloat:hover{background:#3b5948cf}
+#compare{background:#232a26;border-color:#ffffff0a}
+#compare [aria-pressed=true]{background:#3b5043;color:#d1e5d9}
+#compare button{color:#9eaea4}
+.card-label h2{color:#dce3df;font-family:"Noto Sans SC",sans-serif;font-weight:450}
+.card-label p{color:#8faaa0}
+.experiment-card{background:#26292a}
+.experiment-card:hover{background:#2b2e2e;border-color:#95b4a261}
+.simulation-tag{color:#aec7b8;border-color:#8da79544}
+#controls{height:70px}
+.structure-record h3{font-size:15px;font-weight:450;color:#d1ded4}
+.structure-record p{font-size:12px;color:#a0b2a5;line-height:1.9}
+.no-experiment{font-size:11px;color:#a2b3a7;line-height:2}
+@media(max-height:800px) and (min-width:900px){.milestone{min-height:76px;padding-bottom:18px}#info{padding-top:14px}#controls{height:60px}#info .explanation{font-size:10.5px}}
+@media(max-width:760px){.cell b{font-size:25px}.cell span{font-size:12px}.cell em{font-size:10px}.cell sup{font-size:9px}#controls{height:62px}.related-item{font-size:11px;padding:8px 10px}#caption{font-size:11px}.milestone{min-height:0}.tool{padding:8px 6px;gap:5px}.tool span{font-size:10px}.equipment-heading{font-size:10px}#info .formula{font-size:16px}.page-heading p{margin-top:8px}.search:focus-within{background:#292f2c}.bench{min-height:570px}}
+
+/* Experiment settings remain separate from the observed quantities. */
+#experimentSettings:empty{display:none}
+#experimentSettings{border-top:1px solid #ffffff12;margin:22px 4px 0;padding-top:18px}
+#experimentSettings h3{font-size:12px;font-weight:450;color:#c8d7cc;margin:0 0 15px}
+.presets{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:18px}
+.presets button{border:1px solid #ffffff16;border-radius:4px;padding:6px 2px;font-size:10px;color:#b0c4b6}
+.presets button:hover{background:#a5c3b30d;border-color:#9fbaab66}
+.setting-row{margin:15px 0}
+.setting-row>label{display:flex;justify-content:space-between;gap:7px;align-items:center;font-size:11px;color:#b6c7bb;flex-wrap:wrap}
+.range-label{display:flex;align-items:center;flex-wrap:wrap;gap:7px;justify-content:end;flex:1}
+.range-label output{font-size:10px;color:#d6e4d9;font-variant-numeric:tabular-nums}
+.range-label input{width:100%;accent-color:#afc7b8;height:3px;margin:6px 0 1px;cursor:pointer}
+.setting-row>label:has(input[type=range]){display:block}
+.setting-row>label:has(input[type=range]) .range-label{margin-top:-17px}
+.setting-row p,.settings-note{font-size:9px;line-height:1.9;color:#899b8f;margin:8px 0 0}
+.setting-row input[type=checkbox]{accent-color:#9abbab;width:15px;height:15px;margin:0}
+.setting-row select,#runSpeed{font:10px Manrope,"Noto Sans SC",sans-serif;background:#303932;border:1px solid #a1b9a43b;border-radius:4px;padding:5px 7px;color:#c3d3c8;cursor:pointer;max-width:120px}
+.unavailable{opacity:.38}
+#experimentSettings .settings-note{font-size:10px}
+.transport-options{height:34px;display:flex;align-items:center;gap:15px;border-top:1px solid #ffffff0d;padding:0 18px;background:#242728;flex-shrink:0;font-size:9px;color:#83968a}
+.transport-options label{display:flex;gap:7px;align-items:center}
+#runSpeed{padding:2px 6px;background:#2c332f;font-size:9px}
+#saveRun{font-size:10px;color:#a9c5b6}
+.transport-options>span{margin-left:auto;font-size:9px;color:#788e7f}
+#liveMetrics{position:absolute;right:17px;top:17px;width:150px;border:1px solid #a3b9ad23;background:#232b26c9;backdrop-filter:blur(6px);border-radius:5px;padding:11px 12px 8px;pointer-events:none;z-index:2}
+.metrics-label{font-size:8px;color:#8ca797;letter-spacing:.02em;margin-bottom:8px}
+.metric{margin-top:10px}
+.metric>label{font-size:9px;color:#9db5a6;display:block;margin-bottom:2px}
+.metric>b{font:500 20px/1.4 Manrope,"Noto Sans SC",sans-serif;color:#dceade;font-variant-numeric:tabular-nums}
+.metric small{font-size:10px;font-weight:400;color:#a4bcad}
+.metric:last-of-type>b{font-size:14px}
+#metricChart{width:100%;height:47px;display:block;margin-top:10px}
+#measurementNote:empty{display:none}
+#measurementNote{border-top:1px solid #ffffff12;margin-top:19px;padding-top:16px}
+#measurementNote h3,#runComparisons h3{font-size:11px;font-weight:450;color:#adc4b6;margin:0 0 9px}
+#measurementNote p{font-size:10px;line-height:1.95;color:#92a79a;margin:7px 0}
+#runComparisons{margin:18px 0}
+#runComparisons h3{display:flex;justify-content:space-between}
+#clearRuns{font-size:9px;color:#829e8d}
+.saved-run{display:flex;align-items:center;justify-content:start;width:100%;text-align:left;gap:7px;font-size:10px;color:#a9c0b1;padding:7px 0}
+.saved-run i{background:var(--run);width:5px;height:5px;border-radius:50%;display:block}
+@media(max-height:800px) and (min-width:900px){
+ #experimentSettings{margin-top:17px;padding-top:15px}
+ .setting-row{margin:14px 0}
+ #liveMetrics{width:132px;right:12px;top:12px;padding:9px 10px 6px}
+ .metric>b{font-size:18px}
+ .metric{margin-top:6px}
+ #metricChart{height:38px}
+}
+@media(max-width:1200px){.transport-options{gap:10px;padding:0 12px}.transport-options>span{display:none}#liveMetrics{width:132px;right:12px}.metric>b{font-size:18px}.metric:last-of-type>b{font-size:12px}}
+@media(max-width:760px){
+ .experiment-sidebar:has(#experimentSettings:not(:empty)){padding-bottom:5px}
+ #experimentSettings{margin:10px 0 0;padding:0;border:0}
+ #experimentSettings h3{display:none}
+ #experimentSettings:has(.presets){padding-top:10px}
+ .presets{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:5px}
+ .presets button{white-space:nowrap;padding:6px 10px}
+ .setting-row{display:inline-block;width:calc(50% - 9px);margin:11px 15px 11px 0;vertical-align:top}
+ .setting-row:nth-of-type(2n){margin-right:0}
+ .setting-row p{font-size:9px;line-height:1.8}
+ .setting-row>label{font-size:10px}
+ #experimentSettings .settings-note{margin-bottom:12px}
+ #experimentSettings:not(:has(.presets)) .setting-row{width:calc(50% - 10px);margin:8px 17px 14px 0}
+ #experimentSettings:not(:has(.presets)) .setting-row:nth-of-type(2n){margin-right:0}
+ .transport-options{height:34px;padding:0 12px}
+ #liveMetrics{right:10px;top:10px;width:119px;padding:7px 9px}
+ .metrics-label{font-size:7px;margin-bottom:4px}
+ .metric{margin-top:6px}.metric>label{font-size:8px}.metric>b{font-size:16px}.metric:last-of-type>b{font-size:11px}
+ #metricChart{height:34px;margin-top:7px}
+ #measurementNote p{font-size:11px}
+ #measurementNote h3{font-size:12px}
+ #runComparisons h3{font-size:12px}
+ .saved-run{font-size:11px}
+}
+
+@media(max-width:760px){
+ #experimentSettings{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:20px;row-gap:18px;padding:10px 0 18px!important}
+ #experimentSettings:empty{display:none}
+ #experimentSettings .presets,#experimentSettings .settings-note,#experimentSettings h3{grid-column:1/-1;margin:0}
+ #experimentSettings .setting-row,#experimentSettings:not(:has(.presets)) .setting-row{display:block;width:auto;margin:0;min-width:0}
+ .setting-row>label{min-height:20px}
+ .setting-row>label:has(input[type=range]) .range-label{margin-top:-18px}
+ .range-label input{width:100%;margin-top:12px}
+ .range-label output{font-size:10px}
+ #liveMetrics{left:12px;right:12px;top:31px;width:auto;display:flex;flex-wrap:wrap;gap:8px 12px;padding:9px 11px;background:#252e28c9}
+ #liveMetrics .metrics-label{width:100%;font-size:8px;margin:0}
+ #liveMetrics .metric{flex:1;min-width:0;margin:0}
+ #liveMetrics .metric>b{font-size:16px}
+ #liveMetrics .metric:last-of-type>b{font-size:12px}
+ #liveMetrics .metric label{font-size:8px}
+ #metricChart{display:none}
+ #stageBadge{top:10px}
+}
+@media(min-width:761px) and (max-height:740px){:root{--u:clamp(46px,min(4.6vw,6.74vh),90px)}}
+
+#longMenu{position:fixed;z-index:100;min-width:190px;background:#303635;border:1px solid #b9d7c844;border-radius:8px;box-shadow:0 16px 52px #0008;padding:7px;animation:pop .18s both}
+#longMenu .menu-title{padding:7px 9px 6px;color:#91aa9d;font-size:10px;border-bottom:1px solid #ffffff12;margin-bottom:4px}
+#longMenu button{display:flex;width:100%;justify-content:flex-start;border-radius:5px;padding:9px;color:#d5e2db;font-size:12px}
+#longMenu button:hover{background:#abcdb411;color:#fff}
+#longMenu button small{margin-left:auto;color:#8da39a}
+
+
+#longMenu{position:fixed;z-index:100;min-width:190px;background:#303635;border:1px solid #b9d7c844;border-radius:8px;box-shadow:0 16px 52px #0008;padding:7px;animation:pop .18s both}
+#longMenu .menu-title{padding:7px 9px 6px;color:#91aa9d;font-size:10px;border-bottom:1px solid #ffffff12;margin-bottom:4px}
+#longMenu button{display:flex;width:100%;justify-content:flex-start;border-radius:5px;padding:9px;color:#d5e2db;font-size:12px}
+#longMenu button:hover{background:#abcdb411;color:#fff}
+#longMenu button small{margin-left:auto;color:#8da39a}
+
+
+@view-transition{navigation:auto}
+@keyframes arrive{0%{opacity:0;transform:scale(.96) translateY(8px)}74%{opacity:1;transform:scale(1.006)}100%{transform:none}}
+@keyframes pop{0%{transform:scale(.94);opacity:.25}70%{transform:scale(1.025)}100%{transform:scale(1)}}
+@keyframes extend{0%{opacity:0;transform:translateX(-16px)}100%{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+.page,.freegrid{animation:arrive .48s both}
+.cell,.tool,.experiment-card,#stock button,.primary,#rack button,.presets button{transition:transform .42s cubic-bezier(.19,1.65,.38,1),box-shadow .25s,background .2s,border-color .2s,opacity .22s}
+.cell:hover,.cell:focus-visible{transform:translateY(-2px) scale(1.092);background:#262a2a;z-index:5}
+.tool:hover,.experiment-card:hover,#stock button:hover,.primary:hover,#rack button:hover,.presets button:hover{transform:scale(1.043)}
+#stock button:active,.cell:active,.primary:active,.tool:active,.presets button:active{transform:scale(.93)}
+#info,#milestones,.record-sidebar,#identity,.element-preview,#report{animation:extend .38s both}
+dialog[open],#liveMetrics:not([hidden]),.related-item[aria-current=true]{animation:pop .4s both}
+}
+#free{background:#202223}
+#free header{height:64px}
+#free .header-tools button,#free .modes button,#free #rewind,#free .pair button{font-size:12px;padding:8px 10px;color:#c1ccc6;border-radius:5px}
+.freegrid{display:grid;grid-template-columns:226px minmax(0,1fr) 246px;height:calc(100svh - 64px);min-height:565px}
+#free aside{padding:24px 19px;background:#242728;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#535855 transparent}
+#free h2{font-size:18px;font-weight:500;margin:0 0 15px}
+#free h3,#free summary{font-size:13px;font-weight:500;color:#bfd0c6}
+#free summary{cursor:pointer}
+#free p{color:#a3afab;line-height:1.9;font-size:12px}
+#free .shelf{border-right:1px solid var(--line)}
+#free .inspector{border-left:1px solid var(--line)}
+#stock{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:20px 0}
+#stock button{border:1px solid #d5f4e01c;color:#d3ddd6;cursor:grab;font-size:11px;flex-direction:column;gap:6px;padding:10px 3px;border-radius:6px}
+#stock button:hover{border-color:#a4c6b599}
+#stock svg{width:34px;height:42px;color:#adcbbe}
+#free label{display:block;color:#c4d3ca;font-size:12px;margin:19px 0}
+#free output{color:#c2e3d0;font-variant-numeric:tabular-nums}
+#free label output{float:right}
+#free input{accent-color:#b0cdbb;display:block;width:100%;height:4px;margin:14px 0 0}
+#free select{font:12px "Manrope","Noto Sans SC";border:1px solid #ffffff1c;background:#2c3230;color:#c7d0cb;border-radius:5px;padding:6px 9px}
+#film{margin-top:10px;width:100%}
+#worktop{display:flex;min-width:0;flex-direction:column;background:#292d2e;overflow:hidden}
+#free .modes,.runbar,#rack{display:flex;align-items:center;gap:8px;background:#272a2b;padding:12px 18px;flex-shrink:0;border-bottom:1px solid var(--line)}
+#free .modes button{border:1px solid var(--line)}
+#free .zoom{display:flex;margin-left:auto;gap:4px}
+#free .zoom button{border:none}
+#surface{position:relative;flex:1;min-height:256px}
+#desk{width:100%;height:100%;position:absolute;inset:0;cursor:grab;touch-action:none}
+#desk:active{cursor:grabbing}
+#hint,#sceneState{position:absolute;top:18px;color:#9ea8a2;font-size:11px;pointer-events:none}
+#hint{right:20px}#sceneState{left:20px;color:#bad4c8;font-size:13px}
+#rack{background:#282c2d;justify-content:center;padding:10px 16px 16px}
+#rack button{flex:1;max-width:290px;min-width:0;justify-content:flex-start;gap:15px;text-align:left;background:#ffffff02;border:1px solid var(--line);padding:14px;border-radius:7px}
+#rack b{font-size:23px;color:#92a59a}
+#rack span{font-size:12px}
+#rack small{display:block;margin-top:6px;color:#98aba0;font-size:10px}
+#rack [aria-pressed=true]{border-color:#9fbcae99;background:#b6d7c006}
+#rack [aria-pressed=true] b{color:#c7e3d3}
+.runbar{padding:20px 18px;gap:15px;white-space:nowrap}
+#free .runbar input{flex:1;margin:0;min-width:25px}
+#free #date{min-width:52px;text-align:right}
+#report{padding:14px 0 18px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+#report strong{display:block;font-size:16px;color:#cde4d6}
+#report span{display:block;color:#a7b5ad;margin-top:9px;font-size:12px}
+#free .pair{display:flex;gap:8px;margin:18px 0 26px}
+#free .pair button{border:1px solid var(--line);flex:1;padding:7px 4px}
+#free details{border-top:1px solid var(--line);padding:18px 0 0;margin-top:24px}
+#free .mainnav a{white-space:nowrap}
+#freeLink{padding:6px 10px;border:1px solid #96baa644;color:#b7d3bf;border-radius:5px;font-size:12px}
+#freeLink:hover{background:#ffffff08}
+#tablePage #previewSymbol{color:var(--c)}
+@media(max-width:1160px){
+.freegrid{grid-template-columns:183px minmax(0,1fr) 200px}
+#free aside{padding:18px 12px}
+#free .modes,.runbar,#rack{padding:11px 7px;gap:5px}
+#free .modes button,#free #rewind{padding:6px;font-size:11px}
+#rack button{gap:7px;padding:10px 6px}
+#rack small{font-size:9px}
+#stock button{font-size:10px}
+}
+@media(max-width:900px){
+.freegrid{grid-template-columns:1fr;height:auto}
+#worktop{grid-row:1;min-height:540px}
+#free #stock{display:flex;overflow:auto}
+#free #stock button{min-width:83px;flex:1}
+#free #stock svg{width:30px;height:30px}
+#free .header-tools{display:none}
+#free .shelf{padding:15px 18px}
+#free .inspector{padding:15px 18px}
+#free label{margin:15px 0}
+#rack button{font-size:10px;gap:5px}
+#rack span{font-size:10px}
+#rack b{font-size:15px}
+#rack small{font-size:8px}
+#free .modes{gap:3px}
+#free .modes button{font-size:10px;padding:7px 5px}
+#free .zoom{gap:0}
+#free #hint{font-size:9px}
+#free .runbar{flex-wrap:wrap;gap:6px}
+#free .runbar .primary{min-width:72px}
+#free .runbar select{font-size:10px;padding:4px}
+#free .runbar output{font-size:11px;min-width:39px}
+#free .runbar input{min-width:44px}
+#freeLink{font-size:10px;padding:5px}
+.mainnav{gap:10px}
+.mainnav a{font-size:10px}
+.simulation-tag{display:none}
+}
+@media(max-width:500px){#free .brand{display:none}#free .header-tools{display:flex;gap:0}#free .header-tools button{font-size:10px;padding:4px}#free .header-tools button:last-child{display:none}#free .mainnav{margin:0;gap:17px}#free .mainnav a{font-size:12px}#free #surface{min-height:245px}#free #worktop{min-height:0}#free #hint{top:12px}#free #sceneState{font-size:10px;top:12px}#free .zoom button{padding:4px}#free .modes{padding:10px 6px}.brand>span{display:none}#free .mainnav a{font-size:11px}}
+@media(max-width:370px){.mainnav{gap:5px}.mainnav a{font-size:9px}header{gap:6px;padding:0 10px}.brand>b{font-size:15px}}
+
+
+#stock button[data-tool=gasjar],#stock button[data-tool=filter],#stock button[data-tool=thermometer],#stock button[data-tool=burner]{border-color:#d7be8466}
+
+
+#stock button[data-tool=gasjar],#stock button[data-tool=filter],#stock button[data-tool=thermometer],#stock button[data-tool=burner]{border-color:#d7be8466}
+
+
+#board{margin-top:28px}
+.axis-groups{font-size:11px;color:#99aaa3;top:-25px}
+.axis-periods{left:-27px;color:#99aaa3;font-size:11px}
+#pan{overflow:visible}
+.cell{border-radius:7px}
+.cell b{font-weight:500;letter-spacing:-.035em}
+.cell sup{opacity:.86}
+.cell em{font-size:clamp(9px,calc(var(--u)*.142),12px);opacity:.82}
+.hero{padding-left:14%}
+.page-heading{padding-bottom:3px}
+#atomViews{display:flex;border:1px solid #ffffff18;border-radius:5px;gap:3px;padding:3px}
+#atomViews button{padding:4px 10px;border-radius:3px;font-size:11px;color:#9cb1a5}
+#atomViews [aria-pressed=true]{background:#b4d3c414;color:#d8eade}
+#labTools{display:flex;gap:5px;align-items:center}
+#labTools button{font-size:10px;padding:5px 9px;border:1px solid #ffffff14;border-radius:4px}
+#imageViewer{width:min(980px,95vw);padding:24px;background:#242a2b;border-color:#8bad9c44}
+#viewerCanvas{display:block;width:100%;height:min(62vh,620px);background:#2b2e30}
+#imageViewer h2{font-size:18px}
+#imageViewer p{font-size:11px}
+.context-menu{position:fixed;z-index:999;background:#303a35;border:1px solid #a3c3b34d;padding:6px;border-radius:8px;box-shadow:0 18px 65px #0008;min-width:166px;animation:pop .18s both}
+.context-menu button{display:flex;width:100%;padding:10px 12px;border-radius:4px;justify-content:start;font-size:12px;color:#cde0d3}
+.context-menu button:hover{background:#bdd7c512}
+@media(max-width:760px){#pan{padding-top:0;overflow-x:auto;padding-left:35px}.axis-periods{left:-26px}.hero{padding-left:9%}#board{margin-top:30px}#labTools button{padding:4px;font-size:9px}#atomViews button{font-size:10px;padding:3px 8px}.view-tools .iconbtn{width:22px}.bench-toolbar{flex-wrap:wrap;height:auto;min-height:45px;padding:7px}#imageViewer{padding:16px}#viewerCanvas{height:60vh}}
+
+
+#elementStory{border-top:1px solid #ffffff12;border-bottom:1px solid #ffffff12;margin:0 4px 20px;padding:14px 0}
+#elementStory summary{color:#c4d8cc;font-size:12px;cursor:pointer}
+#elementStory p{font-size:11px;line-height:1.95;color:#acbfb1;margin:10px 0}
+#elementStory small{color:#7c9283;font-size:9px}
+.stock-tabs{display:flex;gap:5px;margin-top:20px}
+.stock-tabs button{font-size:11px;color:#a5b8ad;padding:6px 10px;border:1px solid #ffffff17;border-radius:5px}
+.stock-tabs .on{border-color:#acc8b57d}
+#stock{max-height:47svh;overflow:auto;padding-right:5px;scrollbar-width:thin;scrollbar-color:#4a5c52 transparent}
+#stock button[hidden]{display:none}
+#rack{overflow-x:auto;justify-content:start}
+#rack button{min-width:144px}
+.capacity-setting{border-bottom:1px solid #ffffff12;padding-bottom:20px}
+#free .freegrid{grid-template-columns:230px minmax(0,1fr) 248px}
+#longMenu{max-height:80vh;overflow:auto;scrollbar-width:thin}
+#free label output{font-size:10px}
+#free #desk:active{cursor:grabbing}
+@media(max-width:1200px){#free .freegrid{grid-template-columns:192px minmax(0,1fr) 215px}#stock button{font-size:10px}#elementStory p{font-size:10px}}
+@media(max-width:900px){#free .freegrid{grid-template-columns:1fr}#free #stock{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));max-height:310px;overflow:auto}#free #stock button{min-width:0;font-size:10px}#rack{scrollbar-width:thin}#rack button{min-width:115px}#stock .functional-tool{min-height:71px}#longMenu button{padding:10px}}
+@media(max-width:760px){#elementStory{display:block;margin:12px 0 16px;padding:10px 0}#elementStory p{font-size:11px}.axis-groups{font-size:10px}.bench-title{display:none}#atomViews button{padding:4px 9px}.lab-heading .crumb strong{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+
+
+:root{--slide:cubic-bezier(.24,.78,.19,1);--snap:cubic-bezier(.22,.95,.28,1.18)}
+#liveMetrics:empty{display:none}
+#labTools button,#free #wideScene{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:11px;color:#bcd2c7;border:1px solid #a5c4b628;padding:6px 10px;border-radius:5px}
+#wideScene svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+#wideScene svg path{transition:translate .44s var(--snap)}
+#wideScene[aria-expanded=true] path:nth-child(1){translate:3px 3px}
+#wideScene[aria-expanded=true] path:nth-child(2){translate:-3px 3px}
+#wideScene[aria-expanded=true] path:nth-child(3){translate:-3px -3px}
+#wideScene[aria-expanded=true] path:nth-child(4){translate:3px -3px}
+#labTools button:hover,#free #wideScene:hover,#wideScene[aria-expanded=true]{background:#a9cfbd12;color:#d3e8dc;border-color:#a9cfbd60}
+#labTools button:active,#wideScene:active,.view-tools button:active,#atomViews button:active,.related-item:active{scale:.93}
+#labTools button,#wideScene,.view-tools button,#atomViews button,.related-item,#catalogFilters button,.stock-tabs button{transition:scale .3s var(--snap),color .25s,background-color .25s,border-color .25s}
+#atomViews{position:relative;isolation:isolate}
+#atomViews:before{content:'';position:absolute;z-index:-1;top:3px;bottom:3px;left:3px;width:calc(50% - 4.5px);border-radius:3px;background:#b4d3c41c;transition:translate .4s var(--snap)}
+#atomViews:has([data-mode=motion][aria-pressed=true]):before{translate:calc(100% + 3px) 0}
+#atomViews [aria-pressed=true]{background:transparent}
+#atomViews button{white-space:nowrap}
+#room .lab-layout,#free .freegrid{transition:grid-template-columns .56s var(--slide)}
+#room .lab-layout{--left:238px;--right:282px}
+#free .freegrid{--left:230px;--right:248px}
+@media(max-width:1200px){
+ #room .lab-layout{--left:200px;--right:244px}
+ #free .freegrid{--left:192px;--right:215px}
+}
+@media(min-width:761px) and (max-width:950px){
+ #room .lab-layout{--left:176px;--right:0px}
+}
+@media(min-width:761px){
+ #room .lab-layout{overflow:clip;grid-template-columns:var(--left) minmax(0,1fr) var(--right)}
+ #room.focus-scene .lab-layout{grid-template-columns:0px minmax(0,1fr) 0px}
+ .experiment-sidebar{width:var(--left);justify-self:end}
+ #room .bench{grid-area:1 / 2}
+}
+@media(min-width:951px){.record-sidebar{width:var(--right);justify-self:start}}
+@media(min-width:901px){
+ #free .freegrid{overflow:clip;grid-template-columns:var(--left) minmax(0,1fr) var(--right)}
+ #free .freegrid.focus-scene{grid-template-columns:0px minmax(0,1fr) 0px}
+ .shelf{width:var(--left);justify-self:end}
+ .inspector{width:var(--right);justify-self:start}
+}
+@media(min-width:761px) and (max-width:1080px){
+ .bench-toolbar{gap:5px;padding:0 9px}
+ .bench-title{display:none}
+ #labTools button{padding:5px 7px}
+ #free .modes{gap:4px;padding-inline:6px}
+ #free .modes button,#free #wideScene{padding:6px}
+}
+.lab-layout aside,.freegrid aside{transition:opacity .32s .08s}
+.focus-scene aside{opacity:0;pointer-events:none;transition:opacity .24s ease}
+.fold-tray{display:grid;flex-shrink:0;grid-template-rows:1fr;transition:grid-template-rows .56s var(--slide),opacity .28s}
+.fold-tray>div{min-height:0;overflow:clip}
+.focus-scene .fold-tray{grid-template-rows:0fr;opacity:0;pointer-events:none}
+html.mobile-wide,html.mobile-wide body{overflow:hidden!important}
+.mobile-wide #room,.mobile-wide .freegrid{animation:none!important;transform:none!important}
+.mobile-wide .bench,.mobile-wide #free #worktop{position:fixed;inset:0;z-index:80;min-height:0;height:100dvh;width:100%;overflow:auto}
+.mobile-gap{flex:none;grid-row:1;pointer-events:none}
+#free .modes{flex-wrap:wrap}
+@media(max-width:760px){
+ #labTools button,#free #wideScene{padding:5px 6px;font-size:10px;gap:4px}
+ #labTools #magnifyScene{display:none}
+ #wideScene svg{width:12px;height:12px}
+ .bench-toolbar{gap:4px}
+ #compare button,#atomViews button{padding:4px 6px}
+ #free .modes{gap:4px}
+}
+details{flex-shrink:0}
+details summary{display:flex;align-items:center;gap:9px;list-style:none;user-select:none}
+details summary::-webkit-details-marker{display:none}
+details summary:before{content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;rotate:-45deg;transition:rotate .36s var(--snap)}
+details[open] summary:before{rotate:45deg}
+details::details-content{interpolate-size:allow-keywords;block-size:0;opacity:0;overflow:clip;transition:block-size .42s var(--slide),opacity .24s,content-visibility .42s allow-discrete}
+details[open]::details-content{block-size:auto;opacity:1}
+#elementStory p{font-size:12px;line-height:1.85}
+#imageViewer[open]{animation:none;overflow:auto}
+#imageViewer .dialog-heading button{font-size:24px;color:#b7c9bf;width:34px;height:34px}
+.viewer-bottom{display:flex;align-items:center;justify-content:space-between;padding-top:18px;font-size:12px;color:#a1afa8}
+#imageViewer::backdrop{animation:curtain .32s both}
+#imageViewer.leaving::backdrop{animation:unveil .3s both}
+@keyframes curtain{from{opacity:0}}
+@keyframes unveil{to{opacity:0}}
+.card-scene{cursor:zoom-in}
+@media(prefers-reduced-motion:no-preference){
+ .milestone .num,.milestone p,.milestone b{transition:color .32s,background .32s,border-color .32s,scale .4s var(--snap)}
+ .milestone.current .num{scale:1.1}
+ .milestone.done:before{background:#8eb3a1;transform-origin:top;animation:trace .48s var(--slide)}
+ .related-item i,.card-label i{transition:translate .34s var(--snap)}
+ .related-item:hover i{translate:3px 0}
+ .experiment-card:hover .card-label i{translate:2px -2px}
+ .tool,.experiment-card,.related-item,#stock button{animation:unfold .43s var(--slide) var(--delay,0s) backwards}
+ .experiment-card:hover{transform:translateY(-3px) scale(1.016)}
+ .related-item[aria-current=true]{animation:unfold .32s var(--slide)}
+ #rack button[aria-pressed=true] b{animation:selectCup .36s var(--snap)}
+}
+@keyframes selectCup{from{scale:.83}}
+@keyframes trace{from{scale:1 0}}
+@keyframes unfold{from{opacity:0;translate:0 9px;scale:.975}}
+@media(prefers-reduced-motion:reduce){details::details-content,#imageViewer::backdrop{animation:none!important;transition:none!important}}
+
+#enhancedToggle[aria-pressed=true]{color:#d9f0df;border-color:#a8d2b875;background:#b1d6c51c}
+#enhancedPanel{border-top:1px solid #ffffff14;margin:22px 0 0;padding:17px 0 0}
+#enhancedPanel[hidden]{display:none}
+.enhanced-title{display:flex;align-items:center;justify-content:space-between;color:#d1e5d7;font-size:13px}
+.enhanced-title span{font-size:9px;color:#91aa9b;letter-spacing:.08em}
+.enhanced-readout{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:14px 0}
+.enhanced-readout div{border:1px solid #ffffff12;border-radius:5px;padding:8px 9px;background:#ffffff03}
+.enhanced-readout b{display:block;color:#d2e5d8;font-size:15px;font-variant-numeric:tabular-nums}
+.enhanced-readout small{display:block;color:#859b8d;font-size:9px;margin-top:3px}
+.enhanced-actions{display:flex;gap:6px;flex-wrap:wrap}
+.enhanced-actions button,.enhanced-actions select{flex:1;min-width:80px;border:1px solid #ffffff18;border-radius:4px;padding:7px 6px;color:#b9d0c0;background:#ffffff04;font-size:10px}
+.enhanced-actions button:hover{border-color:#a7cbb477;background:#b7dbc814}
+#enhancedLog{border-top:1px solid #ffffff10;margin-top:14px;padding-top:10px;max-height:120px;overflow:auto}
+#enhancedLog p{margin:6px 0;color:#8fa497;font-size:10px;line-height:1.55}
+.enhanced-note{color:#778d80!important;font-size:9px!important;line-height:1.7!important}
+@media(max-width:900px){#enhancedPanel{margin-top:14px}.enhanced-readout{grid-template-columns:repeat(4,minmax(0,1fr))}.enhanced-actions{display:grid;grid-template-columns:repeat(3,1fr)}}
+@media(max-width:500px){.enhanced-readout{grid-template-columns:1fr 1fr}.enhanced-actions{grid-template-columns:repeat(2,1fr)}}
+</style>
+<body id="free"><header><a class="brand" href="元素实验室.html"><b>元素</b><span>化学实验室</span></a><nav class="mainnav"><a href="元素实验室.html">元素周期表</a><a href="experiments.html">实验目录</a><a class="active" href="free.html">自由实验</a></nav><div class="header-tools"><button id="undo">撤销</button><button id="blank">清空实验台</button></div></header>
+<div class="freegrid">
+<aside class="shelf"><h2>器材架</h2><p>拖入台面，或点击添加到选中的烧杯。</p><div id="stock"></div>
+<label>每次取液 <output id="amount">20 mL</output><input type="range" min="1" max="50" value="20" id="dose"></label>
+<label>每次取盐 <output id="grams">0.5 g</output><input type="range" min=".1" max="2" step=".1" value=".5" id="doseSalt"></label>
+<p>酸碱溶液均为 0.10 mol/L。支持铁钉腐蚀、酸碱中和与酚酞显色。未建模的混合会提示。</p></aside>
+<section id="worktop">
+<div class="modes"><button id="demo">铁钉对照</button><button id="titrate">酸碱对照</button><button id="fresh">空白台面</button><button id="enhancedToggle" aria-pressed="false">增强模式</button><div class="zoom"><button id="minus">−</button><button id="resetView">100%</button><button id="plus">＋</button></div></div>
+<div id="surface"><canvas id="desk" aria-label="自由实验台，拖动烧杯可以调整位置，双击放大"></canvas><span id="hint">拖动烧杯调整位置　双击放大</span><span id="sceneState"></span></div>
+<div id="rack"></div>
+<div class="runbar"><button class="primary" id="go">开始观察</button><select id="pace" aria-label="模拟速度"><option value=".25">每天 4 秒</option><option value="1" selected>每天 1 秒</option><option value="4">每天 0.25 秒</option></select><input type="range" id="days" min="0" max="30" step=".01" value="0" aria-label="模拟天数"><output id="date">0.0 天</output><button id="rewind">回到起点</button></div>
+</section>
+<aside class="inspector"><h2 id="selected"></h2><div id="report"></div>
+<div id="ironControls"><label>氧气体积分数 <output id="oValue"></output><input type="range" min="0" max="100" value="21" id="o2"></label>
+<label>环境温度 <output id="tempValue"></output><input type="range" min="5" max="45" value="25" id="roomTemp"></label>
+<label>铁钉表面<select id="film"><option value="bare">裸露铁</option><option value="oil">完整油膜</option><option value="paint">完整涂漆</option></select></label></div>
+<div class="pair"><button id="duplicate">复制条件</button><button id="remove">移走烧杯</button></div>
+<h3>观察笔记</h3><p id="observation"></p>
+<details open><summary>模型边界</summary><p id="scope"></p></details>
+</aside></div>
+<div id="longMenu" hidden role="menu"><div class="menu-title">实验台操作</div><div id="menuItems"></div></div><div id="toast" role="status"></div><script>const $=q=>document.querySelector(q),$$=q=>[...document.querySelectorAll(q)]
+const {sin,cos,PI,max,min,pow,abs,sqrt}=Math,T=2*PI
+const rnd=i=>{let v=sin(i*714.327+11.52)*43758.54;return v-Math.floor(v)}
+const clamp=x=>max(0,min(1,x)),phase=(x,a,b)=>clamp((x-a)/(b-a)),smooth=(x,a,b)=>{let v=phase(x,a,b);return v*v*(3-2*v)}
+const mix=(a,b,t)=>a+(b-a)*t
+let ctx
+function fit(canvas,w,h){
+ let d=min(window.devicePixelRatio||1,2),W=Math.round(canvas.clientWidth*d),H=Math.round(canvas.clientHeight*d)
+ if(!W||!H)return false
+ if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H}
+ ctx=canvas.getContext('2d')
+ ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,W,H)
+ const k=min(W/w,H/h)
+ ctx.setTransform(k,0,0,k,W/2,H/2)
+ ctx.lineJoin=ctx.lineCap='round'
+ return true
+}
+function stops(g,c){c.forEach((v,i)=>Array.isArray(v)?g.addColorStop(...v):g.addColorStop(i/(c.length-1),v));return g}
+function linear(x,y,u,v,...c){return stops(ctx.createLinearGradient(x,y,u,v),c)}
+function radial(x,y,r,...c){return stops(ctx.createRadialGradient(x,y,0,x,y,r),c)}
+function paint(f,s,w=1){if(f){ctx.fillStyle=f;ctx.fill()}if(s){ctx.lineWidth=w;ctx.strokeStyle=s;ctx.stroke()}}
+function oval(x,y,r,h,f,s,w=1){ctx.beginPath();ctx.ellipse(x,y,max(r,0),max(0,h),0,0,T);paint(f,s,w)}
+function circle(x,y,r,f,s,w=1){oval(x,y,r,r,f,s,w)}
+function rect(x,y,w,h,f,r=0,s,l){ctx.beginPath();ctx.roundRect(x,y,w,h,r);paint(f,s,l)}
+function line(x,y,u,v,f,w=1){ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(u,v);paint(null,f,w)}
+function path(d,f,s,w=1){let p=new Path2D(d);if(f){ctx.fillStyle=f;ctx.fill(p)}if(s){ctx.strokeStyle=s;ctx.lineWidth=w;ctx.stroke(p)}return p}
+function glow(x,y,r,c,a=1,h=1){ctx.save();ctx.translate(x,y);ctx.scale(1,h);ctx.globalAlpha*=clamp(a);ctx.globalCompositeOperation='lighter';circle(0,0,r,radial(0,0,r,c,[.42,c+'52'],c+'00'));ctx.restore()}
+function label(t,x,y,size,color='#bddeef',align='center'){ctx.fillStyle=color;ctx.font='500 '+size+'px "Manrope","Noto Sans SC"';ctx.textAlign=align;ctx.fillText(t,x,y)}
+function sky(){
+ const el=$('#stars')
+ if(!fit(el,innerWidth,innerHeight))return
+ for(let i=0;i<530;i++)circle((rnd(i)-.5)*innerWidth,(rnd(i+786)-.5)*innerHeight,rnd(i+120)*.84+.12,'rgba(151,202,255,'+rnd(i+590)*.33+')')
+}
+const metal=[['#e9ffff','#87fff8','#1fbbc8','#065581','#071c41','#2793b1'],['#ffffff','#eefaff','#b1cce3','#50678b','#12213e','#749dbb'],['#fff2d6','#ffc780','#ff8845','#a13621','#401b29','#df733d'],['#e1eeff','#7696c9','#425679','#1b2b4a','#050a1b','#485b7a']]
+function sphere(x,y,r,m){
+ let a=metal[m]
+ circle(x,y,r,stops(ctx.createRadialGradient(x-r*.35,y-r*.46,r*.01,x,y,r),[a[0],[.22,a[1]],[.52,a[2]],[.72,a[3]],[.93,a[4]],a[5]]))
+ oval(x-r*.34,y-r*.49,r*.22,r*.12,'#ffffffaa')
+ circle(x-r*.17,y-r*.6,r*.054,'white')
+ ctx.beginPath();ctx.arc(x,y,r*.92,.29,1.21);paint(null,'#ffffff60',r*.045)
+}
+function nucleus(t,rad){
+ let arr=[]
+ for(let i=0;i<26;i++){
+ const y=1-2*(i+.5)/26,k=sqrt(1-y*y),x=k*cos(i*2.4+t),z=k*sin(i*2.4+t)
+ arr.push([x*.91+y*.41,y*.91-x*.41,z,[0,1,0,3,1,0,2,3,1,0,1,3,0][i%13]])
+ }
+ arr.sort((a,b)=>a[2]-b[2]).forEach(([x,y,z,m])=>sphere(x*rad,y*rad,rad*(.437+.06*z),m))
+}
+function hero(t){
+ if(!fit($('#atom'),460,260))return
+ let k=.12+.88*(1-pow(1-clamp(t/1.26),4))
+ ctx.scale(k,k);ctx.globalAlpha=k
+ glow(0,0,180,'#1679b4',.43,.68);glow(0,0,100,'#1cc8d8',.36)
+ for(let i=0;i<154;i++)circle(197*(2*rnd(i)-1),104*(2*rnd(i+399)-1),.3+1.05*rnd(3*i),'rgba(144,225,255,'+(.35+.3*sin(t+i))+')')
+ const tracks=[[181,.25,-.35,'#58efff',.89],[137,.41,.69,'#65b6ff',3.3],[126,.37,-.98,'#67f7ea',4.8],[154,.34,.12,'#fdb673',2.4]]
+ function arcs(front){
+ tracks.forEach(([a,b,ang,c,offset],i)=>{
+ ctx.save();ctx.rotate(ang+.09*sin(t*.4+i));let p=(t*(.53+.12*i)+offset)%T
+ ctx.beginPath();ctx.ellipse(0,0,a,a*b,0,front?0:PI,front?PI:T);paint(null,c+(front?'ac':'63'),front?1.23:.86)
+ for(let j=0;j<52;j++){
+ const u=p-.035*j,x=a*cos(u),y=a*b*sin(u)
+ if((y>=0)!==front)continue
+ ctx.save();ctx.globalAlpha*=1-j/52;line(x,y,a*cos(u-.036),a*b*sin(u-.036),c,2.4-j*.032);ctx.restore()
+ }
+ if((sin(p)>=0)===front){
+ let x=a*cos(p),y=a*b*sin(p)
+ glow(x,y,25,c,.85);glow(x,y,47,c,.55,.045);circle(x,y,5.6,c);circle(x,y,4.2,'#fff')
+ }
+ ctx.restore()
+ })
+ }
+ arcs(false);nucleus(t*.21,36);arcs(true)
+}
+function orbitShells(e,t){
+ const a=e.shells
+ glow(0,0,245,'#1756af',.33)
+ const r=195/(a.length+1)
+ a.forEach((n,j)=>{
+ const R=(j+2)*r
+ circle(0,0,R,null,e.color+'5c',1.25)
+ for(let i=0;i<n;i++){
+ let ang=i*T/n+t*.42/(1+.38*j)+j*.76,x=R*cos(ang),y=R*sin(ang)
+ glow(x,y,14,e.color,.48);circle(x,y,4.5,e.color);circle(x-1,y-1,2,'white')
+ }
+ })
+ let rad=min(44,r*1.35)
+ glow(0,0,rad*2,e.color,.32);circle(0,0,rad,radial(-12,-14,rad*1.7,'#40627f','#0d192c','#102e48'),e.color)
+ label('+'+e.z,0,6,e.z>=100?17:20,'white')
+}
+
+const steel=(x,w)=>linear(x,0,x+w,0,'#253445','#a0b6cc','#f6ffff','#7e96a8','#314156','#1a283a','#afcadf')
+function glass(x,w){
+ return linear(x,0,x+w,0,'#cef7ff85',[.018,'#438eb349'],[.048,'#d5fcff22'],[.094,'#edffff50'],[.13,'#e1f9ff14'],[.26,'#d3faff06'],[.59,'#9eeaff04'],[.76,'#14386715'],[.87,'#a9eaff1a'],[.92,'#e6ffff3a'],[.952,'#97b7ff19'],[.985,'#4e839e63'],'#e1ffff98')
+}
+function laboratory(c){
+ rect(-1800,-800,3600,1800,radial(0,-30,460,'#1b3853','#0b1b30','#050b16'))
+ glow(0,55,315,'#154666',.35)
+ for(let i=0;i<56;i++)circle(rnd(i)*850-425,rnd(i+56)*390-280,rnd(i+320)*1.4,'#bbdfff29')
+ rect(-1400,110,2800,550,linear(0,110,0,239,'#132a40','#152e46','#071426','#050d18'))
+ glow(0,133,390,'#1a5778',.44,.16)
+ glow(0,172,185,c,.2,.27)
+ oval(0,174,208,30,radial(0,173,209,'#000917c9','#040a1988','#04112400'))
+}
+function reflection(r,y,c='#66bef4'){
+ glow(0,y+15,r*1.35,c,.28,.14)
+ for(let sign of [-1,1]){
+ const x=sign*r*.86
+ rect(x-7,y+5,15,63,linear(x,y,x,y+66,'#9adcff4a','#c8edff00'))
+ line(x-sign*4,y+6,x-sign*7,y+46,linear(x,y,x,y+44,'#b7efff65','#90d2ff00'),2)
+ }
+}
+function rim(x,y,r,h,front=false){
+ const grad=linear(x-r,0,x+r,0,'#edffff','#76a9cf','#e1fbff','#7e9fbd','#d8f8ff','#547991','#fbffff')
+ ctx.beginPath();ctx.ellipse(x,y,r,h,0,front?0:PI,front?PI:T)
+ paint(null,'#77b6d666',7);paint(null,grad,2.4)
+ ctx.beginPath();ctx.ellipse(x,y-2,r-2,h,0,front?0:PI,front?PI:T);paint(null,'#ecffffac',1)
+}
+function edge(r,top,bot){
+ const light=linear(0,top,0,bot,'#f4ffff12','#e6ffff61','#b8eaff19','#e0fbff33')
+ for(let [x,w] of [[-.86,.034],[-.76,.012],[.81,.02],[.95,.009]])rect(r*x,top,r*w,bot-top,light,3)
+ line(-r+2,top+15,-r+2,bot-20,'#e1ffff82',1)
+}
+function finishBase(r){
+ oval(0,161,r-2,16,'#9ae4ff0e','#cdf7ff8e',1.6)
+ oval(0,158,r-5,14,null,'#bde6ff38',3)
+ ctx.beginPath();ctx.ellipse(0,162,r-3,13,0,.18,PI-.24);paint(null,'#c3edff8f',3)
+}
+function fillLiquid(r,y,c,opacity=.65){
+ ctx.save()
+ ctx.globalAlpha*=opacity
+ path('M'+(-r)+' '+y+' L'+(-r)+' 151 C'+(-r)+' 174 '+r+' 174 '+r+' 151 V'+y+' Z',linear(-r,0,r,0,'#cff9ff',c,c,'#205883',c))
+ ctx.restore()
+ oval(0,y,r,13,c+'70','#d1f9ffaf',1.2)
+ oval(0,y+2,r-.5,12,null,'#ddffff43',2)
+}
+const jarPath='M-68 -144 L-68 -112 C-68 -87 -128 -106 -128 -58 L-128 151 Q-128 167 -113 170 C-75 182 75 182 113 170 Q128 167 128 151 L128 -58 C128 -106 68 -87 68 -112 L68 -144'
+function jar(front,water){
+ if(!front){
+ reflection(125,167)
+ path(jarPath,'#85cfff09','#bde8ff69',1.8)
+ oval(0,-143,70,10,'#b3ecff12')
+ rim(0,-144,74,10)
+ oval(0,-61,127,15,null,'#bfeaff27')
+ oval(0,153,126,16,'#3052674f','#d8f5ff87',1)
+ if(water)fillLiquid(123,124,'#459acf',.45)
+ }else{
+ path(jarPath,glass(-128,256),'#bdf6ff6a',1.2)
+ path('M-68 -144V-111Q0 -95 68 -111V-144Q0 -126 -68 -144',glass(-68,136),'#afdbf965')
+ edge(128,-60,152)
+ path('M-116 -50 C-116 -98 -60 -69 -60 -113 L-60 -131',null,'#ebffff75',5)
+ path('M-103 -59 Q-102 -76 -80 -80',null,'#ffffffd6',2)
+ path('M111 -53 C111 -83 58 -78 58 -109',null,'#acdbff69',4)
+ rim(0,-140,74,10,true);rim(0,-145,74,10,true)
+ finishBase(128)
+ }
+}
+const cupPath='M-151 -127 Q-124 -115 -124 -91 V148 Q-124 166 -112 170 C-67 183 67 183 112 170 Q124 166 124 148 V-110 L131 -122'
+function cup(front,marks=true){
+ if(!front){
+ reflection(121,168)
+ path(cupPath,'#95dfff09','#a9e3ffb3',1.6)
+ oval(0,-122,130,14,'#c5f5ff09')
+ path('M-151 -127 Q-120 -123 -101 -132 C-39 -142 128 -137 131 -122',null,'#b0daebad',3)
+ oval(0,149,121,16,'#27496950','#c2e8ff6b',1.8)
+ }else{
+ path(cupPath,glass(-124,248),'#ebffff66',1)
+ path('M-151 -127 Q-128 -125 -109 -115 C-34 -101 126 -107 131 -122',null,'#c6f3ffbd',4)
+ path('M-151 -129 Q-128 -127 -109 -117 C-34 -103 126 -109 131 -124',null,'#fbffffcc',1)
+ edge(124,-99,145);finishBase(124)
+ if(marks)for(let k=0;k<21;k++){
+ let y=136-k*11
+ line(57,y,57+(k%5?11:23),y-1,'#f4ffffb3',k%5?1.2:2)
+ if(!(k%5))label(k*10+50,51,y+4,12,'#f0ffffbe','right')
+ }
+ }
+}
+function bubble(x,y,r){
+ circle(x,y,r,radial(x,y,r,'#c5faff0a','#2c759029','#bfeaff6b'),'#e2ffff9b',.7)
+ circle(x-r*.35,y-r*.38,r*.225,'#fff')
+}
+function fizz(x,y,top,t,count=50,w=40){
+ for(let j=0;j<count;j++){
+ const a=(t*(.35+.46*rnd(j))+rnd(j+83))%1
+ let xx=x+(rnd(j+18)-.5)*w+5*sin(9*a+12*j)
+ bubble(xx,mix(y,top,a*a*.5+a*.5),(.8+3.5*rnd(j+90))*(.7+.5*a))
+ }
+}
+function drawScene(l,t,e,clock){
+ if(!fit($('#scene'),580,520))return
+ ctx.translate(0,-9)
+ if(!l){shellsView(e,clock);return}
+ laboratory(l.tint)
+ if(['iron','phos','sulfur','coal','splint','mg','candle'].includes(l.id))combustion(l,t)
+ else if(l.id==='water')electrolysis(t)
+ else solution(l,t)
+}
+
+function flame(x,y,t,k,blue=false){
+ if(k<=0)return
+ ctx.save();ctx.translate(x,y);ctx.scale(k,k)
+ let col=blue?(air?'#75beff':'#6335ff'):'#ff9226'
+ glow(0,-29,81,col,blue?.55:.7);glow(0,-25,40,col,.7,1.5)
+ ctx.globalCompositeOperation='lighter'
+ ctx.globalAlpha=blue?(air?.17:.34):.53
+ for(let i=0;i<13;i++){
+ let u=t*6+i*45,h=-(50+25*rnd(i)+11*sin(u)),x=sin(u)*11,b=5+11*rnd(i+32),a=sin(21*i)*13
+ ctx.beginPath();ctx.moveTo(a,0);ctx.bezierCurveTo(a-b*2,-8,x+4,h*.58,x+a*.4,h);ctx.bezierCurveTo(x-3,h*.6,a+2*b,-3,a,0)
+ paint(linear(0,h,0,0,blue?'#a686ff00':'#ff590000',col+'53',blue?'#174aff82':'#ffce5464'))
+ }
+ glow(0,-4,18,blue?'#307aff':'#ffff8b',.63);ctx.restore()
+}
+function smoke(x,y,t,n,size,a){
+ ctx.save()
+ for(let j=0;j<n;j++){
+ let p=(t*.26+rnd(j))%1,r=size*(.35+p*.85),u=x+(rnd(j+15)-.5)*size*2*p+sin(j*3+p*5)*17*p,v=y-p*size*2.7
+ ctx.globalAlpha=a*(1-p)*.6
+ circle(u,v,r,radial(u,v,r,'#eff7ff','#d7edff61','#aacaff00'))
+ }
+ ctx.restore()
+}
+function sparks(x,y,t,k){
+ if(k<=0)return
+ ctx.save();ctx.globalCompositeOperation='lighter'
+ for(let i=0;i<105;i++){
+ let p=(t*(.97+rnd(i))+rnd(i+50))%1,u=rnd(i+18)*T,s=55+rnd(i+80)*105,dx=s*cos(u),dy=s*sin(u)
+ let X=x+dx*p,Y=y+dy*p+105*p*p
+ if(abs(X)>118||Y>124||Y< -83&&abs(X)>54)continue
+ ctx.globalAlpha=k*(1-p*.77);let r=.8+rnd(i)*1.3
+ line(X,Y,X-dx*.09,Y-(dy+210*p)*.09,linear(X,Y,X-dx*.09,Y-(dy+210*p)*.09,'#fff695','#ff7111','#ff350000'),r)
+ circle(X,Y,r*.83,'#fff7c0');glow(X,Y,r*4.5,'#ff630d',.76)
+ }
+ ctx.restore()
+ glow(x,y,128,'#ff600d',k*.8);glow(x,y,51,'#ffae22',k)
+ glow(x,y,18,'#fffcd6',k);glow(x,y,100,'#ffb74c',.85*k,.035)
+}
+function combustion(l,t){
+ let id=l.id,k=smooth(t,1.65,2.9)*(1-smooth(t,7.3,8.75)),p=smooth(t,2,8.5),y=mix(-158,38,smooth(t,.1,2.6))
+ if(id==='mg'){
+ oval(0,164,119,23,linear(0,146,0,185,'#1b3853','#80a8bd','#203853'),'#b9dbe9')
+ oval(0,160,119,21,linear(0,136,0,194,'#364661','#c4d7e3','#11273d'),'#daeaff')
+ for(let j=0;j<90*p;j++)circle(52*(rnd(j)-.5),155+10*rnd(j+18),rnd(j+81)*4,'#e3edf6')
+ for(let s of [-1,1]){
+ let d='M-340 '+(-155+s*27)+' L-159 -101 Q-127 '+(-84+s*46)+' -63 -53 L-40 '+(-48+s*5)
+ path(d,null,'#182a3d',15);path(d,null,'#869bb2',12);path(d,null,'#e5eefa',3)
+ }
+ sphere(-159,-101,10,3)
+ let x=57-86*p,b=39-69*p
+ line(-41,-48,x,b,'#7c8392',12);line(-41,-50,x,b-2,'#f2ffff',6)
+ smoke(x,b,t,42,66,k*.57)
+ glow(x,b,200,'#99c3ff',k);glow(x,b,90,'#ecffff',k);glow(x,b,45,'#ffffff',k);glow(x,b,250,'#d7f0ff',k*.8,.02)
+ for(let j=0;j<21;j++)circle(x+(rnd(j)-.5)*23,b+((rnd(j+97)+t*.65)%1)*(153-b),2,'rgba(255,255,255,'+k+')')
+ return
+ }
+ if(id==='candle'){
+ cup(false,false)
+ for(let i=0;i<2;i++){
+ let x=i?51:-51,h=i?12:94,off=i?7.2:4.7
+ rect(x-23,h,46,153-h,linear(x-23,0,x+23,0,'#838da9','#fff6e6','#d4d7dd','#83879d'),6)
+ oval(x,h,23,6,'#ffeac9');line(x,h,x,h-11,'#181f2c',3)
+ flame(x,h-9,t+i,.94*(1-smooth(t,off-.47,off)))
+ smoke(x,h-12,t,19,29,smooth(t,off,off+.24)*(1-smooth(t,off+.5,off+2)))
+ }
+ cup(true,false)
+ ctx.save();ctx.translate(133,-168);ctx.rotate(-.08-.98*smooth(t,.75,3.8)+.94*smooth(t,7.4,9.3));ctx.scale(.5,.5);ctx.translate(0,40);cup(false,false);cup(true,false);label('CO₂',0,40,52);ctx.restore()
+ ctx.save();ctx.globalAlpha=smooth(t,1.2,3)*(1-smooth(t,6.8,8.5));ctx.setLineDash([6,9]);ctx.lineDashOffset=-t*36
+ path('M60 -145 Q-28 -121 -4 95',null,'#b3edffbb',2);ctx.setLineDash([]);path('M-12 84 L-4 98 L3 82',null,'#c7f5ff',2);ctx.restore()
+ return
+ }
+ jar(false,['iron','sulfur','phos'].includes(id))
+ if(id==='iron'){
+ if(air)p=0
+ const end=1-.69*p,xx=18*cos(end*7*T),yy=y-106+106*end
+ line(18,-320,18,y-106,'#a4acbf',4)
+ for(let i=1;i<=280*end;i++){
+ let a=i/280,b=(i-1)/280
+ line(18*cos(7*T*a),y-106+106*a,18*cos(7*T*b),y-106+106*b,cos(7*T*a)>.55?'#aab2c3':sin(7*T*a)>0?'#d8ecff':'#4c5869',3.3)
+ }
+ if(t<2.65){line(xx,yy,xx+9,yy+22,'#ba8144',4);flame(xx+9,yy+20,t,.36)}
+ if(air)glow(xx,yy,22,"#ff5612",1-smooth(t,2.2,4.1));else sparks(xx,yy,t,k)
+ for(let j=0;j<72*p;j++){
+ let x=(rnd(j)-.5)*106
+ oval(x,154+rnd(j+16)*8,rnd(j+77)*6+2,3,'#0a111c','#47505c',.6)
+ }
+ if(id==='iron'&&p>.12){
+  ctx.save();ctx.globalAlpha=smooth(p,.12,.42)
+  for(let j=0;j<44;j++){let x=(rnd(j+140)-.5)*94,y=151+rnd(j+220)*10;circle(x,y,1.4+rnd(j+260)*3,'#17232d','#66717a',.55)}
+  label('黑色 Fe₃O₄ 固体',0,205,11,'#b5c7ca');ctx.restore()
+ }
+ if(id==='phos'&&p>.18){
+  ctx.save();ctx.globalAlpha=smooth(p,.18,.52)
+  for(let j=0;j<54;j++){let x=(rnd(j+340)-.5)*102,y=151+rnd(j+390)*9;circle(x,y,1.2+rnd(j+410)*2.4,'#e8edf0','#aeb8c1',.45)}
+  label('白色固体 P₂O₅（教材常用表示）',0,205,11,'#dbe7eb');ctx.restore()
+ }
+ glow(0,128,95,'#ff7b12',air?0:k*.61,.18)
+ }else if(id==='splint'){
+ line(15,-300,0,y,'#b17b42',12);line(12,-300,-3,y,'#e8c799',4)
+ line(1,y-22,0,y,'#4b3533',11);glow(0,y,16,'#ff6c14',air?1-smooth(t,2,5):1)
+ flame(1,y+3,t,air?0:k)
+ }else{
+ rect(-36,-335,7,335+y,steel(-36,7),2)
+ path('M-36 '+y+'q30 52 72 0Z',linear(0,y,0,y+26,'#d3e2ef','#526375','#122133','#8aa1b8'))
+ oval(0,y,36,9,'#303a40','#dfecfa',2)
+ let color=id==='sulfur'?'#ffcd37':id==='coal'?'#171621':'#ad4330'
+ for(let j=0;j<60;j++){
+ let a=(rnd(j)-.5)*43,b=y-2-(1-abs(a)/28)*rnd(j+76)*13
+ circle(a,b,6*(1-p)+.35,color,j%3===0?'#e7ebff30':'#08020139',.8)
+ }
+ if(id==='coal'){
+ glow(0,y-9,24,'#ff5b10',1-p);glow(0,y-5,120,'#ffc177',k);glow(0,y-9,54,'#ffffff',k);glow(0,y-10,32,'#ffffff',k)
+ }else flame(0,y,t,air?.09*(1-p)+k*.54:.25*(1-p)+k*1.12,id==='sulfur')
+ if(id==='phos'){
+ ctx.save();ctx.clip(new Path2D(jarPath))
+ smoke(0,y,t,93,76,p*.84);ctx.globalAlpha=p*.81;rect(-133,-130,266,255,linear(0,-131,0,126,'#d6eeff5b','#eef3ff','#c6d9ebd9'));ctx.restore()
+ }
+ }
+ jar(true)
+}
+
+function electrolysis(t){
+ let p=smooth(t,1.3,10.5)
+ reflection(170,165)
+ rect(-172,140,344,43,linear(0,140,0,180,'#7892ac','#344660','#0b1528','#203147'),14)
+ rect(-85,92,170,28,glass(-84,168),8,'#93b8d2',1.8)
+ rect(-11,-52,22,161,glass(-11,22),4,'#a4cee6')
+ 
+ path('M-11 -46 Q-51 -65 -51 -103 V-149 H51 V-103 Q51 -65 11 -46',glass(-51,102),'#c4e6f4a8',2)
+ rim(0,-149,51,7);rim(0,-149,51,7,true)
+ rect(-10,-49,20,154,'#73ccff42')
+ let level=-58-82*p
+ ctx.save();ctx.clip(new Path2D('M-11 -46 Q-51 -65 -51 -103 V-149 H51 V-103 Q51 -65 11 -46'))
+ rect(-51,level,102,112,'#65caff52');oval(0,level,51,6,'#89d4ff91');ctx.restore()
+ for(let s of [-1,1]){
+ ctx.save();ctx.translate(s*100,0)
+ let h=-141+(s<0?182:91)*p
+ rect(-29,-147,58,287,'#2441556b',8,'#c7e9ffad',2)
+ rect(-10,-209,20,64,glass(-10,20),4,'#b4dffe')
+ rect(-23,-188,46,16,steel(-23,46),4);rect(-10,-193,20,26,'#237a9c',6);line(-14,-181,14,-181,'#7ce4ea',5)
+ rect(-27,h,54,136-h,linear(-27,0,27,0,'#468fc9a9','#5cbbef4b','#5abbf58f'),4)
+ oval(0,h,26,5,'#8bdcff6a','#bdf5ffb5')
+ rect(-13,117,26,24,steel(-13,26),4);rect(-6,74,12,48,'#18212f',3,'#8397b3')
+ if(t>1.3&&t<11)fizz(0,80,h,t-1.3,(s<0?44:22)*min(smooth(t,1.3,2.4),1-smooth(t,10,11)),29)
+ rect(-29,-147,58,282,glass(-29,58),9);edge(29,-133,109)
+ for(let j=0;j<21;j++)line(24,-140+j*9.1,j%5?16:9,-140+j*9.1,'#e1f6ffbe',1)
+ label(s<0?'−  负极':'+  正极',0,168,16,s<0?'#84ddff':'#ffb19b')
+ if(p>.04){
+ line(s*32,-128,s*59,-128,'#96cdea')
+ label(s<0?'H₂':'O₂',s*86,-120,26,'#e3f7ff')
+ if(p>.94)label(s<0?'2 份':'1 份',s*86,-94,15,'#96cdea')
+ }
+ ctx.restore()
+ }
+}
+function chunks(id,t,p){
+ let fall=['purple','heat','cold'].includes(id)
+ let count=fall?47:id==='peroxide'?85:14
+ for(let j=0;j<count;j++){
+ let v=rnd(j+1),u=rnd(j+913),q=fall?phase(t,.68+u*1.6,2.36+u*1.6):1
+ let x=(rnd(j+15)-.5)*(fall?24+q*102:135),y=-215+q*q*sqrt(1/max(q,.01))*(350+14*v)
+ let size=(.52+u*.58)*(fall?6:id==='peroxide'?5:id==='marble'?19:12)*(1-(fall?1:id==='peroxide'?0:.54)*p)
+ if(size<=0||q===0)continue
+ ctx.save();ctx.translate(x,y);ctx.scale(size,size);ctx.rotate(j*4.5)
+ const c=id==='purple'?['#b25bd9','#4f126f','#200635']:id==='peroxide'?['#444750','#171b24','#030611']:id==='zinc'?['#d9e3ea','#8590a3','#313844']:['#fffdf9','#dce9f2','#778ea9']
+ path('M-1 0L-.52 -.91L.4 -.84L1 -.24L.65 .75L-.3 .84Z',linear(-1,0,1,1,...c))
+ path('M-1 0L-.52 -.91L.4 -.84L.14 -.22Z','#ffffff41');ctx.restore()
+ }
+}
+function pipette(t,c){
+ let x=-21,y=-150-175*smooth(t,6.6,7.8)
+ ctx.save();ctx.translate(x,y)
+ path('M-16 -169V-49L-5 -3Q0 3 5 -3L16 -49V-169',glass(-16,32),'#dcf7ffbf',1.7)
+ path('M-13 -131V-49L-3 -3H3L13 -49V-131',c+'af')
+ edge(16,-128,-54)
+ ctx.restore()
+ let d=(t-1.89)/.92
+ if(d<5&&d>0){
+ let f=d%1,b=phase(f,.39,.86)
+ let v=y+5+107*b*b
+ if(f<.86){oval(x,v,7*min(1,f*4),10*min(1,f*4),c+'d0','#bbecff',1);circle(x-2,v-2,2,'white')}
+ else oval(x,-38,30*(f-.85)*7,8*(f-.85)*7,null,'#d4fcffb3')
+ }
+}
+function plume(c,t,p,invert,solid){
+ ctx.save()
+ ctx.clip(new Path2D('M-121 -40 Q0 -53 121 -40 L121 149 Q121 168 0 168 Q-121 168 -121 149Z'))
+ let u=smooth(t,2.54,8.5)
+ ctx.globalAlpha=u*(solid?.22:.78)
+ rect(-121,-42,242,212,linear(0,-42,0,178,c,c,c+'cc'))
+ for(let j=0;j<126;j++){
+ let a=phase(t,2.5+rnd(j)*3,5.6+rnd(j)*4)
+ if(!a)continue
+ let f=(j%5)+.2,dx=sin(a*f*2+j)*a*35+(rnd(j+350)-.5)*155*a
+ let x=-21*(1-a)+dx,y=mix(-40,solid?148-rnd(j+12)*47:154-rnd(j+12)*175,a)
+ if(invert)y=108-y
+ let r=(solid?10:29)+rnd(j+20)*22
+ ctx.globalAlpha=min(1,a*9)*(solid?.64:.42)*(solid?1:1-p)
+ circle(x,y,r,radial(x,y,r,c,c+'ab',c+'00'))
+ if(solid){
+ ctx.globalAlpha=.6*min(1,a*12)
+ for(let v=0;v<4;v++)circle(x+sin(v*j)*14,y+cos(j+v)*12,2+v,c+'80')
+ }
+ }
+ ctx.restore()
+}
+function temperature(t,id,p){
+ ctx.save();ctx.translate(38,0)
+ rect(-13,-212,26,327,glass(-13,26),13,'#cde9ff',1.2)
+ rect(-6,-201,12,305,'#f3fdff95',5)
+ let a=-94+(id==='heat'?-72:76)*p
+ rect(-3,a,6,101-a,'#f74240',3);oval(0,105,10,14,'#de3227','#ffa082')
+ for(let j=0;j<35;j++)line(-11,-180+j*7,j%5?-7:-3,-180+j*7,'#fff',1.1)
+ ctx.restore()
+ if(t>3){label(id==='heat'?'升温 ↑':'降温 ↓',105,-169,18,id==='heat'?'#ffae79':'#85e8ff')}
+}
+function displacement(id,t,p){
+ let silver=id==='silver'
+ ctx.save();ctx.translate(-13,142-102*(1-smooth(t,0,2)));ctx.rotate(.2)
+ if(!silver){
+ rect(-14,-314,28,293,steel(-14,28),3)
+ path('M-14 -24L0 6L14 -24',steel(-14,28))
+ rect(-28,-326,56,14,steel(-28,56),3)
+ oval(0,-326,28,6,'#8391a0','#b9d1df')
+ }else{
+ path('M0 -327V-36Q0 -4 -31 -4Q-62 -4 -62 -38V-182',null,'#a44831',14)
+ path('M-3 -327V-36Q-3 -8 -33 -8Q-65 -8 -65 -38V-182',null,'#ffb575',4)
+ }
+ for(let j=0;j<850*p;j++){
+ let x=(rnd(j+76)-.5)*(silver?14:23)-(silver&&j%2?62:0),y=silver?-38-rnd(j+916)*144:-17-rnd(j+916)*165
+ let c=silver?['#8fa6c3','#f2fdff','#baecff']:['#9a3521','#c25c35','#ff9559']
+ if(silver){
+ let u=x+(rnd(j+43)-.5)*39*p
+ line(x,y,u,y-11*p,c[j%3],1.2);line(u,y-11*p,u-3,y-17*p,c[j%3],1)
+ }else circle(x,y,1+rnd(j+8)*3,c[j%3])
+ }
+ ctx.restore()
+}
+function solution(l,t){
+ let id=l.id,p=smooth(t,2.2,10.3),bubbly=['al','zinc','marble','peroxide','lime'].includes(id)
+ let drops=['pink','blue','rust','barium','chloride','iodine'].includes(id)
+ cup(false)
+ fillLiquid(120,-39,'#5daddd',.27)
+ if(id==='nail'||id==='silver'||id==='rust'||id==='blue'){
+ ctx.save();ctx.globalAlpha=(id==='silver'?p:1-p)*.95
+ fillLiquid(120,-39,id==='rust'?'#d99212':'#008fe2',.88);ctx.restore()
+ if(id==='nail'){ctx.save();ctx.globalAlpha=p;fillLiquid(120,-39,'#88deac',.67);ctx.restore()}
+ }
+ if(id==='nail'||id==='silver')displacement(id,t,p)
+ else if(drops){
+ pipette(t,id==='iodine'?'#ba5708':'#87c4dd')
+ plume(l.tint,t,p,false,!['pink','iodine'].includes(id))
+ }else if(id==='lime'){
+ const d='M-275 -186 H-66 Q-38 -186 -38 -160 V108'
+ path(d,null,'#accbe7',16);path(d,null,'#374f6b',13);path('M-270 -190 H-66 Q-34 -190 -34 -160 V108',null,'#defaff7a',3)
+ label('CO₂  →',-146,-207,20)
+ plume('#e6f3ff',t,p,true,false)
+ }else if(id==='al'){
+ ctx.save();ctx.translate(-43,151);ctx.rotate(.36)
+ rect(-22,-303,44-11*p,304,steel(-22,44),3);ctx.restore()
+ }else{
+ chunks(id,t,p)
+ if(id==='heat'||id==='cold')temperature(t,id,p)
+ if(id==='purple')plume('#9a2fed',t,p,true,false)
+ }
+ if(bubbly){
+ let q=smooth(t,id==='al'?2.9:1.55,3.8)*(1-smooth(t,9.3,11.9))
+ fizz(id==='lime'?-39:0,id==='lime'?108:135,-39,t,q*(id==='peroxide'?160:85),id==='lime'?30:119)
+ }
+ cup(true)
+}
+
+// Every shape, particle and material is generated here. No image or model files.
+function hero(t){
+ if(!fit($('#atom'),360,240))return
+ ctx.translate(10,7)
+ const tracks=[[115,.35,-.54,0],[106,.39,.68,2],[92,.47,1.69,4]]
+ const angle=t*.25
+ function orbit(front){
+ for(let i=0;i<3;i++){
+ const [r,s,rot,off]=tracks[i]
+ ctx.save();ctx.rotate(rot+.06*sin(t*.18))
+ ctx.beginPath();ctx.ellipse(0,0,r,r*s,0,front?0:PI,front?PI:T)
+ paint(null,front?'#b9c3b34d':'#b9c3b321',.7)
+ let a=t*(.46+i*.13)+off
+ if((sin(a)>0)===front){
+ let x=r*cos(a),y=r*s*sin(a)
+ circle(x,y,3.1,radial(x-1,y-1,5,'#eef0e8','#a6b49b','#3e4836'),'#d9dfd08c',.6)
+ }
+ ctx.restore()
+ }}
+ orbit(false)
+ let atoms=[]
+ for(let j=0;j<28;j++){
+ let y=1-2*(j+.5)/28,b=sqrt(1-y*y),x=b*cos(j*2.4+angle),z=b*sin(j*2.4+angle)
+ atoms.push([x*.9+y*.42,y*.9-x*.42,z,j%2])
+ }
+ atoms.sort((a,b)=>a[2]-b[2]).forEach(([x,y,z,j])=>{
+ let X=x*29,Y=y*29,r=12+z*.8
+ circle(X,Y,r,stops(ctx.createRadialGradient(X-r*.35,Y-r*.45,.1,X,Y,r),j?['#babfb6','#858e7b','#4a5440','#232c1b','#626c57']:['#d8dcd2','#aab49f','#67725b','#38432c','#8b987d']),'#303a275c',.5)
+ oval(X-r*.31,Y-r*.48,r*.2,r*.1,'#ffffff29')
+ })
+ orbit(true)
+}
+function laboratory(){
+ rect(-1800,-900,3600,1800,'#2b2e30')
+ rect(-1800,108,3600,800,linear(0,108,0,320,'#303436','#2b2f30','#272b2c'))
+ line(-1800,108,1800,108,'#c5d3b50a',1)
+ oval(0,171,196,30,radial(0,171,199,'#080b0aa6','#161c1980','#111a1700'))
+}
+function reflection(r,y){
+ oval(0,y+14,r*1.07,17,radial(0,y+14,r*1.1,'#c7d5bb10','#a4b68e00'))
+ for(let s of [-1,1]){
+ let x=s*r*.86
+ rect(x-5,y+7,10,47,linear(x,y,x,y+56,'#e0e6d21f','#d2dcc400'))
+ }
+}
+function leader(name,x,y,side,dy=0){
+ const xx=x+side*34,yy=y+dy
+ circle(x,y,2,'#b1be9f')
+ path('M'+x+' '+y+'L'+xx+' '+yy+'h'+side*28,null,'#9bae854f',.8)
+ label(name,xx+side*35,yy+3,10,'#afc5b9',side>0?'left':'right')
+}
+function apparatusLabels(l){
+ if(!l||typeof extraIds!=='undefined'&&extraIds.has(l.id))return
+ if(l.id==='oxidation'){
+ leader(settings.water?(settings.salt>0?'盐水':'水'):'干燥空气',122,20,1,-6)
+ leader('铁钉',-13,-58,-1,-10)
+ return
+ }
+ if(l.id==='water'){
+ leader('负极 · 氢气',-128,10,-1)
+ leader('正极 · 氧气',128,10,1)
+ return
+ }
+ const id=l.id
+ if(['iron','coal','sulfur','phos','splint'].includes(id)){
+ leader(air?'空气':'氧气',123,-10,1)
+ leader(id==='iron'?'瓶底少量水':id==='sulfur'||id==='phos'?'吸收部分产物的水':'集气瓶',-127,125,-1,-5)
+ }else if(id==='mg'){
+ leader('坩埚钳',-101,-69,-1,-3);leader('蒸发皿',112,162,1,-9)
+ }else{
+ if(id==='cold'||id==='heat'){leader('温度计',45,-62,1,-17);leader('水溶液',-105,165-settings.waterMass*1.75,-1,-10)}else if(id==='neutral')leader('含酚酞的溶液',-105,waterY((neutralModel(pos).acid+20)*2)+6,-1,-5);else leader(id==='candle'?'烧杯':apparatus[id][1],122,19,1,-8)
+ if(id==='nail'||id==='silver'||id==='al')leader(apparatus[id][2],-21,-58,-1,-13)
+ }
+}
+function drawScene(l,t,e,clock,target=null){
+ const canvas=target||$('#scene')
+ if(!fit(canvas,580,520))return
+ const thumb=!!target
+ ctx.translate(thumb?0:panX,thumb?-8:panY-9)
+ ctx.scale(thumb?.96:zoom,thumb?.96:zoom)
+ if(!thumb&&innerWidth<=760&&l&&['oxidation','heat','cold','neutral'].includes(l.id)){ctx.translate(0,50);ctx.scale(.9,.9)}
+ if(!l){
+ shellsView(e,clock)
+ return
+ }
+ // The table is a fixed background. Camera manipulation moves only the apparatus.
+ ctx.save()
+ ctx.setTransform(1,0,0,1,0,0)
+ ctx.fillStyle='#2b2e30';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.restore()
+ laboratory()
+ if(['iron','phos','sulfur','coal','splint','mg','candle'].includes(l.id))combustion(l,t)
+ else if(typeof extraIds!=='undefined'&&extraIds.has(l.id))extraScene(l,t)
+ else if(l.id==='water')electrolysis(t)
+ else if(l.id==='oxidation')oxidationScene(t,thumb)
+ else if(l.id==='ironacid')ironAcidScene(t)
+ else if(l.id==='neutral')neutralScene(t)
+ else if(l.id==='heat'||l.id==='cold')thermalScene(t,l.id)
+ else solution(l,t)
+ if(!thumb&&showLabels)apparatusLabels(l)
+}
+function toolIcon(i,name){
+ let d=''
+ if(i===0){
+ if(name==='集气瓶')d='<path d="M17 5v8q0 4-7 6v31q14 5 28 0V19q-7-2-7-6V5z"/><ellipse cx="24" cy="5" rx="8" ry="2"/><path d="M14 25v21M34 28v8" opacity=".4"/>'
+ else if(name==='温度计')d='<path d="M20 37V8a4 4 0 0 1 8 0v29a9 9 0 1 1-8 0z"/><path d="M24 17v28m0 0v.1" stroke-width="3"/><path d="M28 15h4m-4 8h4m-4 8h4"/>'
+ else if(name==='坩埚钳')d='<path d="m4 8 28 25q6 5 8 13M4 16l26 19q5 5 13 4M11 11l-3 6"/>'
+ else if(name==='电解器')d='<path d="M8 8v39h10V8h-10zm22 0v39h10V8zM18 40h12M8 53h32M24 40V16M20 16h8"/>'
+ else if(name==='胶头滴管')d='<path d="M20 18V5q4-7 8 0v13zm0 0h8v20l-4 15-4-15z"/><path d="M22 30v8"/>'
+ else d='<path d="m7 10 6 4v35q11 5 23 0V12M8 10q14-5 29 0M13 17q11 4 23-1M30 25h6m-6 8h6m-6 8h6"/>'
+ }else if(i===1){
+ d='<path d="M17 5h14v9l7 5v32q-14 5-28 0V19l7-5z"/><path d="M17 9h14M11 33q13 4 26 0M17 25h14v13H17z"/><path d="M14 42v5" opacity=".5"/>'
+ }else{
+ if(name.includes('丝')||name.includes('钉')||name.includes('片')||name.includes('木条')||name==='镁条'){
+ d='<path d="m28 5-8 46 5 3 8-47z"/><path d="m22 36 7 1M21 42l7 1" opacity=".5"/>'
+ }else if(name.includes('溶液')||name.includes('液')||name==='二氧化碳')d='<path d="M20 4h8v12l8 8v26q-12 5-24 0V24l8-8z"/><path d="M20 9h8M13 34h22M18 29h12v13H18z"/>'
+ else d='<path d="M8 39q16 18 32 0M8 39h32M13 38l5-9 10-3 7 12M20 37l3-7 7 8"/><path d="M12 47q12 8 24 0"/>'
+ }
+ return '<svg viewBox="0 0 48 58" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>'
+}
+function renderThumbnails(){
+ if(page!=='catalog')return
+ const oldAir=air;air=false
+ $$('.card-scene').forEach(cv=>{if(!cv.closest('[hidden]'))drawScene(labs[+cv.dataset.lab],5.8,bySym.Fe,0,cv)})
+ air=oldAir
+}
+
+let runSpeed=1
+const settings={oxygen:21,water:true,salt:0,ambient:25,volume:80,protection:'bare',solute:2,waterMass:50,acidVolume:30,acidMolarity:.1}
+const savedRuns=[]
+const experimentDuration=()=>lab?.id==='oxidation'?30:12
+const formatTime=t=>'00:'+String(Math.floor(t)).padStart(2,'0')
+function settingRow(label,html,tip=''){
+ return '<div class="setting-row"><label>'+label+html+'</label>'+(tip?'<p>'+tip+'</p>':'')+'</div>'
+}
+function controlSlider(key,minv,maxv,stepv,unit){
+ return '<div class="range-label"><output id="out-'+key+'">'+settings[key]+unit+'</output><input type="range" data-setting="'+key+'" id="set-'+key+'" min="'+minv+'" max="'+maxv+'" step="'+stepv+'" value="'+settings[key]+'" aria-label="'+key+'"></div>'
+}
+function baseSetup(){
+ const target=$('#experimentSettings');target.innerHTML='';$('#measurementNote').innerHTML='';$('#liveMetrics').innerHTML='';$('#runComparisons').innerHTML=''
+ $('.transport-options').hidden=!lab
+ $('#saveRun').hidden=lab?.id!=='oxidation'
+ $('#runSpeed').value=runSpeed
+ $('#runSpeed').onchange=e=>{runSpeed=+e.target.value;dirty=true}
+ if(!lab)return
+ let id=lab.id,html='<h3>实验条件</h3>'
+ if(id==='oxidation'){
+ html+='<div class="presets"><button data-preset="normal">水与空气</button><button data-preset="dry">干燥空气</button><button data-preset="nooxygen">水中除氧</button><button data-preset="salt">盐水与空气</button></div>'
+ html+=settingRow('氧气体积分数',controlSlider('oxygen',0,100,1,'%'),'0% 代表隔绝氧气的理想除氧环境。')
+ html+=settingRow('有水分','<input id="set-water" type="checkbox" '+(settings.water?'checked':'')+' aria-label="有水分">')
+ html+=settingRow('液体体积',controlSlider('volume',20,140,10,' mL'),'液体体积改变浸没位置，水面附近较易观察锈迹。')
+ html+=settingRow('盐的质量分数',controlSlider('salt',0,3.5,.1,'%'),'本模型只比较低盐范围，盐并非生锈的必要条件。')
+ html+=settingRow('表面保护','<select id="set-protection" aria-label="表面保护"><option value="bare">裸露铁</option><option value="oil">完整油膜</option><option value="paint">完整涂漆</option></select>','油膜或涂层完整时，水与氧气接触铁的机会减少。')
+ }else if(id==='heat'||id==='cold'){
+ html+=settingRow('溶质质量',controlSlider('solute',.5,5,.5,' g'))
+ html+=settingRow('水的质量',controlSlider('waterMass',30,150,10,' g'))
+ }else if(id==='neutral'){
+ html+=settingRow('盐酸浓度',controlSlider('acidMolarity',.05,.2,.01,' mol/L'))
+ html+=settingRow('盐酸总滴加量',controlSlider('acidVolume',5,40,1,' mL'))
+ html+='<p class="settings-note">起始溶液为 20.0 mL、0.100 mol/L 的氢氧化钠。可通过改变盐酸用量观察过量与不足。</p>'
+ }else{
+ html+='<p class="settings-note">'+(airData[id]?'上方可以切换空气与氧气，比较相同反应物在两种条件下的表现。':'可拖动进度逐帧观察，改变播放速度、平移或放大器材。')+'</p>'
+ }
+ if(['oxidation','heat','cold','neutral'].includes(id))html+=settingRow(id==='oxidation'?'环境温度':'起始温度',controlSlider('ambient',5,45,1,' °C'))
+ target.innerHTML=html
+ target.querySelectorAll('[data-setting]').forEach(input=>{
+ const key=input.dataset.setting,units={oxygen:'%',volume:' mL',salt:'%',ambient:' °C',solute:' g',waterMass:' g',acidVolume:' mL',acidMolarity:' mol/L'}
+ input.setAttribute('aria-label',input.closest('label').childNodes[0].textContent)
+ input.oninput=()=>{
+ settings[key]=+input.value;$('#out-'+key).textContent=input.value+units[key]
+ resetConditions()
+ if(id==='oxidation')rustAvailability()
+ }
+ })
+ if(id==='oxidation'){
+ $('#set-water').onchange=e=>{settings.water=e.target.checked;rustAvailability();resetConditions()}
+ $('#set-protection').value=settings.protection
+ $('#set-protection').onchange=e=>{settings.protection=e.target.value;resetConditions()}
+ target.querySelectorAll('[data-preset]').forEach(b=>b.onclick=()=>{
+ const presets={normal:{oxygen:21,water:true,salt:0},dry:{oxygen:21,water:false,salt:0},nooxygen:{oxygen:0,water:true,salt:0},salt:{oxygen:21,water:true,salt:3.5}}
+ Object.assign(settings,presets[b.dataset.preset],{protection:'bare',ambient:25})
+ setupExperimentControls();resetConditions()
+ })
+ rustAvailability()
+ $('#saveRun').onclick=saveCurrentRun
+ $('#measurementNote').innerHTML='<h3>模型说明</h3><p>横轴为模拟天数，锈蚀趋势只作定性比较。温度是设定的环境温度，未计算腐蚀放热。</p><p>除氧、干燥和完整涂层均按理想条件处理。盐浓度、温度与速率之间的关系为教学示意，不能用于估算真实锈蚀量。</p>'
+ drawSavedRuns()
+ }else if(id==='heat'||id==='cold'){
+ $('#measurementNote').innerHTML='<h3>温度估算</h3><p>按 '+(id==='heat'?'氢氧化钠溶解焓约 −44.5 kJ/mol':'硝酸铵溶解焓约 +25.7 kJ/mol')+'、溶液比热近似 4.18 J/(g·°C) 计算。假设忽略容器吸热和相变，并加入示意性的环境换热。</p><p>显示数值为模型温度，不是实测结果。实际数值受浓度、容器、搅拌及热交换影响。</p>'
+ }else if(id==='neutral'){
+ $('#measurementNote').innerHTML='<h3>计算条件</h3><p>采用强酸强碱完全电离、体积可加和、25 °C 下 pKᵥ = 14 的稀溶液近似。温度滑块只影响热量曲线，pH 仍按 25 °C 近似。</p><p>液滴仅示意连续滴加过程。酚酞约在 pH 8.2—10.0 变色，褪色不等于恰好完全中和。</p>'
+ }
+}
+function resetConditions(){
+ pos=0;recordsStep=-1;toggle(false);dirty=true;updateMeasurements()
+}
+function rustAvailability(){
+ const disabled=!settings.water
+ for(let key of ['volume','salt']){
+ const el=$('#set-'+key);if(el){el.disabled=disabled;el.closest('.setting-row').classList.toggle('unavailable',disabled)}
+ }
+}
+function rustAmount(day,s=settings){
+ if(!s.water||s.oxygen===0)return 0
+ let base=.043,oxygen=Math.sqrt(s.oxygen/21),salt=1+1.9*s.salt/3.5,temp=Math.pow(1.48,(s.ambient-25)/10)
+ const coat={bare:1,oil:.028,paint:.008}[s.protection]
+ let delay=.42/Math.max(.2,salt*temp)
+ return 1-Math.exp(-base*oxygen*salt*temp*coat*Math.pow(Math.max(0,day-delay),1.14))
+}
+function rustDescription(x){
+ return x<.015?'未见明显锈迹':x<.14?'出现少量锈点':x<.4?'红褐色锈迹明显':x<.7?'锈层逐渐扩大':'出现较广泛锈层'
+}
+function rustCaption(){
+ if(!settings.water)return '干燥条件下，缺少水分，未见明显锈迹'
+ if(settings.oxygen===0)return '理想除氧条件下，缺少氧气，未见明显锈迹'
+ if(settings.protection!=='bare')return '完整保护层隔开水与氧气，生锈受到明显抑制'
+ return rustDescription(rustAmount(pos))+(settings.salt>0?'，低盐范围内腐蚀加快':'')
+}
+function thermalModel(t,id=lab?.id,s=settings){
+ const progress=smooth(t,.8,8.4)
+ const mol=s.solute/(id==='heat'?40.00:80.04)
+ const Q=mol*(id==='heat'?44500:-25700)
+ const delta=Q/((s.waterMass+s.solute)*4.18)
+ const retention=1-.11*smooth(t,5.9,12)
+ return {temperature:s.ambient+delta*progress*retention,delta:delta*progress*retention,progress,energy:Math.abs(Q)*progress/1000}
+}
+function neutralModel(t){
+ const acid=settings.acidVolume*phase(t,2,10),naoh=.1*.020,hcl=settings.acidMolarity*acid/1000,V=(20+acid)/1000,d=(naoh-hcl)/V
+ let H
+ if(d>=0){let oh=(d+Math.sqrt(d*d+4e-14))/2;H=1e-14/oh}else H=(-d+Math.sqrt(d*d+4e-14))/2
+ const pH=Math.max(0,Math.min(14,-Math.log10(H)))
+ const Q=Math.min(naoh,hcl)*55800
+ return {pH,acid,temperature:settings.ambient+Q/((20+acid)*4.18)}
+}
+function metrics(items,caption){
+ return '<div class="metrics-label">'+caption+'</div>'+items.map(([name,value,unit])=>'<div class="metric"><label>'+name+'</label><b>'+value+'<small>'+unit+'</small></b></div>').join('')+'<canvas id="metricChart" width="330" height="100" aria-label="变化趋势示意图"></canvas>'
+}
+function baseMeasurements(){
+ if(page!=='lab'||!lab)return
+ const id=lab.id,m=$('#liveMetrics');let html='',mode=''
+ if(id==='oxidation'){
+ html=metrics([['环境温度',settings.ambient.toFixed(0),' °C'],['模拟时间',pos.toFixed(1),' 天'],['锈蚀表现',rustDescription(rustAmount(pos)),'']],'环境设定 / 定性模型')
+ mode='rust'
+ }else if(id==='heat'||id==='cold'){
+ let v=thermalModel(pos)
+ html=metrics([['溶液温度',v.temperature.toFixed(1),' °C'],['温度变化',(v.delta>=0?'+':'')+v.delta.toFixed(1),' °C']],'模型估算 / 非实测')
+ mode='thermal'
+ }else if(id==='neutral'){
+ let v=neutralModel(pos)
+ html=metrics([['pH（25 °C 近似）',v.pH.toFixed(2),''],['已滴加盐酸',v.acid.toFixed(1),' mL'],['溶液温度',v.temperature.toFixed(1),' °C']],'模型估算 / 非实测')
+ mode='neutral'
+ }else{
+ m.hidden=true;return
+ }
+ m.hidden=false
+ if(m.innerHTML!==html)m.innerHTML=html
+ drawMetricChart(mode)
+}
+function drawMetricChart(mode){
+ const c=$('#metricChart');if(!c)return
+ const g=c.getContext('2d'),w=c.width,h=c.height
+ g.clearRect(0,0,w,h);g.strokeStyle='#e4f1e518';g.lineWidth=1
+ for(let i=0;i<3;i++){g.beginPath();g.moveTo(3,12+i*34);g.lineTo(w-3,12+i*34);g.stroke()}
+ let length=experimentDuration(),minT=settings.ambient-5,maxT=settings.ambient+15
+ if(mode==='thermal'){
+ let end=thermalModel(8.4).temperature
+ minT=Math.min(settings.ambient,end)-2;maxT=Math.max(settings.ambient,end)+2
+ }
+ function yval(t,s=settings){
+ if(mode==='rust')return rustAmount(t,s)
+ if(mode==='neutral')return neutralModel(t).pH/14
+ return (thermalModel(t).temperature-minT)/(maxT-minT)
+ }
+ function curve(color,end,s=settings){
+ g.strokeStyle=color;g.lineWidth=2;g.beginPath()
+ for(let j=0;j<=100;j++){
+ let t=end*j/100,x=5+(w-10)*t/length,y=88-clamp(yval(t,s))*72
+ if(j===0)g.moveTo(x,y);else g.lineTo(x,y)
+ }g.stroke()
+ }
+ if(mode==='rust')savedRuns.forEach((r,i)=>curve(['#c2ad886b','#a59ac66b','#8faac56b'][i%3],30,r.settings))
+ curve('#b9d7c6',Math.max(.02,pos))
+ g.fillStyle='#aabcb0';g.font='9px Manrope';g.fillText('0',4,99);g.textAlign='right';g.fillText(mode==='rust'?'30 天':'12 秒',w-3,99)
+ g.textAlign='left'
+}
+function saveCurrentRun(){
+ if(savedRuns.length>=3)savedRuns.shift()
+ savedRuns.push({settings:{...settings},name:(!settings.water?'干燥':settings.oxygen===0?'除氧水':settings.salt>0?settings.salt+'% 盐水':'水与空气')+' / '+settings.ambient+' °C'+(settings.protection==='bare'?'':settings.protection==='oil'?' / 油膜':' / 涂漆')})
+ drawSavedRuns();dirty=true;updateMeasurements();toast('已记录当前方案，可改变条件比较趋势')
+}
+function drawSavedRuns(){
+ const box=$('#runComparisons');box.innerHTML=''
+ if(!savedRuns.length)return
+ box.innerHTML='<h3>方案对照 <button id="clearRuns">清空</button></h3>'
+ savedRuns.forEach((r,i)=>node('button','saved-run','<i style="--run:'+['#c2ad88','#a59ac6','#8faac5'][i]+'"></i>'+r.name,box,()=>{Object.assign(settings,r.settings);setupExperimentControls();resetConditions()}))
+ $('#clearRuns').onclick=()=>{savedRuns.length=0;drawSavedRuns();dirty=true;updateMeasurements()}
+}
+function nailModel(t,c=0,coating='bare',liquidY=null){
+ ctx.save();ctx.translate(-27,129);ctx.rotate(.17)
+ const front=steel(-16,32),shape='M-16 -298H16V-24L0 8L-16 -24Z'
+ path(shape,front,'#9cafbc',.6)
+ path('M-16 -298H16V-24L0 8L-16 -24Z',linear(-16,0,16,0,'#d6e2e7','#abb7c4','#4a5564','#ccd5dd'))
+ rect(-31,-311,62,14,steel(-31,62),3);oval(0,-311,31,5,'#80929f','#dae5e8',1)
+ if(coating==='paint'){
+ path(shape,linear(-16,0,16,0,'#859b8d','#597362','#324e3f','#698475'),'#afc9b7',.6)
+ }else if(coating==='oil'){
+ path(shape,'#c9aa4938');line(-10,-285,-10,-28,'#f9e1a536',3)
+ }
+ if(c>0){
+ ctx.save();ctx.clip(new Path2D(shape))
+ for(let j=0;j<1580;j++){
+ let x=(rnd(j+28)-.5)*36,y=-289+rnd(j+316)*295,r=1+3.8*rnd(j+482)
+ const wy=129+y*cos(.17)+x*sin(.17)
+ const local=liquidY===null?1:wy<liquidY-22?.1:wy<liquidY+23?1.18:.73
+ if(rnd(j+150)>c*.94*local)continue
+ circle(x,y,r,['#73442c','#a2522d','#b16e3c','#8b3f24','#c38249'][j%5])
+ circle(x-.6,y-.7,r*.45,'#dda06b44')
+ }
+ ctx.restore()
+ }
+ ctx.restore()
+}
+function oxidationScene(t,thumbnail=false){
+ const s=thumbnail?{...settings,water:true,oxygen:21,salt:3.5,protection:'bare',ambient:25,volume:80}:settings
+ const p=rustAmount(thumbnail?13:t,s)
+ cup(false)
+ const y=162-s.volume*1.95
+ if(s.water)fillLiquid(120,y,'#72a5b5',.26)
+ nailModel(t,p,s.protection,s.water?y:null)
+ if(s.water&&p>.1){
+ ctx.save();ctx.globalAlpha=p*.3
+ fillLiquid(120,y,'#ab7646',.45)
+ ctx.restore()
+ for(let j=0;j<140*p;j++){
+ let x=(rnd(j+918)-.5)*92,z=145+rnd(j+161)*13
+ circle(x,z,1+rnd(j+773)*2.2,'#a7673b')
+ }
+ }
+ cup(true)
+ if(!s.water)label('干燥环境',0,194,12,'#aabbb0')
+ if(s.oxygen===0){
+ rect(-143,-138,281,14,linear(0,-138,0,-124,'#a9b4af','#5c6b65','#263b32'),4,'#c4d1c9',1)
+ label('密封 / 理想除氧',0,-158,12,'#bccabd')
+ }
+}
+function ironAcidScene(t){
+ cup(false);let p=smooth(t,1.9,10)
+ fillLiquid(120,-39,'#67b6cc',.24)
+ ctx.save();ctx.globalAlpha=p*.54;fillLiquid(120,-39,'#94ccad',.63);ctx.restore()
+ ctx.save();ctx.translate(-9,0);ctx.scale(1-.27*p,1);nailModel(t);ctx.restore()
+ if(t>1.9&&t<11.7)fizz(-8,135,-39,t,90*smooth(t,1.9,3)*(1-smooth(t,10.6,11.7)),45)
+ cup(true)
+}
+function neutralScene(t){
+ cup(false)
+ const n=neutralModel(t),a=clamp((n.pH-8.2)/1.8)
+ fillLiquid(120,-39,'#70aabd',.26)
+ if(a>0){
+ ctx.save();ctx.globalAlpha=a*.85;fillLiquid(120,-39,'#eb479b',.8);ctx.restore()
+ }
+ pipette(t,'#a7d4df')
+ cup(true)
+}
+function temperature(t,id,p){
+ const v=thermalModel(t,id),a=95-(v.temperature+20)/120*291
+ ctx.save();ctx.translate(38,0)
+ rect(-13,-212,26,327,glass(-13,26),13,'#cde9ff',1.2)
+ rect(-6,-201,12,305,'#f3fdff95',5)
+ rect(-3,a,6,101-a,'#e65b58',3);oval(0,105,10,14,'#c3443c','#ffa082')
+ for(let j=0;j<=24;j++){const y=95-j*291/24;line(-11,y,j%4?-7:-3,y,'#e6eeee',1.1);if(j%4===0)label(String(-20+j*5),-17,y+3,8,'#c8d3cb','right')}
+ ctx.restore()
+ label(v.temperature.toFixed(1)+' °C',111,-168,18,'#c7ded2')
+}
+
+
+// Local surface exposure. z is downward distance from the liquid surface in drawing units.
+const waterY=v=>160-v*1.86
+function rustFront(z,p){
+ if(p<=0)return 0
+ const d=z<0?(-z)*4.5:z
+ const start=d<6?d*.0015:.009+Math.pow((d-6)/215,.76)*.91
+ return smooth(p,start,start+.17+.31*min(1,d/90))
+}
+function waterlineMetal(p,level,coat,sections,drop=0){
+ ctx.save()
+ ctx.translate(-28,149-drop);ctx.rotate(.17)
+ const shape='M-16 -298H16V-24L0 8L-16 -24Z'
+ const clip=path(shape,linear(-16,0,16,0,'#40505c','#a1b3c0','#e2edf0','#899da9','#415260','#293843','#758696'),'#bfcbd0',.72)
+ rect(-32,-312,64,15,steel(-32,64),2)
+ oval(0,-312,32,5,linear(-32,0,32,0,'#e5f1f5','#97a5ad','#788c98'),'#ebf5fa',1)
+ ctx.save();ctx.clip(clip)
+ for(let j=0;j<48;j++){
+ let x=-16+32*rnd(j),y=-296+260*rnd(j+199)
+ line(x,y,x+.16,y+4+28*rnd(j+500),j%2?'#e9ffff26':'#0b141a26',.46)
+ }
+ if(coat==='paint')path(shape,linear(-16,0,16,0,'#52665e','#819c8d','#485e55','#394f47'))
+ if(coat==='oil'){path(shape,'#faca523d');line(-9,-289,-9,-23,'#f8dd978a',2)}
+ if(level!==null&&drop===0){
+ let ly=(level-149)/cos(.17)
+ ctx.save();ctx.translate(0,ly);ctx.rotate(-.17)
+ rect(-24,0,48,350,'#40768c3a')
+ path('M-20 -6 Q-16 1 -4 0L14 0Q17 -1 20 -6',null,'#c6ebf5b0',1.15)
+ ctx.restore()
+ }
+ if(p>0||sections?.length){
+ const zones=sections||[{level,p}]
+ // Fixed nucleation sites. Exposure controls radius and shade, never random frame flicker.
+ const bound=zones.filter(a=>a.p>0)
+ const patch=(x,y,g,i)=>{
+ if(g<.006)return
+ let r=(2.3+4.6*rnd(i+850))*g
+ oval(x,y,r*1.55,r*1.2,'#78361945')
+ oval(x,y,r,r*.87,['#7d391d','#8b421d','#a05828','#6c321e'][i%4])
+ for(let j=0;j<9;j++){
+ const u=x+r*(rnd(i*23+j)-.5)*1.9,v=y+r*(rnd(i*11+j+405)-.5)*1.7
+ oval(u,v,max(.07,r*(.1+.34*rnd(i*j+341))),r*(.09+.34*rnd(i+j)),['#b3602d','#a74c20','#d38638','#793d20','#9a4821','#d28b49','#673019'][Math.abs(i+j)%7])
+ }
+ }
+ for(let j=0;j<600;j++){
+ let x=(rnd(j+3353)-.5)*34,y=-295+300*rnd(j+999)
+ let sy=149+y*cos(.17)+x*sin(.17),strength=0
+ for(let a of bound){
+ const z=sy-a.level+sin(x*.4+sy*.07)*min(7,abs(sy-a.level)*.17)
+ if(z>=-16||a.p>.5)strength=max(strength,rustFront(z,a.p))
+ }
+ patch(x,y,smooth(strength,.82*rnd(j+556),.95)*(.6+.4*rnd(j+477)),j)
+ }
+ for(let a of bound){
+ const y0=(a.level-149)/cos(.17)
+ for(let j=0;j<27;j++){
+ let x=rnd(j+117)*33-16.5,y=y0-x*Math.tan(.17)+rnd(j+540)*8-2
+ patch(x,y,smooth(a.p,.005+rnd(j+1000)*.12,.17+rnd(j+232)*.24),j+801)
+ }
+ }
+ }
+ ctx.restore();ctx.restore()
+}
+function rustVessel(s,p,sections,anim={}){
+ const level=s.water?waterY(s.volume):null
+ cup(false)
+ if(s.water&&s.volume>1){
+ fillLiquid(120,level,'#78b0bf',.185)
+ if(anim.wave){
+ let w=anim.wave
+ ctx.save();ctx.globalAlpha*=w
+ oval(40,level+1,12+(1-w)*62,1+(1-w)*7,null,'#ceefffba',1.25)
+ ctx.restore()
+ }
+ }
+ if(s.nail!==false)waterlineMetal(p,level,s.protection,sections,anim.drop||0)
+ if(level!==null&&p>.32){
+ let sediment=smooth(p,.32,1)
+ for(let j=0;j<48*sediment;j++){
+ let x=-27+(rnd(j+773)-.5)*69,y=150+rnd(j+23)*9
+ circle(x,y,.3+rnd(j+511)*1.45,'#b76a39c4')
+ }
+ for(let j=0;j<13;j++){
+ let f=(p*6+j*.314)%1,x=-27+.17*(147-level)*(1-f)+6*sin(j+f*5)
+ circle(x,level+(148-level)*f,sediment*(1+rnd(j)), '#a5572490')
+ }
+ }
+ if(level!==null){for(let a of sections||[{level,p}])looseRust(a.level,a.p)}
+ cup(true,false)
+ for(let i=1;i<=7;i++){
+ let y=waterY(20*i)+7
+ line(69,y,86,y-2,'#e9fcff99',1.25)
+ if(i%2===0)label(''+i*20,63,y+3,11,'#e6f3f5b8','right')
+ }
+ label('mL',84,-96,10,'#dfeef1ba')
+ if((s.oxygen===0||!s.water&&s.sealed)&&!s.nail&&s.nail!==undefined){
+ rect(-143,-138,285,15,linear(0,-138,0,-123,'#98a7ac','#4a575d','#203039'),4,'#c3d1ce',1)
+ }
+}
+function oxidationScene(t,thumbnail=false){
+ const s=thumbnail?{...settings,water:true,oxygen:21,salt:3.5,protection:'bare',ambient:25,volume:80}:settings
+ const p=rustAmount(thumbnail?8:t,s)
+ rustVessel(s,p)
+ if(s.oxygen===0)label('理想除氧环境',0,-199,13,'#c5d5cf')
+ if(!s.water)label('干燥环境',0,200,12,'#c5d5cf')
+}
+function rustCaption(){
+ if(!settings.water)return '缺少水分，干燥环境下未见明显锈迹'
+ if(settings.oxygen===0)return '理想除氧环境下未见明显锈迹'
+ if(settings.protection!=='bare')return '完整保护层隔开水与氧气，锈蚀受到抑制'
+ const p=rustAmount(pos)
+ return p<.015?'观察铁钉与水面相交的位置':p<.17?'水线附近先出现细小的黄褐色锈点':p<.49?'锈点连成窄带，逐渐向浸水部分扩展':'锈层扩大，少量疏松的腐蚀产物沉降'
+}
+
+function neutralScene(t){
+ const v=neutralModel(t),fraction=clamp((v.pH-8.2)/1.8)
+ const level=waterY((v.acid+20)*2)
+ cup(false)
+ fillLiquid(120,level,'#85b5c7',.16)
+ if(fraction>0){
+ ctx.save();ctx.globalAlpha=.78*fraction;fillLiquid(120,level,'#eb479b',.8);ctx.restore()
+ }
+ const tap=-167-150*smooth(t,10.1,11.3),x=-22
+ ctx.save();ctx.translate(x,tap)
+ rect(-14,-156,28,128,glass(-14,28),4,'#d1edff')
+ path('M-14 -35L-4 0H4L14 -35',glass(-14,28),'#d3f0ff',1.1)
+ ctx.restore()
+ if(t>1.7&&t<10.03){
+ let dt=8/max(10,settings.acidVolume*1.35),d=((t-1.7)/dt)%1
+ let y=mix(tap,level,d*d)
+ if(y<level-5){oval(x,y,4,6,'#71acc8ba','#d5fbff');circle(x-1.2,y-2,1.35,'white')}
+ let f=1-d
+ oval(x,level,36*d,4*d,null,'rgba(215,250,255,'+f*.63+')',1.2)
+ }
+ cup(true,false)
+ for(let j=10;j<=70;j+=10){
+ let y=waterY(j*2)+6
+ line(69,y,87,y-1,'#d2f3ffad',1.5);label(j+'',63,y+4,11,'#d9ebf4b0','right')
+ }
+ label('mL',75,-106,10,'#dfeef1c9')
+}
+function thermalScene(t,id){
+ const p=thermalModel(t,id).progress,y=160-settings.waterMass*1.75
+ cup(false);fillLiquid(120,y,'#76acc3',.25)
+ ctx.save();ctx.translate(-28,0)
+ for(let j=0;j<settings.solute*17;j++){
+ const f=phase(t,.3+rnd(j+329)*1.55,2.1+rnd(j+329)*1.55)
+ if(!f||p>=1)continue
+ let x=(rnd(j+409)-.5)*(20+f*96),z=mix(-221,137+13*rnd(j+120),pow(f,1.35))
+ let r=(2.3+4*rnd(j))*sqrt(1-p)
+ ctx.save();ctx.translate(x,z);ctx.rotate(j*1.27)
+ rect(-r,-r*.7,r*1.65,r*1.5,linear(-r,0,r,0,'#f6fbff','#a9b8bb','#e8f1f5'),r*.19);ctx.restore()
+ }
+ ctx.restore()
+ temperature(t,id,p)
+ cup(true,false)
+}
+
+// The compressed exposure clock drives both fracture and sediment so scrubbing is reversible.
+function looseRust(level,p,settled=false){
+ if(p<.096||level>=145)return
+ ctx.save()
+ const count=98
+ for(let j=0;j<count;j++){
+ let onset=.11+j*.0088+rnd(j+60)*.005,age=p-onset
+ if(age<-.021)break
+ const side=j%2?1:-1
+ let y0=level+4+rnd(j+71)*min(74*Math.pow(onset,1.4),max(0,126-level))
+ let x0=-28+(149-y0)*Math.tan(.17)+side*14
+ let w=1.2+2.6*rnd(j+67),d=.044+.084*rnd(j+821)
+ let f=settled?1:clamp(age/d)
+ const y1=149+rnd(j+106)*9
+ let sep=smooth(age,-.015,.012)
+ let y=mix(y0,y1,f*(.72+.28*f))
+ let x=x0+side*(sep*4+(8+33*rnd(j+865))*f)+sin(f*12+j)*9*sin(PI*f)
+ let angle=f*PI*(1.6+2.6*rnd(j+114))+.48*sin(f*19+j)*sin(PI*f)
+ let q=smooth(age,-.021,-.004)
+ if(age>=0){oval(x0,y0,1.9,1.5,'#522b2099')}
+ ctx.save();ctx.translate(x,y);ctx.rotate(angle*(1-smooth(f,.92,1))+j*.37*(1-smooth(f,.92,1)))
+ ctx.scale(w*q,w*q*(.24+.6*abs(cos(16*f+j)))*(1-.48*smooth(f,.92,1)))
+ path('M-1.4 -.1 L-.7 -.74 L.1 -.55 L.54 -.98 L1.34 .08 L.49 .9 L-.41 .64Z',f===1?'#844528':cos(f*19+j)>0?'#cb7132':'#93401c','#64331c',.15)
+ path('M-1.1 -.08 L-.6 -.58 L.4 -.38 L.08 -.05Z','#f0aa5bbe')
+ ctx.restore()
+ if(f>0&&f<1){
+ for(let h=1;h<=4;h++){
+ const u=j*4+h
+ circle(x+sin(f*18+u)*h*1.83,y-min(y-y0,h*3),.37+rnd(u)*.71,'#dc904ba8')
+ }
+ }
+ }
+ ctx.restore()
+}
+function dyeCurrent(y,t,strength,fade=false,center=-22){
+ if(!strength)return
+ ctx.save();ctx.clip(new Path2D('M-119 '+y+'Q0 '+(y-21)+' 119 '+y+'V149 Q119 171 0 168 Q-119 168 -119 149Z'))
+ const col=fade?'#71a4b7':'#e32c86'
+ for(let j=0;j<56;j++){
+ const v=j/56,f=clamp(t*1.6-v*.9),w=8+f*(12+v*25)
+ const u=center+sin(v*8+t*3.4)*f*23+(rnd(j)-.5)*100*f*f,z=y+f*(145-y)*(.48+rnd(j+25)*.5)
+ ctx.globalAlpha=clamp(strength*(1-t)*.44)
+ circle(u,z,w,radial(u,z,w,col,col+'72',col+'00'))
+ }
+ ctx.restore()
+}
+
+function staticShells(e){
+ const shells=e.shells,n=shells.length,R=Math.min(191,90+19*n),step=(R-35)/Math.max(1,n)
+ const cx=-29,cy=-12
+ for(let k=0;k<n;k++){
+ const r=35+(k+1)*step
+ circle(cx,cy,r,null,e.color+'65',1.15)
+ const count=shells[k]
+ for(let j=0;j<count;j++){
+ const a=-PI/2+j*T/count,x=cx+r*cos(a),y=cy+r*sin(a)
+ circle(x,y,n>5?2.65:3.7,e.color)
+ }
+ label(''+count,cx+r,cy+4,12,'#e4f1e8')
+ }
+ circle(cx,cy,30,'#293b34',e.color,1.3)
+ label('+'+e.z,cx,cy+6,20,'#e5f2e9')
+ label(e.s,cx,cy+R+45,26,e.color)
+ label('电子层简图',cx,cy+R+69,12,'#98a99e')
+ for(let i=0;i<n;i++){
+ label('KLMNOPQ'[i]+' 层',225,-n*13+i*26,12,'#9dafaa','right')
+ label(''+shells[i],252,-n*13+i*26,14,'#e3eae4','right')
+ }
+}
+
+
+
+// Draw the object named by each stock label, rather than reusing a generic vessel icon.
+const iconPaths={
+'烧杯':'<path d="M13 8h22M16 10l2 35q6 5 12 0l2-35M19 29h10"/>',
+'试管':'<path d="M18 7h12M19 9v29q0 11 5 11t5-11V9M20 38h8"/>',
+'锥形瓶':'<path d="M20 6h8v15l13 24q2 4-3 4H10q-5 0-3-4l13-24zM15 35h18"/>',
+'集气瓶':'<path d="M20 5h8v8q0 5 9 8v26q-13 5-26 0V21q9-3 9-8zM12 34h24"/>',
+'蒸发皿':'<path d="M6 27q18 18 36 0l-4 14q-14 8-28 0zM12 25q1-9 7-13 3 8 0 14M26 24q3-11 11-13 1 10-6 15"/>',
+'量筒':'<path d="M17 6h14M19 8v40q5 4 10 0V8M20 18h6m-6 7h8m-8 7h6m-6 7h8"/>',
+'铁架台':'<path d="M30 6v43M12 49h28M30 21h14M36 16v11M8 45h30"/><circle cx="36" cy="21" r="3"/>',
+'试管架':'<path d="M7 39h34M10 44h28M13 18v19M22 13v24M31 18v19M40 13v24"/>',
+'单孔橡皮塞':'<path d="M17 10h14l5 26q-12 7-24 0zM24 10V3"/>',
+'双孔橡皮塞':'<path d="M14 10h20l5 26q-15 7-30 0zM20 10V3m8 7V3"/>',
+'实心橡皮塞':'<path d="M17 9h14l5 27q-12 7-24 0z"/>',
+'玻璃导管':'<path d="M10 7v22q0 7 7 7h16q6 0 6 7v9"/>',
+'导气管':'<path d="M10 7v23q0 7 7 7h13q7 0 7 7v7"/>',
+'橡皮管':'<path d="M9 7v22q0 8 8 8h13q8 0 8 8v7" stroke-width="5"/>',
+'滴管':'<path d="M20 7q4-5 8 0v7l-3 5v26l-3 7-3-7V19l-3-5zM21 13h7"/>',
+'温度计':'<path d="M22 8a3 3 0 0 1 6 0v28a8 8 0 1 1-6 0zM25 17v25m4-22h4m-4 8h4"/>',
+'酒精灯':'<path d="M19 12h10v6l7 7v19q-12 6-24 0V25l7-7zM15 34h18M24 12V5q8 6 0 10"/>',
+'漏斗与滤纸':'<path d="M8 9h32L27 31v16l-6 4V31zM14 13l10 13 10-13"/>',
+'玻璃棒':'<path d="M13 48 34 8" stroke-width="3"/>',
+'托盘天平':'<path d="M24 10v35M13 48h22M10 17h28M24 14l-12 3m12-3 14 3M8 18l-5 13h12zM27 18l-4 13h12z"/>',
+'坩埚钳':'<path d="M12 8l23 36m2-36L13 44M11 8q8-7 12 4M37 8q-8-7-12 4"/>',
+'石棉网':'<path d="M7 32h34M10 29l4-7h20l4 7M15 22v10m7-10v10m7-10v10"/>',
+'红色固体':'<circle cx="17" cy="30" r="5"/><circle cx="29" cy="22" r="4"/><circle cx="34" cy="35" r="5"/>',
+'粉末':'<path d="M9 39l6-14 6 10 6-20 12 24z"/><circle cx="12" cy="16" r="1"/><circle cx="36" cy="12" r="1"/>',
+'颗粒':'<path d="M8 34l9-12 9 12-9 9zM27 28l7-11 8 11-8 8z"/>',
+'液体药品':'<path d="M20 5h8v13l8 8v21q-12 6-24 0V26l8-8zM14 34q10 3 20 0"/>',
+'品红':'<path d="M13 37q4-13 11-13t11 13q-11 10-22 0zM24 24V11m0 0-6 5m6-5 6 5"/><circle cx="24" cy="34" r="4"/>',
+'氧化铜':'<path d="m8 39 8-17 8 13 7-21 9 25z"/><circle cx="12" cy="14" r="1"/>',
+'氧化铁':'<path d="m8 38 10-15 7 12 8-22 8 25z"/><circle cx="15" cy="14" r="2"/>',
+'红磷':'<path d="m11 38 10-17 6 11 7-15 7 21z"/><circle cx="24" cy="15" r="2"/>',
+'硫粉':'<path d="m9 38 8-18 7 12 6-15 9 21z"/><circle cx="24" cy="12" r="2"/>',
+'氯化钙':'<path d="m24 9 14 8v18l-14 8-14-8V17zM10 17l14 8 14-8M24 25v18"/>',
+'碳酸钠':'<path d="m24 8 16 31H8zM24 19v9m0 5v1"/>',
+'锌粒':'<circle cx="15" cy="32" r="6"/><circle cx="30" cy="23" r="7"/><circle cx="35" cy="39" r="4"/>',
+'石灰石':'<path d="m8 37 5-15 10-5 7 9 10 2-4 14H14z"/>',
+'过氧化氢溶液':'<path d="M20 6h8v13l8 8v19q-12 6-24 0V27l8-8zM14 35q10 3 20 0"/><circle cx="18" cy="31" r="1"/><circle cx="30" cy="29" r="1"/>',
+'澄清石灰水':'<path d="M20 6h8v13l8 8v19q-12 6-24 0V27l8-8zM14 35q10 3 20 0"/>',
+'二氧化锰':'<path d="m8 40 8-17 8 12 8-21 9 26z"/>',
+'活性炭':'<path d="M10 40V18l9-7 19 7v22l-9 6H18zM16 19l15 22m3-22L18 42"/>',
+'铜丝':'<path d="M11 10c27 0 27 12 0 12s-27 12 0 12 27 12 0 12" stroke-width="3"/>',
+'铝片':'<path d="m16 9 19 4-4 36-19-4zM16 15l17 3"/>',
+'铁钉':'<path d="m24 9 5 6-3 29-3 5-3-5-3-29zM19 15h10"/>',
+'碘液':'<path d="M19 7h10v8l5 7v24q-15 5-20 0V22l5-7zM15 35h19"/><circle cx="27" cy="29" r="3"/>'
+}
+const defaultPict=toolIcon
+toolIcon=function(i,name){
+ let d=iconPaths[name]
+ if(!d){
+ if(name.includes('溶液')||name.includes('石灰水')||name==='水'||name==='稀盐酸'||name==='食盐水')d=iconPaths['液体药品']
+ else if(name.includes('铁')||name==='镁条'||name.includes('锌'))d=iconPaths['铁钉']
+ else if(name.includes('铜'))d=iconPaths['铜丝']
+ else if(name.includes('粉')||name.includes('氧化'))d=iconPaths['粉末']
+ else d='<circle cx="24" cy="29" r="13"/><path d="M15 31h18m-9-11v18"/>'
+ }
+ return '<svg class="shelf-icon" viewBox="0 0 48 58" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+d+'</svg>'
+}
+
+
+const desk=$('#desk'),lowMotion=matchMedia('(prefers-reduced-motion: reduce)').matches
+const stock={cup:'烧杯',nail:'铁钉',water:'水',salt:'食盐',base:'氢氧化钠溶液',acid:'稀盐酸',dye:'酚酞试液',empty:'倒空液体'}
+let vessels=[],selected=0,day=0,running=false,scale=1,mag=1,velocity=0,stack=[],last=0,drag=null,hover=-1,fx=null,invalid=true
+const make=(a={})=>({bands:[],since:0,volume:0,nail:false,acid:0,base:0,dye:false,grams:0,oxygen:21,ambient:25,protection:'bare',x:0,y:0,...a})
+const active=()=>vessels[selected]
+const conc=b=>b.grams?100*b.grams/(b.volume+b.grams):0
+const acidMode=b=>!!(b.base||b.acid||b.dye)
+const exposure=b=>({...b,salt:conc(b),water:b.volume>0})
+const rate=(b,d)=>b.nail?rustAmount(max(0,d-b.since),exposure(b)):0
+function ph(b){
+ let delta=(b.base-b.acid)*.1/max(b.volume,.000001)
+ let h=(Math.abs(delta)+sqrt(delta**2+4e-14))/2
+ return delta>0?14+Math.log10(h):-Math.log10(h)
+}
+function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(toast.clock);toast.clock=setTimeout(()=>$('#toast').classList.remove('show'),2400)}
+function remember(){stack.push(structuredClone({vessels,selected,day}));if(stack.length>50)stack.shift()}
+function arrange(){vessels.forEach((b,i)=>{b.x=(i-(vessels.length-1)/2)*330;b.y=0})}
+function reset(kind,save=true){
+ if(save)remember()
+ vessels=kind==='rust'?[make({nail:true}),make({nail:true,volume:80}),make({nail:true,volume:80,grams:2})]:kind==='acid'?[make({base:20,dye:true,volume:20}),make({base:20,dye:true,volume:20,acid:20}),make({base:20,dye:true,volume:50,acid:30})]:[]
+ selected=vessels.length?1:0;arrange();scale=1;startOver();fx={type:'entry',time:performance.now()};sync()
+}
+function preserve(old,next){
+ let p=rate(old,day)
+ next.bands=old.bands.slice()
+ if(p>.001){let a=next.bands.find(x=>x.level===waterY(old.volume));if(a)a.p=1-(1-a.p)*(1-p);else next.bands.push({level:waterY(old.volume),p})}
+ next.since=day
+ return next
+}
+function startOver(){
+ for(let v of vessels){v.bands=[];v.since=0}
+ $('#days').min=0
+ running=false;day=0;invalid=true;fx=null;sync()
+}
+function choose(i){selected=i;invalid=true;sync()}
+function pulse(kind,old){
+ fx={time:performance.now(),index:selected,type:kind,old};invalid=true
+}
+function use(kind,index=selected){
+ if(kind==='cup'){
+ if(vessels.length>=6)return toast('台面最多并排放置三只烧杯，可先移走一只。')
+ remember();vessels.push(make());selected=vessels.length-1;arrange();scale=1;running=false;sync();pulse('cup');return
+ }
+ if(!vessels[index])return toast('请先添加一只烧杯。')
+ let b=vessels[index],next={...b},vol=+$('#dose').value
+ if(kind==='empty')Object.assign(next,{volume:0,acid:0,base:0,dye:false,grams:0})
+ if(kind==='nail'){
+ if(b.nail)return toast('这只烧杯已有铁钉。')
+ if(acidMode(b))return toast('此台暂未模拟铁与酸碱混合，请另取一只烧杯。')
+ next.nail=true
+ }
+ if(kind==='salt'){
+ if(!b.volume||acidMode(b))return toast('请选择装有水的烧杯。')
+ next.grams+=+$('#doseSalt').value
+ if(conc(next)>3.5)return toast('此模型只覆盖 0–3.5% 盐水，请减少取盐量或增加水量。')
+ }
+ if(['base','acid','dye'].includes(kind)){
+ if(b.nail||b.grams)return toast('请用不含铁钉和食盐的烧杯进行酸碱实验。')
+ if(kind==='dye'){
+ if(!b.volume)return toast('请先加入水或溶液。')
+ next.dye=true
+ }else next[kind]+=vol
+ }
+ if(['water','base','acid'].includes(kind))next.volume+=vol
+ if(next.volume>(b.capacity||140))return toast('烧杯可用容积为 140 mL，请减小取液量。')
+ remember();selected=index;vessels[index]=preserve(b,next);running=false;sync();pulse(kind,b)
+}
+function state(b){
+ if(acidMode(b))return 'pH '+ph(b).toFixed(2)+(b.dye?(ph(b)>8.2?'　显红色':'　无色'):'')
+ if(!b.nail)return b.grams?'盐水':b.volume?'水':'空烧杯'
+ if(!b.volume)return '干燥空气'
+ if(!b.oxygen)return '理想除氧水'
+ return b.grams?conc(b).toFixed(2)+'% 盐水':b.oxygen===21?'水与空气':'水与含氧气体'
+}
+function observe(b){
+ if(acidMode(b))return b.dye?(ph(b)>8.2?'酚酞显色，溶液呈碱性。':'酚酞无色。酸过量或恰好中和时均可无色。'):'酚酞可用于观察颜色变化。'
+ if(!b.nail)return '可以加入铁钉，或选择另一只烧杯做对照。'
+ if(b.bands.length&&day-b.since<.7)return '原有锈迹已保留。继续观察新条件下的变化。拖动时间条可回看本阶段，撤销可回到修改前。'
+ if(!b.volume||!b.oxygen)return '缺少水或氧气时，理想条件下未见明显生锈。'
+ if(b.protection!=='bare')return '完整保护膜隔开铁与环境，锈蚀受到抑制。'
+ let p=rate(b,day)
+ return p<.015?'先看水面与铁钉相交处。开始观察后可放大检查。':p<.17?'水线附近先出现细小的黄褐色锈点。':p<.48?'水线附近的锈点连成窄带，向浸水区域扩展。':'水线下方的锈斑扩大，部分疏松产物沉降。'
+}
+function sync(){
+ $('#days').min=Math.min(day,Math.max(0,...vessels.map(v=>v.since)))
+ const b=active(),chem=b&&acidMode(b)
+ $('#selected').textContent=b?'烧杯 '+('ABC'[selected]):'空白实验台'
+ $('#report').innerHTML=b?'<strong>'+state(b)+'</strong><span>'+b.volume+' mL'+(b.nail?'　铁钉':'')+(b.grams?'　NaCl '+b.grams.toFixed(1)+' g':'')+'</span>'+(chem?'<span>酸 '+b.acid+' mL　碱 '+b.base+' mL</span><span>理想绝热温升约 '+(min(b.acid,b.base)*5.58/(4.18*b.volume)).toFixed(2)+' °C</span>':''):'从器材架添加烧杯。'
+ $('#ironControls').hidden=!b||chem
+ if(b){
+ $('#o2').value=b.oxygen;$('#roomTemp').value=b.ambient;$('#film').value=b.protection
+ $('#oValue').textContent=b.oxygen+'%';$('#tempValue').textContent=b.ambient+' °C'
+ }
+ $('#scope').textContent=chem?'按 25 °C 下强酸强碱完全电离估算 pH，忽略指示剂体积。温升采用中和热估算，不计散热。颜色反映充分混合后的结果。':'按静置、部分浸水的铁钉模拟。水线附近通常先看到锈，氧较少的浸水区也可能发生铁的溶解。可见锈迹与金属实际损耗位置不一定重合。0% 氧气按已除去溶解氧处理。时间与速率仅作定性比较。'
+ $('#rack').innerHTML=vessels.map((v,i)=>'<button data-cup="'+i+'" aria-pressed="'+(i===selected)+'"><b>'+('ABC'[i])+'</b><span>'+state(v)+'<small>'+v.volume+' mL'+(v.nail?'　'+v.oxygen+'% O₂　'+v.ambient+' °C':'')+'</small></span></button>').join('')
+ $$('#rack button').forEach((el,i)=>el.onclick=()=>choose(i))
+ $('#duplicate').disabled=!b||vessels.length>=3;$('#remove').disabled=!b;$('#undo').disabled=!stack.length
+ $('.runbar').hidden=!vessels.some(v=>v.nail)
+ $('#resetView').textContent=Math.round(scale*100)+'%'
+ invalid=true;updateClock()
+}
+function updateClock(){
+ $('#go').textContent=running?'暂停观察':day>=30?'重新观察':day>0?'继续观察':'开始观察'
+ $('#days').value=day;$('#date').textContent=day.toFixed(1)+' 天'
+ $('#sceneState').textContent=vessels.some(v=>v.nail)?'模拟第 '+day.toFixed(1)+' 天':'即时混合'
+ $('#observation').textContent=active()?observe(active()):'先添加烧杯，再从左侧选取材料。'
+}
+for(let [k,title] of Object.entries(stock)){
+ let b=document.createElement('button');b.dataset.tool=k;b.draggable=true
+ let iconName={cup:'烧杯',nail:'铁钉',salt:'食盐',dye:'酚酞试液',empty:'烧杯'}[k]||stock[k]||'溶液'
+ b.innerHTML=toolIcon(['cup','dye','empty'].includes(k)?0:['salt','nail'].includes(k)?2:1,iconName)+title
+ b.onclick=()=>k==='stand'?toast('将铁架台拖到台面空处。'):use(k);b.ondragstart=e=>e.dataTransfer.setData('text/plain',k)
+ b.ondragend=()=>{hover=-1;invalid=true};$('#stock').append(b)
+}
+$('#dose').oninput=e=>$('#amount').textContent=e.target.value+' mL'
+$('#doseSalt').oninput=e=>$('#grams').textContent=e.target.value+' g'
+for(let [id,key] of [['o2','oxygen'],['roomTemp','ambient'],['film','protection']]){
+ let r=$('#'+id)
+ r.onpointerdown=()=>remember()
+ r.onkeydown=()=>remember()
+ r.oninput=()=>{let b=active();preserve(b,b);b[key]=key==='protection'?r.value:+r.value;running=false;sync()}
+}
+$('#undo').onclick=()=>{if(stack.length){let s=stack.pop();vessels=s.vessels;day=s.day;selected=s.selected;running=false;fx=null;sync()}}
+$('#duplicate').onclick=()=>{if(active()&&vessels.length<3){remember();vessels.push({...active()});selected=vessels.length-1;arrange();running=false;sync();pulse('cup')}}
+$('#remove').onclick=()=>{if(active()){remember();vessels.splice(selected,1);selected=max(0,min(selected,vessels.length-1));arrange();running=false;sync()}}
+$('#demo').onclick=()=>reset('rust');$('#titrate').onclick=()=>reset('acid')
+$('#fresh').onclick=$('#blank').onclick=()=>reset('blank')
+$('#go').onclick=()=>{if(day>=30)startOver();running=!running;updateClock()}
+$('#rewind').onclick=startOver
+$('#days').oninput=e=>{day=+e.target.value;running=false;invalid=true;updateClock()}
+function zoomBy(a){scale=max(.75,min(2.4,scale+a));sync()}
+$('#plus').onclick=()=>zoomBy(.25);$('#minus').onclick=()=>zoomBy(-.25)
+$('#resetView').onclick=()=>{scale=1;sync()}
+let unit=1,offset=0
+function point(e){
+ let r=desk.getBoundingClientRect()
+ return [(e.clientX-r.left-r.width/2)/unit+offset,(e.clientY-r.top-r.height/2)/unit]
+}
+function hit(e){
+ let [x,y]=point(e)
+ return vessels.findIndex(v=>abs(v.x-x)<147&&abs(v.y-y)<193)
+}
+desk.ondragover=e=>{e.preventDefault();hover=hit(e);invalid=true}
+desk.ondrop=e=>{
+ e.preventDefault();const key=e.dataTransfer.getData('text/plain'),i=hit(e);hover=-1;invalid=true
+ if(!Object.hasOwn(stock,key))return
+ if(key!=='cup'&&i<0)return toast('请把材料拖到烧杯里。')
+ use(key,i)
+}
+desk.onpointerdown=e=>{
+ let i=hit(e);if(i<0)return
+ choose(i);let [x,y]=point(e);drag={dx:x-active().x,dy:y-active().y};desk.setPointerCapture(e.pointerId)
+}
+desk.onpointermove=e=>{
+ if(!drag||!active())return
+ let [x,y]=point(e);x=max(-355,min(355,x-drag.dx));y=max(-75,min(72,y-drag.dy))
+ const a=active()
+ if(vessels.every(b=>b===a||abs(b.x-x)>267||abs(b.y-y)>250))a.x=x
+ a.y=y;invalid=true
+}
+desk.onpointerup=desk.onpointercancel=()=>{drag=null;invalid=true}
+desk.ondblclick=e=>{if(hit(e)>=0){scale=scale>1.25?1:1.65;sync()}}
+desk.onwheel=e=>{e.preventDefault();zoomBy(-e.deltaY*.0015)}
+function chemCup(b){
+ cup(false);let y=freeLevel(b)
+ if(b.volume>0){
+ fillLiquid(120,y,'#75a7bf',.22)
+ if(b.dye){ctx.save();ctx.globalAlpha=.75*clamp((ph(b)-8.2)/1.8);fillLiquid(120,y,'#ed408a',.95);ctx.restore()}
+ }
+ cup(true,false)
+}
+function artwork(now,dt){
+ if(!fit(desk,1070,605))return
+ let step=min(.03,dt)
+ velocity+=(scale-mag)*step*150;velocity*=Math.exp(-step*18);mag+=velocity*step
+ if(lowMotion||abs(mag-scale)<.0004&&abs(velocity)<.006){mag=scale;velocity=0}
+ let dest=active()?.x*clamp((mag-1)*1.6)||0
+ if(!drag)offset=lowMotion?dest:mix(offset,dest,1-Math.exp(-step*13))
+ unit=min(desk.clientWidth/1070,desk.clientHeight/605)*mag
+ ctx.scale(mag,mag);ctx.translate(-offset,0)
+ laboratory()
+ if(!vessels.length){invalid=false;fx=null;label('从器材架添加烧杯',0,0,23,'#b4c2bc');return}
+ let f=fx?phase(now-fx.time,0,lowMotion?1:900):1
+ for(let i=0;i<vessels.length;i++){
+ const v=vessels[i],which=fx?.index===i?fx.type:'',old=fx?.old
+ const pouring=which&&old&&['water','acid','base','peroxide','cuso4','lime','pigment','empty'].includes(which)&&f<1
+ const b=pouring?{...v}:v
+ if(pouring)for(let key of ['volume','base','acid'])b[key]=mix(old[key],v[key],smooth(f,.1,.88))
+ ctx.save();ctx.translate(v.x,v.y)
+ if(fx?.type==='entry'||which==='cup'){
+ let u=1-phase(f,i*.1,i*.1+.55)
+ ctx.translate(0,-65*u*u);ctx.globalAlpha=1-u*u
+ }
+ if(i===selected||i===hover)oval(0,176,154,23,null,i===hover?'#ccfbe0':'#a9cbbb96',1.65)
+ drawFreeVessel(v,b,day,{drop:which==='nail'?250*(1-smooth(f,0,.77)):0,wave:pouring?sin(PI*f):0})
+ if(pouring&&which!=='empty'){
+ let y=waterY(b.volume)
+ let x=40+2*sin(f*25)
+ let bottom=-211+(y+211)*smooth(f,.02,.15)
+ let top=-211+(y+211)*smooth(f,.72,.88)
+ if(f<.88){
+ line(x,top,x,bottom,'#a7e3ff80',8);line(x-3,top,x-3,bottom,'#efffffce',1.8)
+ }
+ ctx.save();ctx.translate(40,-212-115*smooth(f,.76,1));ctx.rotate(-1.2+.25*cos(f*T));ctx.scale(.38,.38);ctx.translate(140,124);cup(false);cup(true,false);ctx.restore()
+ }
+ if(which==='salt'||which==='dye'){
+ for(let j=0;j<(which==='salt'?60:3);j++){
+ let u=phase(f-rnd(j)*.35,0,.64)
+ if(u<1&&u>0)circle(38+sin(j*13)*16,-210+u*u*(210+waterY(v.volume)+23),which==='salt'?2:5,'#f2f4f3')
+ }}
+ label(String.fromCharCode(65+i),v.heldBy!==undefined?92:0,223,23,i===selected?'#c1e5d4':'#98a8ab')
+ ctx.restore()
+ }
+ if(f>=1)fx=null
+ invalid=!!fx||mag!==scale||abs(offset-dest)>.03||performance.now()-(fx?.time||0)<2400
+}
+function loop(now){
+ let dt=min(.08,(now-last)/1000);last=now
+ if(running){day=min(30,day+dt*+$('#pace').value);if(day===30)running=false;updateClock();invalid=true}
+ if(invalid||fx)artwork(now,dt)
+ requestAnimationFrame(loop)
+}
+window.onresize=()=>invalid=true
+reset('blank',false);document.fonts.ready.then(()=>invalid=true)
+requestAnimationFrame(loop)
+
+// Functional apparatus and reagent rules. The rules intentionally cover named school experiments only.
+const equipmentNames={tube:'试管',flask:'锥形瓶',gasjar:'集气瓶',dish:'蒸发皿',cylinder:'量筒',thermometer:'温度计',burner:'酒精灯',filter:'漏斗与滤纸',rod:'玻璃棒',lead:'导气管',glassTube:'玻璃导管',rubberTube:'橡皮管',pipette:'滴管',balance:'托盘天平',tongs:'坩埚钳',mesh:'石棉网',stand:'铁架台',stopper:'单孔橡皮塞',stopper2:'双孔橡皮塞'}
+const reagentNames={aluminium:'铝片',copper:'铜丝',zinc:'锌粒',cuso4:'硫酸铜溶液',lime:'澄清石灰水',peroxide:'过氧化氢溶液',mno2:'二氧化锰',marble:'石灰石',carbon:'活性炭',dirty:'泥沙',pigment:'色素',fuchsin:'品红',cuo:'氧化铜',fe2o3:'氧化铁',sodiumcarbonate:'碳酸钠',sulfur:'硫粉',phosphorus:'红磷',cacl2:'氯化钙'}
+let binding=null,pourBinding=null,freeMenuHold=null,freeMenuOpened=0,reagentTab='all'
+Object.assign(stock,equipmentNames,reagentNames)
+const oldUse=use,oldSync=sync,oldObserve=observe,oldState=state,oldArtwork=artwork
+function chemInfo(b){
+ const z=b.zinc||0,ca=b.marble||0,ox=b.peroxide||0
+ const h=b.acid*.0001,cu=b.cuso4*.0001,oh=b.base*.0001
+ let n=0,gas='',extent=0,kind=''
+ if(b.nail&&cu>0){n=min(cu,.0015);kind='copper';extent=.83}
+ else if(cu&&oh){n=min(cu,oh/2);kind='blue';extent=.83}
+ else if(z&&h){n=min(z/65.38,h/2);gas='H₂';extent=.85}
+ else if(ca&&h){n=min(ca/100.09,h/2);gas='CO₂';extent=.85}
+ else if(ox){n=ox*.03/68.028;gas='O₂';extent=b.mno2?min(.99,.65+b.mno2*.16):.006}
+ const p=smooth(max(0,day-b.since),0,gas?.65:1.3)
+ return {n,kind,gas,progress:p,gasVolume:n*24000*extent*p,extent,blueLeft:max(0,cu-(kind==='blue'||kind==='copper'?n*p:0))}
+}
+function supported(b){
+ return b.volume>0&&(b.nail||b.metal||b.peroxide||b.marble||b.cuso4||b.base||b.acid||b.pigment||b.dirty||b.carbon)
+}
+function newStockButton(key,title){
+ const b=document.createElement('button');b.dataset.tool=key;b.draggable=true;b.className='functional-tool'
+ const name=equipmentNames[key]||title
+ b.innerHTML=toolIcon(equipmentNames[key]?0:['zinc','marble','carbon','mno2','dirty','aluminium','copper'].includes(key)?2:1,name)+'<span>'+title+'</span>'
+ b.onclick=()=>use(key);b.ondragstart=e=>e.dataTransfer.setData('text/plain',key)
+ b.ondragend=()=>{hover=-1;invalid=true}
+ $('#stock').append(b)
+}
+for(let [k,v]of Object.entries({...equipmentNames,...reagentNames}))newStockButton(k,v)
+const tabs=document.createElement('div');tabs.className='stock-tabs'
+tabs.innerHTML='<button data-kind="all">全部</button><button data-kind="equipment">器材</button><button data-kind="reagent">药品</button>'
+$('#stock').before(tabs)
+$$('.stock-tabs button').forEach(b=>b.onclick=()=>{
+ reagentTab=b.dataset.kind
+ $$('#stock button').forEach(a=>{const k=a.dataset.tool,e=['cup','nail',...Object.keys(equipmentNames)].includes(k);a.hidden=reagentTab==='equipment'?!e:reagentTab==='reagent'?e:false})
+ $$('.stock-tabs button').forEach(a=>a.classList.toggle('on',a===b))
+})
+use=function(kind,index=selected){
+ if(['tube','flask','gasjar','dish','cylinder'].includes(kind)){
+ if(vessels.length>=6)return toast('台面最多放六件容器。可以移走或复制已有容器。')
+ remember();vessels.push(make({type:kind,capacity:kind==='tube'?50:kind==='cylinder'?100:kind==='dish'?100:250}));selected=vessels.length-1;arrange();running=false;sync();pulse('cup');return
+ }
+ let b=vessels[index]
+ if(Object.hasOwn(equipmentNames,kind)){
+ if(!b)return toast('先选择一个容器，再放置附属器材。')
+ if(kind==='lead'){
+ binding=index;toast('已选择气体发生容器，请长按另一个容器并选择“接收气体”。');return
+ }
+ remember();selected=index
+ if(kind==='thermometer')b.thermometer=!b.thermometer
+ if(kind==='burner'){if(b.volume===0)return toast('空容器不直接加热。');b.burner=!b.burner;b.heatSince=day;b.evapStart=b.volume}
+ if(kind==='rod'){b.stirred=true;toast('已放入玻璃棒并搅拌，帮助混合。')}
+ if(kind==='pipette'){b.pipette=true;toast('已装配滴管，点击药品按当前取液量滴加。')}
+ if(kind==='balance')b.balance=true
+ if(kind==='tongs')b.tongs=true
+ if(kind==='mesh')b.mesh=true
+ if(kind==='stand')b.stand=true
+ if(kind==='stopper'||kind==='stopper2')b.stopper=kind
+ if(kind==='glassTube')b.glassTube=true
+ if(kind==='rubberTube')b.rubberTube=true
+ if(kind==='filter'){
+ if(!b.dirty&&!chemInfo(b).kind)return toast('没有待过滤的悬浮物。过滤不能除去溶解的食盐。')
+ b.filtered=true;b.filterSince=performance.now();b.filter=true
+ }
+ sync();pulse(kind,{...b});return
+ }
+ if(Object.hasOwn(reagentNames,kind)){
+ if(!b)return toast('先添加并选择一个容器。')
+ const next={...b},g=+$('#doseSalt').value,vol=+$('#dose').value
+ const disallowed=(b.nail||b.metal||b.grams||b.marble||b.peroxide)&&['pigment','carbon'].includes(kind)||
+ b.base&&['peroxide','marble'].includes(kind)||
+ b.acid&&['peroxide'].includes(kind)||
+ b.peroxide&&['cuso4','lime'].includes(kind)
+ if(disallowed)return toast('此组合尚未建立可靠的反应模型，请换用空容器。')
+ if(['cuso4','lime','peroxide','pigment'].includes(kind)){
+ next.volume+=vol;next[kind]=(next[kind]||0)+vol
+ }else if(['aluminium','copper'].includes(kind)){
+ if(b.nail||b.metal)return toast('请分开容器比较金属。')
+ next.metal=kind
+ }else next[kind]=(next[kind]||0)+g
+ if(next.volume>(b.capacity||140))return toast('超过容器可用容量。可调整容器容量或减少取液。')
+ remember();selected=index;vessels[index]=preserve(b,next);running=false;sync();pulse(kind,b);return
+ }
+ if(kind==='cup'&&vessels.length>=6)return toast('台面最多六件容器。')
+ if(b&&(b.peroxide||b.marble||b.zinc||b.cuso4||b.metal||b.pigment||b.lime||b.dirty||b.carbon)&&['base','acid','dye','water','empty','salt'].includes(kind)){
+ const next={...b},vol=+$('#dose').value
+ if(kind==='empty'){for(let key of ['volume','base','acid','cuso4','lime','peroxide','pigment','dirty','carbon','marble','zinc','mno2','grams'])next[key]=0;next.dye=false;next.filtered=false}
+ else if(['acid','base','water'].includes(kind)){
+ if(kind==='acid'&&(b.peroxide||b.lime&&b.cuso4)||kind==='base'&&(b.zinc||b.marble||b.peroxide))return toast('此组合尚未建立可靠反应模型。')
+ next.volume+=vol;if(kind!=='water')next[kind]=(next[kind]||0)+vol
+ }else if(kind==='dye')next.dye=true
+ else if(kind==='salt'){
+ if(b.peroxide||b.cuso4||b.zinc)return toast('该混合盐体系尚未建模。')
+ next.grams+=+$('#doseSalt').value
+ }
+ if(next.volume>(b.capacity||140))return toast('超过当前容器容量。')
+ remember();selected=index;vessels[index]=preserve(b,next);running=false;sync();pulse(kind,b);return
+ }
+ oldUse(kind,index)
+}
+state=function(b){
+ const c=chemInfo(b)
+ if(c.gas)return c.gas+'　'+c.gasVolume.toFixed(0)+' mL（估算）'
+ if(b.collected)return '收集 '+b.collected.toFixed(0)+' mL '+(b.received||'气体')
+ if(c.kind==='copper')return '铁置换铜'
+ if(c.kind==='blue')return '蓝色氢氧化铜沉淀'
+ if(b.metal==='aluminium')return b.grams?'铝 / 盐水':'铝 / 氧化膜'
+ if(b.metal==='copper')return b.acid?'铜不与稀盐酸放氢':'铜'
+ if(b.dirty)return b.filtered?'已过滤，溶解盐仍存在':'含悬浮泥沙'
+ if(b.pigment)return b.carbon?'活性炭吸附色素':'有色溶液'
+ if(b.cuo||b.fe2o3||b.sodiumcarbonate||b.sulfur||b.phosphorus||b.cacl2)return '含固体药品'
+ if(b.fuchsin)return '品红扩散'
+ return oldState(b)
+}
+observe=function(b){
+ const c=chemInfo(b)
+ if(c.gas)return c.gas==='O₂'&&!b.mno2?'没有催化剂，过氧化氢分解较慢，短时间收集很少。':'气泡在反应物接触处形成。加导气管并连接另一容器可比较收集量。'
+ if(c.kind==='blue')return '铜离子与氢氧根离子形成蓝色氢氧化铜沉淀；上层溶液颜色随剩余铜离子变化。'
+ if(c.kind==='copper')return '铁表面逐渐析出红色铜，硫酸铜的蓝色逐渐变浅。'
+ if(b.metal==='aluminium')return b.grams?'含氯环境下可能发生点蚀。此处为放大示意，不代表所有铝材都会如此。':'铝在空气中很快形成致密氧化膜。它不会像铁一样形成红褐色铁锈。'
+ if(b.metal==='copper')return '普通铜不与稀盐酸发生置换放氢。未出现气泡也是重要的实验结果。'
+ if(b.dirty)return b.filtered?'泥沙被滤纸截留，溶解的盐仍可通过滤纸。':'放入漏斗与滤纸可分离悬浮固体。'
+ if(b.pigment)return '吸附容量有限。色素变化是定性演示，褪色不能说明水可以饮用。'
+ if(b.cuo||b.fe2o3||b.sodiumcarbonate||b.sulfur||b.phosphorus||b.cacl2)return '该药品已放入容器。当前自由台只对已建立的反应组合计算产物，未覆盖的混合会明确提示。'
+ if(b.fuchsin)return '品红在水中逐渐扩散。扩散速度受温度、对流和容器形状影响，此处只作定性演示。'
+ return oldObserve(b)
+}
+sync=function(){
+ oldSync()
+ const b=active()
+ $('#duplicate').disabled=!b||vessels.length>=6
+ $('#selected').textContent=b?(equipmentNames[b.type]||'烧杯')+' '+String.fromCharCode(65+selected):'空白实验台'
+ $('#scope').textContent+=' 扩展实验采用简化物料衡算。反应速度、气体湿度和散热未作定量校准；没有覆盖的反应不作推断。'
+ let cap=$('#capacity')
+ if(!cap){
+ const el=document.createElement('label');el.className='capacity-setting';el.innerHTML='容器可用容量 <output id="capacityValue"></output><input id="capacity" type="range" min="50" max="500" step="10" value="140">'
+ $('#report').after(el);cap=$('#capacity')
+ cap.onpointerdown=()=>remember()
+ cap.oninput=()=>{
+ let b=active(),v=+cap.value
+ if(!b)return
+ if(v<b.volume){cap.value=b.volume;return toast('容量不能小于已有液体体积。')}
+ b.capacity=v;$('#capacityValue').textContent=v+' mL';invalid=true
+ }
+ }
+ cap.closest('label').hidden=!b
+ if(b){cap.value=b.capacity||140;$('#capacityValue').textContent=(b.capacity||140)+' mL'}
+ $('.runbar').hidden=!vessels.length
+ $('#rack').innerHTML=vessels.map((v,i)=>'<button data-cup="'+i+'" aria-pressed="'+(i===selected)+'"><b>'+String.fromCharCode(65+i)+'</b><span>'+state(v)+'<small>'+(equipmentNames[v.type]||'烧杯')+'　'+v.volume.toFixed(0)+' / '+(v.capacity||140)+' mL</small></span></button>').join('')
+ $$('#rack button').forEach((a,i)=>a.onclick=()=>choose(i))
+ invalid=true
+}
+arrange=function(){
+ const columns=min(3,vessels.length)
+ const rows=Math.ceil(vessels.length/3)
+ for(let i=0;i<vessels.length;i++){vessels[i].x=(i%3-(columns-1)/2)*330;vessels[i].y=rows===1?0:(Math.floor(i/3)-.5)*330}
+ if(vessels.length>3)scale=.76
+}
+const baselineClock=updateClock
+updateClock=function(){
+ baselineClock()
+ const slow=vessels.every(b=>!chemInfo(b).gas&&!chemInfo(b).kind&&!b.burner)
+ $('#date').textContent=day.toFixed(1)+(slow?' 天':' s')
+ $('#sceneState').textContent=slow?'腐蚀变化 · 定性时间 '+day.toFixed(1)+' 天':'变化过程 · '+day.toFixed(1)+' s'
+}
+function freeLevel(b){return waterY(b.volume/(b.capacity||140)*140)}
+function drawFreeVessel(v,b,d,animation){
+ const c=chemInfo(v),extended=v.type||v.metal||v.zinc||v.marble||v.cuso4||v.peroxide||v.lime||v.pigment||v.dirty||v.carbon
+ const rtype=v.type==='tube'?.44:v.type==='dish'?1.08:1
+ ctx.save();ctx.scale(rtype,v.type==='dish'?.45:1)
+ const level=freeLevel(b)
+ if(!extended){
+ const old=b.volume;b.volume=old/(v.capacity||140)*140
+ if(acidMode(v)&&old>0)chemCup(b)
+ else rustVessel(exposure(b),rate(b,d),b.bands.concat([{level:freeLevel(b),p:rate(b,d)}]),animation)
+ b.volume=old
+ }else{
+ const outline=v.type==='flask'?'M-30 -184V-101L-110 132Q-118 162 -87 168H87Q118 162 110 132L30 -101V-184Z':v.type==='gasjar'?jarPath:cupPath
+ if(v.type==='flask'){path(outline,glass(-120,240),'#c7e4f2',1.7);rim(0,-184,32,6)}
+ else if(v.type==='gasjar')jar(false)
+ else cup(false)
+ ctx.save();ctx.clip(new Path2D(outline))
+ if(b.volume>0){
+ fillLiquid(120,level,c.blueLeft?'#008bcb':b.pigment?'#bf447b':'#85aec0',c.blueLeft?.65:b.pigment?.58:.17)
+ if(b.pigment&&b.carbon){
+ const a=min(.9,b.carbon/max(1,b.pigment)*15)*smooth(day,0,10)
+ ctx.save();ctx.globalAlpha=a;fillLiquid(120,level,'#79a7af',.8);ctx.restore()
+ }
+ if(b.dye){ctx.save();ctx.globalAlpha=clamp((ph(b)-8.2)/1.8)*.7;fillLiquid(120,level,'#dd3484',.7);ctx.restore()}
+ }
+ if(b.nail)waterlineMetal(0,level,'bare')
+ if(b.metal==='aluminium'){
+ rect(-19,-181,42,313,steel(-19,42),2)
+ rect(-19,-181,42,313,'#d4e5ea18',2)
+ if(b.grams)for(let j=0;j<40*smooth(day,3,30);j++)circle(-17+rnd(j)*37,-30+rnd(j+11)*150,.7+rnd(j)*2.5,'#63727a')
+ }
+ if(b.metal==='copper')path('M12 -192V92Q12 141 -40 120V-40',null,linear(-40,0,12,0,'#d98f63','#83442d','#e4a273'),9)
+ for(let key of ['zinc','marble','mno2','carbon','dirty','cuo','fe2o3','sodiumcarbonate','sulfur','phosphorus','cacl2','fuchsin']){
+ if(!b[key]||key==='dirty'&&b.filtered)continue
+ const jmax=min(80,b[key]*32)
+ for(let j=0;j<jmax;j++){
+ let w=key==='marble'?9:key==='zinc'?5:key==='dirty'?1.2:key==='cuo'||key==='fe2o3'?2.2:key==='fuchsin'?2.4:1.5
+ let y=key==='dirty'?level+15+rnd(j+199)*(135-level):146+rnd(j+60)*9
+ circle((rnd(j+44)-.5)*130,y,w,key==='mno2'||key==='carbon'?'#131c24':key==='zinc'?'#aeb6bb':key==='marble'?'#d5d3c8':key==='cuo'?'#111820':key==='fe2o3'?'#9f4b39':key==='sulfur'?'#e3c52c':key==='phosphorus'?'#d9ded8':key==='cacl2'?'#e7edf1':key==='fuchsin'?'#d72d78':'#8e7548')
+ }
+ }
+ if(c.kind==='copper')for(let j=0;j<330*c.progress;j++)circle(-22+rnd(j+223)*31,-5+rnd(j+52)*150,.6+rnd(j)*2,'#b1603c')
+ if(c.kind==='blue'){
+ for(let j=0;j<115*c.progress;j++){
+ let f=rnd(j+299),y=level+(147-level)*f
+ oval((rnd(j)-.5)*150,y,5+rnd(j+55)*8,2+rnd(j+10)*3,'#2eaeebaf')
+ }
+ }
+ if(c.gas&&day>0&&c.n>0&&day<12&&(c.gas!=='O₂'||b.mno2))fizz(0,140,level,day,60,96)
+ if(v.cloudy)fillLiquid(120,level,'#edf2ed',v.cloudy*.62)
+ if(v.collected){
+ const f=min(1,v.collected/(v.capacity||140))
+ ctx.save();ctx.globalAlpha=f*.14;path(outline,v.received==='CO₂'?'#c4d4d0':'#9ae6f0');ctx.restore()
+ }
+ if(b.dye&&fx?.index===selected&&fx.old&&performance.now()-fx.time<2300){
+ const f=phase(performance.now()-fx.time,0,2300);dyeCurrent(level,f,sin(PI*f))
+ }
+ ctx.restore()
+ if(v.type==='flask')path(outline,glass(-120,240),'#c7e4f263',1.2)
+ else if(v.type==='gasjar')jar(true)
+ else cup(true,false)
+ }
+ ctx.restore()
+ if(v.thermometer){
+ ctx.save();ctx.translate(59,-8);rect(-7,-205,14,326,'#bddee54a',7,'#cbe9ed',1);rect(-2,45-min(120,(v.temperature||25)*1.5),4,66+min(120,(v.temperature||25)*1.5),'#cc554d',3);circle(0,115,6,'#df7463')
+ label((v.temperature||v.ambient).toFixed(1)+' °C',19,-180,12,'#c6e2d3','left');ctx.restore()
+ }
+ if(v.burner){
+ for(let s of [-1,1])line(s*95,165,s*115,219,'#98aeb4',5)
+ rect(-17,240,34,23,steel(-17,34),5);flame(0,238,day,.7)
+ }
+ if(v.stand){line(112,-238,112,220,'#a6b5b7',5);line(74,215,150,215,'#a6b5b7',6);line(90,-60,138,-60,'#c0d1d0',3)}
+ if(v.mesh){rect(-80,174,160,9,'#aebdc0',2);for(let q=-70;q<80;q+=16)line(q,171,q+10,180,'#75898d',1)}
+ if(v.tongs){ctx.save();ctx.translate(-76,-110);ctx.rotate(-.2);line(0,-70,38,96,'#c7d4d7',4);line(14,-70,48,96,'#71868d',3);ctx.restore()}
+ if(v.balance){ctx.save();ctx.translate(-78,-205);line(0,0,0,75,'#bacbc8',3);line(-38,75,38,75,'#bacbc8',3);line(-32,75,-47,105,'#91a8a7',2);line(32,75,47,105,'#91a8a7',2);ctx.restore()}
+ if(v.pipette){ctx.save();ctx.translate(55,-246);path('M-9 -55V-10L0 24L9 -10V-55Z',glass(-9,18),'#cbe6f1');rect(-10,-79,20,28,'#638d83',9);ctx.restore()}
+ if(v.filter){
+ path('M-82 -212L0 -101L82 -212Z','#deeee84f','#e3f0e7',1.2);line(0,-101,0,-67,'#afcfdf',7)
+ for(let j=0;j<17;j++)circle((rnd(j)-.5)*55,-164+rnd(j+44)*21,2,'#8b704a')
+ if(performance.now()-v.filterSince<2800)bubble(0,-67+45*((performance.now()/490)%1),2)
+ }
+ if(v.stirred){ctx.save();ctx.translate(30,-30);ctx.rotate(.18);line(0,-194,0,168,'#e5f9ff6a',5);ctx.restore()}
+}
+const sourceArtwork=artwork
+artwork=function(now,dt){
+ for(let b of vessels){
+ const c=chemInfo(b)
+ b.temperature=b.burner?min(100,b.ambient+max(0,day-(b.heatSince||0))*4):b.ambient
+ if(b.target!==undefined&&vessels[b.target]){
+ const dest=vessels[b.target];dest.collected=min(dest.capacity||140,c.gasVolume);dest.received=c.gas
+ if(dest.lime&&c.gas==='CO₂')dest.cloudy=min(1,c.gasVolume/30)
+ }
+ }
+ sourceArtwork(now,dt)
+ if(fx?.type==='transfer'&&vessels[fx.index]&&vessels[fx.target]){
+  const a=vessels[fx.index],b=vessels[fx.target],f=phase(now-fx.time,0,900)
+  if(f<1){const sx=a.x,sy=a.y-174,tx=b.x,ty=b.y-174,arch=min(sy,ty)-38;ctx.save();ctx.globalAlpha=1-f;path('M'+sx+' '+sy+'V'+arch+'Q'+((sx+tx)/2)+' '+(arch-18)+' '+tx+' '+arch+'V'+ty,null,'#bde9e7aa',7);path('M'+sx+' '+sy+'V'+arch+'Q'+((sx+tx)/2)+' '+(arch-18)+' '+tx+' '+arch+'V'+ty,null,'#efffffc9',2);ctx.restore()}
+ }
+ for(let b of vessels){
+ if(b.target===undefined||!vessels[b.target])continue
+ const e=vessels[b.target]
+ path('M'+b.x+' '+(b.y-182)+'V'+(min(b.y,e.y)-240)+'H'+e.x+'V'+(e.y+112),null,'#c0e1e5a8',5)
+ path('M'+b.x+' '+(b.y-182)+'V'+(min(b.y,e.y)-240)+'H'+e.x+'V'+(e.y+112),null,'#223e458c',2.8)
+ }
+ if(vessels.some(v=>v.filter&&now-v.filterSince<2800))invalid=true
+}
+function transferLiquid(source,target){
+ if(source===target)return toast('请选择另一个容器作为接收方。')
+ const a=vessels[source],b=vessels[target]
+ if(!a||!b||a.volume<=0)return toast('来源容器没有可倒出的液体。')
+ if(a.nail||a.metal)return toast('固体材料不能通过倒液转移。')
+ const amount=min(+$('#dose').value,a.volume),f=amount/a.volume
+ if(b.volume+amount>(b.capacity||140))return toast('接收容器容量不足，请减小取液量或提高容量。')
+ remember()
+ const liquid=['volume','acid','base','cuso4','lime','peroxide','pigment','dirty','carbon','marble','zinc','mno2','grams']
+ const src={...a},dst={...b}
+ for(const k of liquid){const q=+a[k]||0;src[k]=q*(1-f);dst[k]=(+(b[k]||0))+q*f}
+ if(a.dye)dst.dye=true
+ if(a.filtered)dst.filtered=false
+ vessels[source]=preserve(a,src);vessels[target]=preserve(b,dst);selected=target;pourBinding=null;running=false;fx={type:'transfer',time:performance.now(),index:source,target,old:a};invalid=true;sync();toast('已将 '+amount.toFixed(1)+' mL 液体倒入 '+String.fromCharCode(65+target)+'。')
+}
+function openFreeMenu(e){
+ const i=hit(e)
+ if(i>=0)choose(i)
+ drag=null
+ const m=$('#longMenu'),items=$('#menuItems');items.innerHTML=''
+ m.querySelector('.menu-title').textContent=i>=0?(equipmentNames[active().type]||'烧杯')+' '+String.fromCharCode(65+i):'空白台面'
+ const actions=i>=0?[
+ ['放大查看',()=>{scale=min(6,scale+.8);sync()}],['缩回全景',()=>{scale=1;sync()}],
+ ['加水',()=>use('water')],['加入药品…',()=>{$('.shelf').scrollIntoView({block:'start',behavior:'smooth'});toast('在器材架选择药品，按当前取用量加入。')}],
+ ['装配温度计',()=>use('thermometer')],['连接导气管',()=>use('lead')],
+ ...(binding!==null&&binding!==i?[['接收气体',()=>{remember();vessels[binding].target=i;binding=null;sync();toast('导气管已连接，开始观察后收集气体。')}]]:[]),
+ ...(pourBinding!==null&&pourBinding!==i?[['接收液体',()=>transferLiquid(pourBinding,i)]]:[]),
+ ['选择倒入目标',()=>{if(!active()?.volume)return toast('当前容器没有可倒出的液体。');pourBinding=i;toast('已选择来源容器，请长按另一个容器并选择“接收液体”。')}],
+ ['复制条件',()=>$('#duplicate').click()],['倒出当前取液量',()=>{
+ const b=active();if(!b.volume)return toast('当前没有液体。')
+ remember();const fraction=max(0,(b.volume-+$('#dose').value)/b.volume)
+ for(let k of ['volume','acid','base','cuso4','peroxide','pigment','lime','grams'])b[k]=(b[k]||0)*fraction
+ running=false;sync()
+ }],['倒空液体',()=>use('empty')],['移走容器',()=>$('#remove').click()]
+ ]:[['添加烧杯',()=>use('cup')],['添加试管',()=>use('tube')],['添加锥形瓶',()=>use('flask')],['添加集气瓶',()=>use('gasjar')],['全景',()=>{scale=1;sync()}]]
+ actions.forEach(([text,fn])=>{let b=document.createElement('button');b.setAttribute('role','menuitem');b.textContent=text;b.onclick=()=>{m.hidden=true;fn()};items.append(b)})
+ m.hidden=false;m.style.left=max(8,min(innerWidth-m.offsetWidth-8,e.clientX))+'px';m.style.top=max(8,min(innerHeight-m.offsetHeight-8,e.clientY))+'px'
+ freeMenuOpened=performance.now()
+}
+desk.oncontextmenu=e=>{e.preventDefault();openFreeMenu(e)}
+const pointerDown=desk.onpointerdown,pointerMove=desk.onpointermove,pointerUp=desk.onpointerup
+desk.onpointerdown=e=>{
+ if(e.button===2)return
+ if(!$('#longMenu').hidden)$('#longMenu').hidden=true
+ freeMenuHold={x:e.clientX,y:e.clientY,timer:setTimeout(()=>{openFreeMenu(e);freeMenuHold=null},560)}
+ pointerDown(e)
+}
+desk.onpointermove=e=>{
+ if(freeMenuHold&&Math.hypot(e.clientX-freeMenuHold.x,e.clientY-freeMenuHold.y)>8){clearTimeout(freeMenuHold.timer);freeMenuHold=null}
+ if(performance.now()-freeMenuOpened<350)return
+ pointerMove(e)
+}
+desk.onpointerup=desk.onpointercancel=e=>{if(freeMenuHold){clearTimeout(freeMenuHold.timer);freeMenuHold=null}pointerUp(e)}
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#longMenu')&&e.target!==desk)$('#longMenu').hidden=true})
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#longMenu').hidden=true})
+$('#duplicate').onclick=()=>{if(active()&&vessels.length<6){remember();vessels.push(structuredClone(active()));selected=vessels.length-1;arrange();running=false;sync();pulse('cup')}}
+$('.shelf>p').textContent='拖放容器到台面，药品拖进选中容器。长按对象打开菜单。'
+$('.shelf>p:last-of-type').textContent='可组合制气、置换、沉淀、腐蚀、酸碱显色、过滤与加热。酸碱溶液 0.10 mol/L，过氧化氢约 3%。数值均为模型估算。'
+$('#hint').textContent='拖动摆放 · 双击放大 · 长按菜单'
+$('#doseSalt').max='5'
+zoomBy=function(a){scale=max(.5,min(6,scale+a));sync()}
+$('#pace').innerHTML='<option value=".25">0.25×</option><option value="1" selected>1×</option><option value="4">4×</option>'
+sync()
+
+const independentEquipment=new Set(['balance','tongs','mesh'])
+function addStandaloneEquipment(kind,x,y){
+ if(vessels.length>=6)return toast('台面最多六件器材。')
+ remember()
+ const b=make({type:kind,capacity:0,x,y})
+ if(kind==='stand')b.stand=true
+ if(kind==='balance')b.balance=true
+ if(kind==='tongs')b.tongs=true
+ if(kind==='mesh')b.mesh=true
+ vessels.push(b);selected=vessels.length-1;running=false;sync();pulse(kind)
+}
+function placeOnStand(itemIndex,standIndex){
+ const item=vessels[itemIndex],stand=vessels[standIndex]
+ if(!item||!stand||stand.type!=='stand'||!['tube','flask'].includes(item.type))return false
+ remember()
+ if(standIndex>itemIndex){vessels.splice(standIndex,1);vessels.splice(itemIndex,0,stand)}
+ const si=vessels.indexOf(stand),ii=vessels.indexOf(item)
+ item.heldBy=si;item.x=stand.x;item.y=stand.y;selected=ii;running=false;sync();pulse('tube');toast('试管已夹在铁架台上。');return true
+}
+const arrangeFreeBase=arrange
+arrange=function(){arrangeFreeBase();vessels.forEach(v=>{if(v.heldBy!==undefined&&vessels[v.heldBy]){v.x=vessels[v.heldBy].x;v.y=vessels[v.heldBy].y}})}
+const stateWithStandalone=state
+state=function(b){return b?.heldBy!==undefined?(equipmentNames[b.type]||'容器')+' · 铁架台夹持':independentEquipment.has(b?.type)?equipmentNames[b.type]+' · 独立器材':b?.type==='stand'?'独立铁架台':stateWithStandalone(b)}
+const drawVesselWithoutStand=drawFreeVessel
+function drawStandalone(v){
+ if(v.type==='stand'){drawSupport(v,false);return}
+ if(v.type==='balance'){
+ ctx.save();ctx.translate(0,-6)
+ line(0,-75,0,74,steel(-3,6),5);rect(-52,69,104,12,steel(-52,104),5)
+ line(-74,-43,74,-43,'#aab8b9',4)
+ for(const s of [-1,1]){const x=s*60;line(x,-43,x+7,4,'#bccacc',2);line(x,-43,x-7,4,'#bccacc',2);ctx.beginPath();ctx.ellipse(x,6,31,6,0,0,PI);paint('#586569','#bdcac9',1.6)}
+ line(-5,-68,5,-68,'#dae2e0',2);ctx.restore();return
+ }
+ if(v.type==='tongs'){ctx.save();ctx.translate(0,-4);line(-19,-78,24,78,steel(-19,5),5);line(17,-78,-24,78,steel(-24,5),5);path('M-21 -76Q-39 -88 -43 -68M19 -76Q37 -88 43 -68',null,'#bbc7c8',3);ctx.restore();return}
+ if(v.type==='mesh'){
+ ctx.save();ctx.translate(0,24);for(let s of [-1,1])line(s*45,16,s*56,78,steel(s*45,4),4)
+ rect(-60,-7,120,13,linear(-60,-7,60,7,'#607276','#c1cdca','#758481'),2,'#bac6c3',1)
+ for(let x=-52;x<54;x+=10){line(x,-4,x+6,4,'#33413f',.8);line(x,4,x+6,-4,'#d8dfdd',.8)}ctx.restore()
+ }
+}
+drawFreeVessel=function(v,b,d,a){
+ if(v.type==='stand'||independentEquipment.has(v.type)){drawStandalone(v);return}
+ drawVesselWithoutStand(v,b,d,a)
+ if(v.heldBy!==undefined&&vessels[v.heldBy]?.type==='stand'){
+  const stand=vessels[v.heldBy];ctx.save();ctx.translate(stand.x-v.x,stand.y-v.y);drawSupport(stand,true);ctx.restore()
+ }
+}
+function addStand(x=0,y=0){addStandaloneEquipment('stand',x,y)}
+const useWithStandalone=use
+use=function(kind,index=selected){
+ if(kind==='stand'){const b=active();addStand((b?.x||0)+200,b?.y||0);return}
+ if(independentEquipment.has(kind)){const b=active();addStandaloneEquipment(kind,(b?.x||0)+180+(independentEquipment.size*8),b?.y||0);return}
+ if(Object.hasOwn(reagentNames,kind)&&!active()){useWithStandalone('cup');index=selected}
+ return useWithStandalone(kind,index)
+}
+const dropItem=desk.ondrop
+desk.ondrop=function(e){
+ const key=e.dataTransfer.getData('text/plain'),target=hit(e)
+ if(key==='stand'||independentEquipment.has(key)){
+  e.preventDefault();hover=-1
+  const [x,y]=point(e);addStandaloneEquipment(key,max(-355,min(355,x)),max(-75,min(72,y)));return
+ }
+ if(['tube','flask'].includes(key)&&vessels[target]?.type==='stand'){
+  e.preventDefault();hover=-1
+  useWithStandalone(key,target)
+  placeOnStand(selected,target);return
+ }
+ dropItem(e)
+}
+const oldMoveForStand=desk.onpointermove
+desk.onpointermove=e=>{
+ oldMoveForStand(e)
+ if(drag&&active()?.type==='stand')vessels.forEach(v=>{if(v.heldBy===selected){v.x=active().x;v.y=active().y}})
+}
+const oldUpForStand=desk.onpointerup
+desk.onpointerup=desk.onpointercancel=e=>{
+ const moved=drag?selected:null
+ if(moved!==null){
+  const item=vessels[moved],[x,y]=point(e)
+  const holder=vessels.map((v,i)=>({v,i,d:Math.hypot(v.x-x,v.y-y)})).filter(o=>o.v.type==='stand'&&o.i!==moved).sort((a,b)=>a.d-b.d)[0]
+  if(['tube','flask'].includes(item?.type)&&holder&&holder.d<155)placeOnStand(moved,holder.i)
+  else if(item?.heldBy!==undefined&&Math.hypot(item.x-vessels[item.heldBy]?.x,item.y-vessels[item.heldBy]?.y)>155)delete item.heldBy
+ }
+ oldUpForStand(e)
+}
+const removeWithStand= $('#remove').onclick
+$('#remove').onclick=()=>{
+ const i=selected,b=vessels[i],held=vessels.find(v=>v.heldBy===i)
+ removeWithStand()
+ if(held)delete held.heldBy
+ vessels.forEach(v=>{if(v.heldBy!==undefined&&v.heldBy>i)v.heldBy--})
+ sync()
+}
+
+// Free bench. Each assembly occupies a single draggable slot.
+const stopperKinds=['solidStopper','stopper','stopper2']
+const vesselKinds=['cup','tube','flask','cylinder','gasjar','dish']
+const fittings=['stand',...stopperKinds,'glassTube','rubberTube','lead']
+function neck(b){return ['tube','flask','gasjar'].includes(b.type)}
+function unhook(b){
+ delete b.target;delete b.startGas
+ binding=null
+}
+function connectTo(i){
+ const a=vessels[binding],b=vessels[i]
+ if(!a||!b||binding===i||b.type==='stand')return toast('请选择另一只容器。')
+ if(b.stopper||b.target!==undefined||vessels.some(v=>v.target===i))return toast('接收端需为敞口、未连接的容器。')
+ remember();a.target=i;a.startGas=chemInfo(a).gasVolume
+ binding=null;selected=i;running=false;sync();toast('导管已连接。选中发生容器可拆除。')
+}
+function mount(kind,i){
+ let b=vessels[i]
+ if(kind==='stand'&&(!b||b.type==='stand'||(!neck(b)&&b.type!=='stand'))){
+ if(vessels.length>=6)return toast('请先移走一件器材。')
+ remember();vessels.push(make({type:'stand',stand:true}));selected=vessels.length-1;arrange();sync();pulse('cup');return
+ }
+ if(!b||b.type==='stand')return toast('先在铁架台上夹好试管或锥形瓶。')
+ if(!neck(b))return toast('请在试管、锥形瓶或集气瓶上安装。')
+ if(vessels.some(x=>x.target===i)&&kind!=='stand')return toast('请先断开伸入容器内的导管。')
+ const sealed=kind==='solidStopper'||(kind==='stopper'&&b.thermometer)
+ if(sealed&&(chemInfo(b).gas||b.burner))return toast('产气或加热时不能封闭容器。')
+ if(stopperKinds.includes(kind)&&!b.stopper&&(b.filter||b.stirred||b.pipette))return toast('先移走占用瓶口的器材。')
+ if(kind==='lead'&&b.target!==undefined){
+ remember();unhook(b);selected=i;sync();toast('已断开导管。');return
+ }
+ if(['lead','glassTube','rubberTube'].includes(kind)&&b.stopper==='solidStopper')return toast('实心塞没有通孔，请换有孔胶塞。')
+ if(['lead','glassTube','rubberTube'].includes(kind)&&b.thermometer&&b.stopper==='stopper')return toast('单孔已被温度计占用，请换双孔塞。')
+ if((kind==='stopper'||kind==='solidStopper')&&b.thermometer&&(b.glassTube||kind==='solidStopper'))return toast('孔位不足，请先取出温度计。')
+ remember();selected=i
+ if(kind==='stand')b.stand=!b.stand
+ else if(stopperKinds.includes(kind)){
+ b.stopper=b.stopper===kind?null:kind
+ if(!b.stopper||kind==='solidStopper'){b.glassTube=b.rubberTube=false;unhook(b)}
+ }else{
+ b.stopper||=b.thermometer?'stopper2':'stopper'
+ if(kind==='glassTube'){
+ b.glassTube=!b.glassTube
+ if(!b.glassTube){b.rubberTube=false;unhook(b)}
+ }else{
+ b.glassTube=true
+ if(kind==='rubberTube'){b.rubberTube=!b.rubberTube;if(!b.rubberTube)unhook(b)}
+ else{b.rubberTube=true;binding=binding===i?null:i;pourBinding=null}
+ }
+ }
+ running=false;sync();pulse(kind,b)
+ if(binding===i)toast('点选另一只敞口容器接收气体。')
+}
+function benchPanel(b){
+ const blank=!b,stand=b?.type==='stand'
+ $('#remove').textContent=stand?'移走铁架台':'移走容器'
+ $('#capacity').parentElement.hidden=blank||stand
+ $('#ironControls').hidden=blank||stand
+ for(let id of ['o2','film'])$('#'+id).parentElement.hidden=!b?.nail
+ $('#roomTemp').parentElement.firstChild.textContent=b?.fuchsin?'水温设定 ':'环境温度 '
+ if(blank||stand){
+ $('#report').textContent=blank?'从左侧选取器材，或打开上方的对照实验。':'铁夹已就位，选择试管或锥形瓶安装。'
+ $('#observation').textContent=blank?'可先放铁架台，再选试管。点击或拖入药品，长按器材查看更多操作。':'将试管拖到铁夹上，整套装置可以一起移动。'
+ }
+ if(!b?.nail&&!acidMode(b||{}))$('#scope').textContent=b?.fuchsin?'颜色变化为加速示意。实际扩散和对流都会影响混合速度，时间不能用作实测数据。':'自由实验只模拟部分教材反应。气体体积为估算值，未模拟气压和装置气密性。'
+ if(b&&!stand){
+ const parts=['stand',b.stopper,'glassTube','rubberTube','thermometer','rod','pipette','filter','burner'].filter(k=>k&&(b[k]||b.stopper===k||k==='rod'&&b.stirred))
+ if(b.target!==undefined)parts.push('lead')
+ const tray=document.createElement('div');tray.className='mounted'
+ for(const k of parts){
+ const btn=document.createElement('button')
+ btn.textContent=(k==='lead'?'断开 → '+String.fromCharCode(b.target+65):stock[k])+' ×'
+ btn.title='拆下'+stock[k];btn.onclick=()=>use(k);tray.append(btn)
+ }
+ if(parts.length)$('#report').append(tray)
+ if(b.glassTube&&b.target===undefined){
+ const button=document.createElement('button');button.className='linkPipe';button.textContent=binding===selected?'取消连接':'连接接收容器';button.onclick=()=>use('lead');$('#report').append(button)
+ }
+ }
+ for(let el of $$('#stock button')){
+ const k=el.dataset.tool
+ el.classList.toggle('fitted',!!b&&(b.stopper===k||['thermometer','stand','glassTube','rubberTube','burner'].includes(k)&&b[k]||k==='lead'&&b.target!==undefined))
+ }
+ $('#rack').querySelectorAll('small').forEach((el,i)=>{
+ const v=vessels[i]
+ if(v.type==='stand')el.textContent='铁架台'
+ if(v.fuchsin&&v.volume)el.textContent=v.ambient+' °C　'+v.volume.toFixed(1)+' mL'
+ })
+}
+function freePresets(){
+ function demoBench(list){
+ remember();binding=pourBinding=null;vessels=list.map(o=>make(o));selected=0;scale=1;arrange();startOver();fx={type:'entry',time:performance.now()}
+ }
+ $('#colorDemo').onclick=()=>demoBench([10,40].map(ambient=>({type:'tube',capacity:50,stand:true,volume:32,ambient,fuchsin:.001})))
+ $('#pipeDemo').onclick=()=>demoBench([{type:'flask',capacity:250,stand:true,stopper:'stopper',glassTube:true,rubberTube:true,target:1,marble:.5,acid:50,volume:50},{type:'tube',stand:true,capacity:50,lime:20,volume:20}])
+}
+function drawSupport(v,front){
+ const x=v.type==='gasjar'?141:115,y=v.type==='flask'?-130:v.type==='gasjar'?-112:-82
+ const r=v.type==='flask'?32:v.type==='gasjar'?71:37
+ ctx.save()
+ if(!front){
+ oval(32,194,126,12,'#10161776')
+ path('M-76 182L-52 168H131L151 182V193H-76Z',linear(0,168,0,194,'#829095','#384246','#1c272c'),'#82949d',1)
+ rect(-76,182,227,10,linear(-76,0,150,0,'#45555a','#68747a','#35434a'),2)
+ line(-72,182,148,182,'#bacace99',1.4)
+ rect(x-5,-231,10,408,steel(x-5,10),3)
+ rect(x-11,158,22,20,steel(x-11,22),2)
+ oval(x,-230,5,1.8,'#bbc7ce')
+ rect(r+2,y-4,x-r+20,8,linear(0,y-4,0,y+4,'#69777a','#e2eaed','#45565d'),2)
+ rect(x-13,y-14,26,28,linear(x-13,0,x+13,0,'#48555a','#98a2a8','#313c43'),5,'#829297')
+ circle(x,y,7,'#2a333a','#adbbbe',1.2)
+ line(x-9,y+5,x+9,y-5,'#d0d6d7',3)
+ oval(0,y,r,10,null,'#65777c',7)
+ }else{
+ path('M'+(-r)+' '+y+' Q0 '+(y+19)+' '+r+' '+y,null,'#222e33',14)
+ path('M'+(-r)+' '+y+' Q0 '+(y+19)+' '+r+' '+y,null,linear(-r,0,r,0,'#74898e','#dce5e9','#7e8a90','#405258'),8)
+ rect(r-5,y-10,16,21,steel(r-5,16),3)
+ rect(-r-3,y-7,10,16,'#536563',3,'#b0bfc1',1)
+ circle(r+4,y,4,'#2e393a','#adbdbd')
+ }
+ ctx.restore()
+}
+const tubeProfile='M-34 -183V125C-34 173 34 173 34 125V-183'
+function tubeGlass(front){
+ if(!front){
+ path(tubeProfile,'#acdcff0d','#a8d1dfb3',1.8)
+ rim(0,-183,38,6)
+ }else{
+ path(tubeProfile,glass(-34,68),'#daefff8c',1.3)
+ path('M-28 -170V123Q-28 144 -14 151',null,'#edffff77',2.6)
+ path('M-22 -166V-106M-22 -95V-78',null,'#f7ffff59',1)
+ path('M30 -161V124Q30 152 7 156',null,'#dafbff88',2)
+ rim(0,-182,38,6,true)
+ }
+}
+function port(v){return {y:v.type==='gasjar'?-144:-183,x:v.stopper==='stopper2'?-13:0,w:v.type==='gasjar'?68:v.type==='flask'?30:34}}
+function pipeStroke(d,rubber=false){
+ path(d,null,rubber?'#192025':'#cfeef2ce',rubber?14:10)
+ path(d,null,rubber?'#576367':'#42575e',rubber?12:7)
+ path(d,null,rubber?'#748487':'#a0c1c8',rubber?5:3)
+ ctx.save();ctx.translate(-2,-2);path(d,null,rubber?'#cbd7d547':'#ffffff90',1.4);ctx.restore()
+}
+function drawSeal(v){
+ const {y,w,x}=port(v)
+ ctx.save();ctx.translate(0,y)
+ const n=fx?.index===selected&&v===active()&&stopperKinds.includes(fx.type)?1-smooth(performance.now()-fx.time,0,360):0
+ if(!lowMotion)ctx.translate(0,-28*n)
+ if(v.glassTube)pipeStroke('M'+x+' 50V5')
+ path('M'+(-w-3)+' -23H'+(w+3)+'L'+(w-6)+' 15Q0 24 '+(-w+6)+' 15Z',linear(-w,0,w,0,'#303433','#676e69','#454945','#272e2c','#59605d'),'#949d97',1.1)
+ oval(0,-23,w+3,7,'#676e69','#9ba49e',1.1)
+ if(v.stopper!=='solidStopper')for(let h of x?[x,-x]:[0])oval(h,-23,6,2.8,'#151d1b','#919b95',1)
+ if(v.glassTube){
+ pipeStroke('M'+x+' -23V-55Q'+x+' -69 '+(x-14)+' -69H-60')
+ if(v.rubberTube&&v.target===undefined)pipeStroke('M-48 -69C-128 -69 -135 -18 -95 24',true)
+ }
+ ctx.restore()
+}
+function drawRoute(b,e){
+ const p=port(b),sx=b.x-48,sy=b.y+p.y-69,tx=e.x,ty=e.y+(e.type==='tube'||e.type==='flask'?-233:-205)
+ const left=tx<sx
+ const curve=left?'C'+(sx-60)+' '+sy+' '+(tx+95)+' '+ty+' '+(tx+42)+' '+ty:
+ 'C'+(sx-64)+' '+sy+' '+(sx-49)+' '+(sy-39)+' '+(sx+15)+' '+(sy-39)+' S'+(tx-118)+' '+ty+' '+(tx-42)+' '+ty
+ const dx=left?1:-1
+ pipeStroke('M'+(tx+dx*55)+' '+ty+'H'+(tx+dx*14)+'Q'+tx+' '+ty+' '+tx+' '+(ty+16)+'V'+(e.y+134))
+ pipeStroke('M'+sx+' '+sy+curve,true)
+ if(e.volume&&chemInfo(b).gasVolume>(b.startGas||0)&&chemInfo(b).progress<1&&freeLevel(e)<134)fizz(tx,e.y+134,e.y+freeLevel(e),day,12,11)
+}
+// Dye progress is deliberately dimensionless. Heat speeds up the visible mixing.
+function dyeMix(b){
+ if(!b.volume)return 0
+ return clamp(max(0,day-b.since)*(1+(b.ambient-10)*.036)*(b.stirred?3:1)/24)
+}
+function drawFuchsin(b,y){
+ const t=dyeMix(b),r=b.type==='tube'?32:b.type==='flask'?92:112,base=b.type==='tube'?159:165
+ const strength=min(1,.32+.6*sqrt(b.fuchsin*30000/max(1,b.volume)))
+ if(!b.volume){
+ for(let j=0;j<27;j++)circle((rnd(j)-.5)*r*.8,base-5-rnd(j+5)*5,1.8,'#bd195e')
+ return
+ }
+ ctx.save();ctx.beginPath();ctx.rect(-125,y,250,base-y+2);ctx.clip()
+ ctx.globalAlpha*=strength
+ const alpha=ctx.globalAlpha
+ ctx.globalAlpha=alpha*(.04+.8*smooth(t,0,1))
+ rect(-125,y,250,base-y+2,linear(-r,0,r,0,'#fc73aa','#cc145c','#ae0e55','#e9337c'))
+ ctx.globalAlpha=alpha*(1-smooth(t,.48,1))
+ for(let j=0;j<7;j++){
+ const a=clamp(t*(1.8+rnd(j))-.06*rnd(j+73)),depth=8+(base-y)*a*(.52+.47*rnd(j+99))
+ for(let k=0;k<22;k++){
+ const u=k/21,cy=y+u*depth,cx=(rnd(j+1)-.5)*r*.42+r*(.1+.31*t)*sin(u*5+j*3+t*7)*u
+ const w=2+r*(.07+.35*t+u*u*.1)
+ ctx.save();ctx.translate(cx,cy);ctx.scale(1,max(.7,depth/9/w))
+ circle(0,0,w,radial(0,0,w,'#ff237853','#de00512b','#d0055500'));ctx.restore()
+ }
+ }
+ for(let j=0;j<22;j++){
+ const u=clamp(t*8-rnd(j+12)*.32)
+ circle((rnd(j+42)-.5)*r*.45,y+2+u*(base-y-8),1.6*(1-u),'#ff4995')
+ }
+ ctx.restore()
+ ctx.save();ctx.globalAlpha*=strength*(.1+.8*t);oval(0,y,r,4,'#ed4180','#ffb2d6',1);ctx.restore()
+}
+
+;(()=>{
+ const free=document.body.id==='free',labPage=document.body.dataset.page==='lab'
+ const quiet=matchMedia('(prefers-reduced-motion: reduce)')
+ function stagger(selector){
+   $$(selector).forEach((el,i)=>el.style.setProperty('--delay',min(7,i)*32+'ms'))
+ }
+ function pulse(el,frames,duration=350){
+   if(!el||quiet.matches)return
+   el.getAnimations().filter(a=>a.id==='switch').forEach(a=>a.cancel())
+   el.animate(frames,{duration,easing:'cubic-bezier(.2,.78,.22,1)',id:'switch'})
+ }
+ const entrance=[{opacity:.35,translate:'0 7px'},{opacity:1,translate:'0 0'}]
+ if(document.body.dataset.page==='table'){
+   new MutationObserver(()=>pulse($('.preview-name'),[{scale:'.96',translate:'0 3px'},{scale:'1.014',translate:'0 0',offset:.66},{scale:'1'}],285)).observe($('#previewSymbol'),{childList:true})
+ }
+ if(document.body.dataset.page==='catalog'){
+   $('#catalogPage .page-heading p').textContent='点击图片放大预览，点击标题进入实验台'
+   stagger('.experiment-card')
+   $('#catalogFilters').addEventListener('click',()=>{stagger('.experiment-card:not([hidden])');pulse($('#list'),entrance)})
+ }
+ if(!labPage&&!free)return
+ const panel=free?$('#worktop'):$('.bench'),root=free?$('.freegrid'):$('#room')
+ const sidebars=[...root.querySelectorAll('aside')]
+ const narrow=matchMedia(free?'(max-width:900px)':'(max-width:760px)')
+ if(free){
+   const btn=document.createElement('button');btn.id='wideScene';$('.modes').append(btn)
+   stagger('#stock button')
+   $('.stock-tabs').addEventListener('click',()=>{stagger('#stock button:not([hidden])');pulse($('#stock'),entrance)})
+   new MutationObserver(()=>pulse($('#report'),entrance)).observe($('#selected'),{childList:true})
+ }else{
+   const tray=$('#equipment'),fold=document.createElement('div')
+   fold.className='fold-tray';tray.before(fold);fold.append(document.createElement('div'));fold.firstChild.append(tray)
+   function switchLab(){
+     stagger('.tool');stagger('.related-item')
+     for(const s of ['#identity','#labTitle','#milestones','#info','#experimentSettings','#elementStory p'])pulse($(s),entrance)
+     pulse($('#scene'),[{opacity:.35,scale:'.962'},{opacity:1,scale:'1.006',offset:.76},{opacity:1,scale:'1'}],480)
+   }
+   switchLab()
+   new MutationObserver(switchLab).observe($('#labTitle'),{childList:true})
+   new MutationObserver(()=>pulse($('#caption'),entrance,235)).observe($('#caption'),{childList:true})
+ }
+ const btn=$('#wideScene'),svg='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 7V2H7"/><path d="M13 2H18V7"/><path d="M18 13V18H13"/><path d="M7 18H2V13"/></svg>'
+ btn.innerHTML=svg+'<span>展开</span>';btn.setAttribute('aria-expanded','false')
+ btn.setAttribute('aria-controls',free?'worktop':'scene')
+ let gap,slide,expanded=false
+ function mobileChange(wide,instant){
+   if(!gap&&!wide)return
+   const before=panel.getBoundingClientRect()
+   slide?.cancel()
+   if(wide&&!gap){
+     gap=document.createElement('div');gap.className='mobile-gap';gap.style.height=before.height+'px';panel.before(gap)
+   }
+   document.documentElement.classList.toggle('mobile-wide',wide)
+   if(!wide){gap.remove();gap=null}
+   const after=panel.getBoundingClientRect()
+   if(!quiet.matches&&!instant){
+     slide=panel.animate([{translate:'0 '+(before.y-after.y)+'px',height:before.height+'px'},{translate:'0 0',height:after.height+'px'}],{duration:470,easing:'cubic-bezier(.2,.82,.18,1)'})
+   }
+ }
+ function expand(wide,instant=false){
+   expanded=wide
+   if(narrow.matches||gap)mobileChange(wide,instant)
+   root.classList.toggle('focus-scene',wide)
+   btn.querySelector('span').textContent=wide?'收起':'展开'
+   btn.title=wide?'收起实验台 (Esc)':'展开实验台'
+   btn.setAttribute('aria-expanded',String(wide))
+   for(const aside of sidebars)aside.inert=wide
+   if(!free){$('.fold-tray').inert=wide;$('.record-sidebar').classList.remove('shown')}
+ }
+ btn.onclick=()=>expand(!expanded)
+ narrow.addEventListener('change',()=>{if(expanded)expand(false,true)})
+ document.addEventListener('keydown',e=>{
+   if(e.key!=='Escape'||!expanded||document.querySelector('dialog[open],#contextMenu,#longMenu:not([hidden])')||e.target.matches('.search input'))return
+   e.preventDefault();e.stopImmediatePropagation();expand(false);btn.focus({preventScroll:true})
+ },true)
+ if(!free){
+   const info=$('#openInfo'),original=info.onclick
+   info.onclick=e=>{if(expanded)expand(false);original(e);pulse($('.record-sidebar'),entrance)}
+ }
+ new ResizeObserver(()=>{if(free)invalid=true;else dirty=true}).observe(free?$('#desk'):$('#scene'))
+})()
+
+;(()=>{
+ const toggle=$('#enhancedToggle'),inspector=$('.inspector')
+ if(!toggle||!inspector)return
+ const panel=document.createElement('section');panel.id='enhancedPanel';panel.hidden=true
+ panel.innerHTML='<div class="enhanced-title"><span>ENHANCED BENCH</span><b>增强自由实验</b></div><div class="enhanced-readout"><div><b id="enhTemp">—</b><small>实时温度</small></div><div><b id="enhPH">—</b><small>pH 估算</small></div><div><b id="enhGas">—</b><small>气体体积</small></div><div><b id="enhSolid">—</b><small>现象状态</small></div></div><div class="enhanced-actions"><button id="enhStep">单步推进</button><select id="enhStepSize" aria-label="单步时间"><option value=".1">0.1 步</option><option value=".5" selected>0.5 步</option><option value="1">1 步</option></select><button id="enhRecord">记录状态</button><button id="enhExport">导出记录</button><button id="enhClear">清除记录</button></div><div id="enhancedLog"></div><p class="enhanced-note">增强模式显示当前模型的温度、酸碱度、气体和沉淀趋势。没有建立可靠反应模型的组合会明确提示，不会臆造生成物。</p>'
+ inspector.insertBefore(panel,inspector.querySelector('h3')||inspector.lastElementChild)
+ let records=[]
+ const oldSyncEnhanced=sync,oldClockEnhanced=updateClock
+ function activeSnapshot(){
+  const b=active(),c=b?chemInfo(b):null
+  if(!b)return {label:'空台面'}
+  const temp=(b.temperature??b.ambient??25),gas=c?.gas?c.gasVolume:0
+  let phenomenon=c?.kind==='copper'?'析出红色铜':c?.kind==='blue'?'蓝色沉淀':c?.gas?c.gas+' 生成':b.nail?'铁锈发展中':b.filtered?'过滤进行中':b.burner?'加热中':'混合物待观察'
+  return {label:String.fromCharCode(65+selected),type:b.type||'烧杯',volume:+(b.volume||0).toFixed(1),temperature:+temp.toFixed(1),pH:b.base||b.acid?ph(b).toFixed(2):'—',gas:+gas.toFixed(1),phenomenon,day:+day.toFixed(2),target:b.target===undefined?null:String.fromCharCode(65+b.target)}
+ }
+ function refreshEnhanced(){
+  if(panel.hidden)return
+  const s=activeSnapshot()
+  $('#enhTemp').textContent=s.temperature==='—'?'—':s.temperature+' °C'
+  $('#enhPH').textContent=s.pH
+  $('#enhGas').textContent=s.gas?s.gas+' mL':'—'
+  $('#enhSolid').textContent=s.phenomenon||'—'
+ }
+ function appendRecord(){
+  const s=activeSnapshot();records.push(s)
+  const log=$('#enhancedLog');log.innerHTML=records.slice(-8).reverse().map((r,i)=>'<p><b>'+r.label+'</b> · '+r.day+' 步 · '+r.phenomenon+' · '+r.temperature+' °C</p>').join('');log.scrollTop=0
+ }
+ sync=function(){oldSyncEnhanced();refreshEnhanced()}
+ updateClock=function(){oldClockEnhanced();refreshEnhanced()}
+ toggle.onclick=()=>{const on=panel.hidden;panel.hidden=!on;toggle.setAttribute('aria-pressed',String(on));document.body.classList.toggle('enhanced-on',on);if(on)refreshEnhanced()}
+ $('#enhStep').onclick=()=>{if(!vessels.length)return toast('先添加容器。');day=min(30,day+ +$('#enhStepSize').value);running=false;invalid=true;updateClock();sync();toast('已推进一步，观察状态已更新。')}
+ $('#enhRecord').onclick=()=>{appendRecord();toast('已记录当前状态。')}
+ $('#enhClear').onclick=()=>{$('#enhancedLog').replaceChildren();records=[]}
+ $('#enhExport').onclick=()=>{if(!records.length)return toast('还没有记录。');const blob=new Blob([JSON.stringify(records,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='自由实验记录.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),500)}
+ setInterval(refreshEnhanced,240)
+})()
+const syncWithStandaloneUI=sync
+sync=function(){
+ syncWithStandaloneUI()
+ const b=active(),independent=b?.type==='stand'||independentEquipment.has(b?.type)
+ const capacity=$('#capacity')
+ if(capacity)capacity.closest('label').hidden=!b||independent
+ $('#ironControls').hidden=!b||independent||acidMode(b)||!b.nail
+ $('#duplicate').disabled=!b||independent||vessels.length>=6
+ $('#remove').textContent=independent?(b.type==='stand'?'移走铁架台':'移走器材'):'移走容器'
+ $('#rack').querySelectorAll('small').forEach((el,i)=>{
+  const v=vessels[i]
+  if(v.type==='stand'||independentEquipment.has(v.type))el.textContent='独立器材'
+  else if(v.heldBy!==undefined)el.textContent='由铁架台夹持'
+ })
+ if(independent){
+  const title=equipmentNames[b.type]
+  $('#report').innerHTML='<strong>'+title+'</strong><span>独立放置 · 不装入容器</span>'
+  $('#observation').textContent=b.type==='stand'?'铁架台底座独立放在台面，夹头朝向试管。当前可独立摆放，夹持关系与受热稳定性尚未模拟。':b.type==='balance'?'托盘天平单独放在台面，用于称量固体或容器。此处为器材示意。':b.type==='tongs'?'坩埚钳单独放在台面，用于夹持高温固体。此处为器材示意。':'石棉网单独放在台面，可放在铁架台铁圈上方。器材间的接触关系尚未模拟。'
+  $('#scope').textContent='器材摆放示意。没有建立器材之间的机械连接或称量读数。'
+ }
+ if(b?.heldBy!==undefined){
+  $('#report').innerHTML='<strong>试管 · 铁架台夹持</strong><span>已夹稳，可加入药品并继续操作。</span>'
+  $('#observation').textContent='试管由铁架台夹持。可以加入药品、安装胶塞或导管。'
+  $('#scope').textContent='此处显示器材装配关系。夹持力、试管受热和破裂风险尚未模拟。'
+  $('#sceneState').textContent='试管夹持 · 铁架台'
+ }
+ $('.runbar').hidden=!vessels.some(v=>v.nail||v.fuchsin||v.target!==undefined||chemInfo(v).gas||chemInfo(v).kind)
+}
+sync()
+</script></body></html>
