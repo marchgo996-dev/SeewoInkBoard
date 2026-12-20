@@ -1,7 +1,7 @@
 {
-  "version": "1.2.2",
-  "publishedAt": "2026-12-16",
-  "notes": "• 侧边收起按钮升级为醒目画笔条\n• 函数坐标系支持标出正方向 (x, y) 与刻度选项\n• 全面开放功能设置、冰点还原便携配置与 AirPortal 自动更新",
-  "downloadUrl": "https://ghfast.top/https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.2/InkFlow-v1.2.2-win-x64-Portable.zip",
-  "fallbackUrl": "https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.2/InkFlow-v1.2.2-win-x64-Portable.zip"
+  "version": "1.2.3",
+  "publishedAt": "2026-12-20",
+  "notes": "• 新增交互式「元素 · 化学实验室」，支持在实验画面上直接批注\n• 完善 WebRTC 极速直连模式工具栏置顶与高清画质同步\n• 加固多处崩溃防护并优化悬浮栏、小组件与移动端体验",
+  "downloadUrl": "https://ghfast.top/https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.3/InkFlow-v1.2.3-win-x64-Portable.zip",
+  "fallbackUrl": "https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.3/InkFlow-v1.2.3-win-x64-Portable.zip"
 }
