@@ -50,27 +50,15 @@
                         </StackPanel>
                     </Border>
 
-                    <!-- ME Frp API Token 一键拉取 -->
-                    <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="使用 ME Frp API Token 一键拉取隧道（仅保存在本地）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                            <DockPanel Margin="0,0,0,6">
-                                <Button x:Name="BtnFetchTunnels" Content="拉取我的隧道" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="10,4" FontSize="11" Margin="6,0,0,0" Click="BtnFetchTunnels_Click"/>
-                                <PasswordBox x:Name="TokenBox" Height="30" Padding="8,4" FontSize="12" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
-                            </DockPanel>
-                            <ComboBox x:Name="TunnelComboBox" Height="30" FontSize="11.5" VerticalContentAlignment="Center" Margin="0,0,0,6"/>
-                            <UniformGrid Columns="2">
-                                <Button Content="↓ 填入手机同传配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="0,0,3,0" Click="BtnApplyToPhoneCast_Click"/>
-                                <Button Content="↓ 填入板书分享配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="3,0,0,0" Click="BtnApplyToBoardShare_Click"/>
-                            </UniformGrid>
-                            <TextBlock x:Name="ApiStatusText" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="2,4,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
+                    <!-- 快捷说明 -->
+                    <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,6" Margin="0,0,0,10">
+                        <TextBlock Text="直接粘贴 ME Frp 面板生成的 TOML/INI 配置，或填 frpToken + 隧道 ID + 公网地址，保存即可一键穿透" Foreground="{DynamicResource AccentBrush}" FontSize="11" TextWrapping="Wrap"/>
                     </Border>
 
                     <!-- mefrpc 快捷启动密钥 -->
                     <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
                         <StackPanel>
-                            <TextBlock Text="快捷启动密钥 frpToken（可选，用于 mefrpc -t 密钥 -p 隧道ID）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Text="快捷启动密钥 frpToken（个人中心查看，用于 mefrpc -t 密钥 -p 隧道ID）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
                             <PasswordBox x:Name="FrpTokenBox" Height="30" Padding="8,4" FontSize="12" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
                         </StackPanel>
                     </Border>
@@ -93,7 +81,7 @@
                     </Border>
 
                     <!-- 板书扫码带走隧道配置 -->
-                    <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,4">
+                    <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,4">
                                 <TextBlock Text="📤 板书扫码带走（固定本地端口）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -110,6 +98,29 @@
                             <TextBox x:Name="BoardShareUrlBox" Height="28" FontFamily="Consolas" FontSize="11.5" Padding="6,2" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
                         </StackPanel>
                     </Border>
+
+                    <!-- 高级：ME Frp API Bearer Token 一键拉取（可选，默认折叠） -->
+                    <Expander Header="高级：使用登录 Bearer Token 拉取隧道（可选）"
+                              IsExpanded="False"
+                              Foreground="{DynamicResource TextMutedBrush}"
+                              FontSize="11.5"
+                              Margin="0,0,0,4">
+                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,6,0,0">
+                            <StackPanel>
+                                <TextBlock Text="注意：此处需要的是登录后的 API Bearer Token（不是个人中心的 frpToken 启动密钥）。" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                <DockPanel Margin="0,0,0,6">
+                                    <Button x:Name="BtnFetchTunnels" Content="拉取我的隧道" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="10,4" FontSize="11" Margin="6,0,0,0" Click="BtnFetchTunnels_Click"/>
+                                    <PasswordBox x:Name="TokenBox" Height="30" Padding="8,4" FontSize="12" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
+                                </DockPanel>
+                                <ComboBox x:Name="TunnelComboBox" Height="30" FontSize="11.5" VerticalContentAlignment="Center" Margin="0,0,0,6"/>
+                                <UniformGrid Columns="2">
+                                    <Button Content="↓ 填入手机同传配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="0,0,3,0" Click="BtnApplyToPhoneCast_Click"/>
+                                    <Button Content="↓ 填入板书分享配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="3,0,0,0" Click="BtnApplyToBoardShare_Click"/>
+                                </UniformGrid>
+                                <TextBlock x:Name="ApiStatusText" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="2,4,0,0" TextWrapping="Wrap"/>
+                            </StackPanel>
+                        </Border>
+                    </Expander>
                 </StackPanel>
             </ScrollViewer>
 

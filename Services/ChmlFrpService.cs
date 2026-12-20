@@ -157,7 +157,11 @@ public sealed class ChmlFrpService
             using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
             string json = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
+            {
+                if ((int)resp.StatusCode == 401)
+                    return (false, new List<ChmlFrpTunnelInfo>(), "HTTP 401：ME Frp 个人中心的密钥是 frpToken（启动密钥），不能用于 API 拉取。请直接填到下方「frpToken + 隧道 ID」或直接粘贴面板里的 TOML/INI 配置文件即可！");
                 return (false, new List<ChmlFrpTunnelInfo>(), $"ME Frp 接口返回 HTTP {(int)resp.StatusCode}");
+            }
 
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
