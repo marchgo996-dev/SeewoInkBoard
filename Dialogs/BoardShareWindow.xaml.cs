@@ -129,7 +129,11 @@ public partial class BoardShareWindow : Window
             "boardshare",
             cfg.BoardShareTunnelIni,
             cfg.FrpcExePath,
-            status => Dispatcher.Invoke(() => FrpHintText.Text = status),
+            status => Dispatcher.BeginInvoke(() =>
+            {
+                if (!IsLoaded) return;
+                FrpHintText.Text = status;
+            }),
             cfg.FrpToken,
             cfg.BoardShareProxyId,
             overrideLocalPort: _server.Port);

@@ -53,6 +53,7 @@ public partial class MainWindow
         {
             InkCanvas.PenColor = Colors.White;
             PenColorDot.Fill = Brushes.White;
+            FloatingBallColorDot.Fill = Brushes.White;
             RefreshPenPopoverPreview();
         }
 
@@ -126,12 +127,14 @@ public partial class MainWindow
         {
             InkCanvas.PenColor = Color.FromRgb(17, 24, 39);
             PenColorDot.Fill = new SolidColorBrush(InkCanvas.PenColor);
+            FloatingBallColorDot.Fill = new SolidColorBrush(InkCanvas.PenColor);
             RefreshPenPopoverPreview();
         }
         else if (luma < 90 && InkCanvas.PenColor == Color.FromRgb(17, 24, 39))
         {
             InkCanvas.PenColor = Colors.White;
             PenColorDot.Fill = Brushes.White;
+            FloatingBallColorDot.Fill = Brushes.White;
             RefreshPenPopoverPreview();
         }
     }
@@ -145,8 +148,10 @@ public partial class MainWindow
             DependencyObject? cur = src;
             while (cur != null && cur != MiniBoardPullTab)
             {
-                if (cur == BtnMiniBoardBgDot) return;
-                cur = VisualTreeHelper.GetParent(cur);
+                if (cur is ButtonBase) return;
+                cur = cur is Visual or System.Windows.Media.Media3D.Visual3D
+                    ? VisualTreeHelper.GetParent(cur)
+                    : LogicalTreeHelper.GetParent(cur);
             }
         }
 
@@ -1675,7 +1680,10 @@ public partial class MainWindow
         if (e.OriginalSource is DependencyObject dep)
         {
             // 点击顶部工具条按钮时不移动聚光中心
-            for (DependencyObject? cur = dep; cur != null && cur != SpotlightLayer; cur = VisualTreeHelper.GetParent(cur))
+            for (DependencyObject? cur = dep; cur != null && cur != SpotlightLayer;
+                 cur = cur is Visual or System.Windows.Media.Media3D.Visual3D
+                     ? VisualTreeHelper.GetParent(cur)
+                     : LogicalTreeHelper.GetParent(cur))
             {
                 if (cur is Button) return;
             }

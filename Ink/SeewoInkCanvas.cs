@@ -1419,6 +1419,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
             double hitRadius = Math.Max(14.0 / zoom, cand.BaseThickness * 2.0);
             Rect hitBox = cand.Bounds;
+            if (hitBox.IsEmpty)
+                continue;
             hitBox.Inflate(hitRadius, hitRadius);
             if (!hitBox.Contains(pressPos))
                 continue;
@@ -1492,7 +1494,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             polyGeo.Freeze();
 
             Rect tolerantBounds = loopBounds;
-            tolerantBounds.Inflate(2.0, 2.0);
+            if (!tolerantBounds.IsEmpty)
+                tolerantBounds.Inflate(2.0, 2.0);
             var hits = new List<InkStrokeData>();
             foreach (var s in CurrentPage.Strokes)
             {
@@ -3644,7 +3647,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     var rectGeo = new RectangleGeometry(_lastLassoRect);
                     rectGeo.Freeze();
                     Rect tolerantRect = _lastLassoRect;
-                    tolerantRect.Inflate(2.0, 2.0);
+                    if (!tolerantRect.IsEmpty)
+                        tolerantRect.Inflate(2.0, 2.0);
                     foreach (var s in CurrentPage.Strokes)
                     {
                         if (IsStrokeTouchedByRectFast(s, rectGeo, _lastLassoRect, tolerantRect))
@@ -3681,7 +3685,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     polyGeo.Freeze();
 
                     Rect tolerantBounds = loopBounds;
-                    tolerantBounds.Inflate(2.0, 2.0);
+                    if (!tolerantBounds.IsEmpty)
+                        tolerantBounds.Inflate(2.0, 2.0);
                     foreach (var s in CurrentPage.Strokes)
                     {
                         if (IsStrokeTouchedByPolygonFast(s, simplified, polyGeo, loopBounds, tolerantBounds))
@@ -5319,6 +5324,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         double pad = Math.Max(stroke.BaseThickness * 0.6, 2.5);
         Rect inflated = lassoRect;
+        if (inflated.IsEmpty)
+            return false;
         inflated.Inflate(pad, pad);
 
         Point tl = lassoRect.TopLeft;
@@ -5473,6 +5480,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private static bool IsPointNearOrInPolygon(Point pt, List<Point> polygon, Rect bounds, double pad)
     {
+        if (bounds.IsEmpty) return false;
         Rect inf = bounds;
         inf.Inflate(pad, pad);
         if (!inf.Contains(pt)) return false;

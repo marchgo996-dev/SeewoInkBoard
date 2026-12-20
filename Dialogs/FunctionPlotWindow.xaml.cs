@@ -383,6 +383,8 @@ public partial class FunctionPlotWindow : Window
 
         var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, clipRect: null, samples: 900);
         var bounds = curveGeo.Bounds;
+        if (bounds.IsEmpty)
+            bounds = axesRect;
         bounds.Inflate(_curveThickness + 6, _curveThickness + 6);
         result.Add(new InkStrokeData
         {
@@ -429,6 +431,8 @@ public partial class FunctionPlotWindow : Window
 
         var curveGeo = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(CompiledEvaluator, origin, pxPerUnit, XMin, XMax, YMin, YMax, clipRect: null, samples: 900);
         var bounds = curveGeo.Bounds;
+        if (bounds.IsEmpty)
+            bounds = targetRect;
         bounds.Inflate(_curveThickness + 6, _curveThickness + 6);
         return new InkStrokeData
         {

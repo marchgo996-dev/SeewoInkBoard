@@ -50,6 +50,21 @@ public partial class CountdownWindow : Window
         }
     }
 
+    private void BtnSubMinute_Click(object sender, RoutedEventArgs e)
+    {
+        if (_remainingSeconds <= 60)
+        {
+            _remainingSeconds = Math.Max(0, _remainingSeconds - 10);
+            _totalSeconds = Math.Max(60, _totalSeconds);
+        }
+        else
+        {
+            _totalSeconds = Math.Max(60, _totalSeconds - 60);
+            _remainingSeconds = Math.Max(0, _remainingSeconds - 60);
+        }
+        UpdateDisplay();
+    }
+
     private void BtnAddMinute_Click(object sender, RoutedEventArgs e)
     {
         _totalSeconds += 60;
@@ -99,9 +114,16 @@ public partial class CountdownWindow : Window
             _isRunning = false;
             BtnStartPause.Content = "▶ 开始";
             TimeDisplay.Foreground = new SolidColorBrush(Color.FromRgb(248, 113, 113));
+            Services.WindowMotionHelper.AnimateMorphTransition(TimeDisplay, slideY: 0, fromScale: 1.12, durationMs: 240);
             SystemSounds.Exclamation.Play();
         }
+        else if (_remainingSeconds <= 10)
+        {
+            Services.WindowMotionHelper.AnimateMorphTransition(TimeDisplay, slideY: 0, fromScale: 1.07, durationMs: 170);
+        }
     }
+
+    private void TimeProgressTrack_SizeChanged(object sender, SizeChangedEventArgs e) => UpdateDisplay();
 
     private void UpdateDisplay()
     {
@@ -112,7 +134,14 @@ public partial class CountdownWindow : Window
             ? new SolidColorBrush(Color.FromRgb(234, 179, 8))
             : (Brush)Application.Current.Resources["TextPrimaryBrush"];
 
-        TimeProgress.Maximum = Math.Max(1, _totalSeconds);
-        TimeProgress.Value = _remainingSeconds;
+        if (TimeProgressTrack != null && TimeProgressFill != null)
+        {
+            double ratio = Math.Clamp(_remainingSeconds / (double)Math.Max(1, _totalSeconds), 0.0, 1.0);
+            double trackW = TimeProgressTrack.ActualWidth > 0 ? TimeProgressTrack.ActualWidth : 284.0;
+            TimeProgressFill.Width = trackW * ratio;
+            TimeProgressFill.Background = _remainingSeconds <= 10 && _remainingSeconds > 0
+                ? new SolidColorBrush(Color.FromRgb(245, 158, 11))
+                : (Brush)Application.Current.Resources["AccentGradientBrush"];
+        }
     }
 }

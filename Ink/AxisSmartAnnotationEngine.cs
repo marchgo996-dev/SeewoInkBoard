@@ -895,6 +895,8 @@ public static class AxisSmartAnnotationEngine
                 continue;
 
             // 普通刻度样式只有文字；不同重要数值距离过近时，只保留优先级更高的那一个数字。
+            if (bounds.IsEmpty)
+                continue;
             var test = bounds;
             test.Inflate(3.0, 2.0);
             if (placed.Any(r => r.IntersectsWith(test)))

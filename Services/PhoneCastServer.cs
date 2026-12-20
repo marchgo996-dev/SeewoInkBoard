@@ -36,6 +36,12 @@ public sealed class PhoneCastServer : IDisposable
     private readonly object _wsGate = new();
     private readonly List<Stream> _senderSockets = new();
     private readonly List<Stream> _receiverSockets = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Stream, SemaphoreSlim> _wsWriteLocks = new();
+    private string? _lastReceiverViewJson;
+    private TaskCompletionSource<BitmapSource?>? _pendingWebRtcSnapTcs;
+
+    private SemaphoreSlim GetWriteLock(Stream stream) =>
+        _wsWriteLocks.GetOrAdd(stream, _ => new SemaphoreSlim(1, 1));
 
     private SeewoInkBoard.Ink.PhoneCastStreamMode _streamMode = SeewoInkBoard.Ink.PhoneCastStreamMode.H264WebCodecs;
     public SeewoInkBoard.Ink.PhoneCastStreamMode StreamMode
@@ -157,6 +163,55 @@ public sealed class PhoneCastServer : IDisposable
             _senderSockets.Clear();
             _receiverSockets.Clear();
         }
+        _lastReceiverViewJson = null;
+        _pendingWebRtcSnapTcs?.TrySetResult(null);
+        _pendingWebRtcSnapTcs = null;
+        foreach (var kv in _wsWriteLocks)
+        {
+            if (_wsWriteLocks.TryRemove(kv.Key, out var sem))
+                sem.Dispose();
+        }
+    }
+
+    public void BroadcastReceiverViewState(double zoom, double panX, double panY, double rotationDeg, bool mirrored, bool fillMode, bool frozen, bool scanEnhanced)
+    {
+        string json = string.Create(
+            System.Globalization.CultureInfo.InvariantCulture,
+            $"{{\"type\":\"rx_view\",\"zoom\":{zoom:0.###},\"panX\":{panX:0.#},\"panY\":{panY:0.#},\"rotation\":{rotationDeg:0.#},\"mirror\":{(mirrored ? "true" : "false")},\"fit\":\"{(fillMode ? "fill" : "contain")}\",\"frozen\":{(frozen ? "true" : "false")},\"scan\":{(scanEnhanced ? "true" : "false")}}}");
+        _lastReceiverViewJson = json;
+        List<Stream> targets;
+        lock (_wsGate)
+            targets = _receiverSockets.ToList();
+        foreach (var s in targets)
+            _ = SendWsTextSafeAsync(s, json);
+    }
+
+    public void BroadcastControlToSenders(string type, bool value)
+    {
+        string field = type == "remote_freeze" ? "frozen" : "scan";
+        string json = $"{{\"type\":\"{type}\",\"{field}\":{(value ? "true" : "false")}}}";
+        List<Stream> targets;
+        lock (_wsGate)
+            targets = _senderSockets.ToList();
+        foreach (var s in targets)
+            _ = SendWsTextSafeAsync(s, json);
+    }
+
+    public async Task<BitmapSource?> CaptureWebRtcSnapshotAsync(int timeoutMs = 1500)
+    {
+        List<Stream> targets;
+        lock (_wsGate)
+            targets = _receiverSockets.ToList();
+        if (targets.Count == 0)
+            return null;
+
+        var tcs = new TaskCompletionSource<BitmapSource?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingWebRtcSnapTcs = tcs;
+        foreach (var s in targets)
+            _ = SendWsTextSafeAsync(s, "{\"type\":\"rx_snap\"}");
+
+        var completed = await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs)).ConfigureAwait(false);
+        return completed == tcs.Task ? await tcs.Task.ConfigureAwait(false) : null;
     }
 
     private void BroadcastStreamModeToSenders()
@@ -169,10 +224,14 @@ public sealed class PhoneCastServer : IDisposable
             _ = SendWsTextSafeAsync(s, json);
     }
 
-    private static async Task SendWsTextSafeAsync(Stream stream, string text)
+    private async Task SendWsTextSafeAsync(Stream stream, string text)
     {
+        var gate = GetWriteLock(stream);
+        bool entered = false;
         try
         {
+            await gate.WaitAsync().ConfigureAwait(false);
+            entered = true;
             byte[] payload = Encoding.UTF8.GetBytes(text);
             int len = payload.Length;
             byte[] header;
@@ -204,6 +263,13 @@ public sealed class PhoneCastServer : IDisposable
             await stream.FlushAsync().ConfigureAwait(false);
         }
         catch { }
+        finally
+        {
+            if (entered)
+            {
+                try { gate.Release(); } catch (ObjectDisposedException) { }
+            }
+        }
     }
 
     private async Task AcceptLoopAsync(TcpListener listener, bool useTls, CancellationToken ct)
@@ -446,7 +512,17 @@ public sealed class PhoneCastServer : IDisposable
                 byte[] pong = new byte[2];
                 pong[0] = 0x8A;
                 pong[1] = 0x00;
-                await stream.WriteAsync(pong, ct);
+                var pongGate = GetWriteLock(stream);
+                await pongGate.WaitAsync(ct);
+                try
+                {
+                    await stream.WriteAsync(pong, ct);
+                    await stream.FlushAsync(ct);
+                }
+                finally
+                {
+                    pongGate.Release();
+                }
                 continue;
             }
 
@@ -458,6 +534,8 @@ public sealed class PhoneCastServer : IDisposable
                         payload[i] ^= maskKey[i & 3];
                 }
                 string msg = Encoding.UTF8.GetString(payload);
+                if (isReceiver && msg.Contains("\"rx_ready\"", StringComparison.Ordinal) && _lastReceiverViewJson != null)
+                    _ = SendWsTextSafeAsync(stream, _lastReceiverViewJson);
                 List<Stream> relays;
                 lock (_wsGate)
                     relays = (isReceiver ? _senderSockets : _receiverSockets).ToList();
@@ -522,9 +600,28 @@ public sealed class PhoneCastServer : IDisposable
                 wsFragBuf.SetLength(0);
             }
 
-            if (fullMessage != null && fullLen > 3) // Binary frame: [0]=mode (0=camera,1=screen,2=photo,3=H264 AnnexB)
+            if (fullMessage != null && fullLen > 3) // Binary frame: [0]=mode (0=camera,1=screen,2=photo,3=H264 AnnexB,4=WebRTC snap)
             {
                 byte modeByte = fullMessage[0];
+                if (isReceiver && modeByte == 4 && fullLen > 5)
+                {
+                    try
+                    {
+                        using var snapMs = new MemoryStream(fullMessage, 1, fullLen - 1, writable: false);
+                        var bmp = new BitmapImage();
+                        bmp.BeginInit();
+                        bmp.CacheOption = BitmapCacheOption.OnLoad;
+                        bmp.StreamSource = snapMs;
+                        bmp.EndInit();
+                        bmp.Freeze();
+                        _pendingWebRtcSnapTcs?.TrySetResult(bmp);
+                    }
+                    catch
+                    {
+                        _pendingWebRtcSnapTcs?.TrySetResult(null);
+                    }
+                    continue;
+                }
                 if (modeByte == 3 && fullLen > 4)
                 {
                     byte subMode = fullMessage[1];
@@ -565,6 +662,8 @@ public sealed class PhoneCastServer : IDisposable
                 if (isReceiver) _receiverSockets.Remove(stream);
                 else _senderSockets.Remove(stream);
             }
+            if (_wsWriteLocks.TryRemove(stream, out var removedSem))
+                removedSem.Dispose();
         }
     }
 
@@ -823,28 +922,132 @@ public sealed class PhoneCastServer : IDisposable
 <meta charset="utf-8"/>
 <title>InkFlow WebRTC 极速接收端</title>
 <style>
-  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
-  video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; user-select: none; }
+  #viewport { position: fixed; inset: 0; width: 100vw; height: 100vh; transform-origin: 0 0; overflow: hidden;
+              display: flex; align-items: center; justify-content: center; will-change: transform; }
+  video { width: 100vw; height: 100vh; object-fit: contain; display: block; transform-origin: center center; transition: filter 0.15s ease; }
+  video.scan-enhanced { filter: url(#docScanFilter); }
   #hint {
     position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
-    color: rgba(255,255,255,0.75); font-family: system-ui, "Microsoft YaHei UI", sans-serif;
-    font-size: 16px; pointer-events: none;
+    color: rgba(255,255,255,0.82); font-family: system-ui, "Microsoft YaHei UI", sans-serif;
+    font-size: 16px; pointer-events: none; text-align: center; padding: 12px 20px;
+    background: rgba(15,23,42,0.72); border: 1px solid rgba(255,255,255,0.14); border-radius: 14px;
+    backdrop-filter: blur(12px);
   }
+  #rxHud {
+    position: fixed; top: 14px; right: 16px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(15,23,42,0.72); border: 1px solid rgba(255,255,255,0.14);
+    color: #f8fafc; font-family: system-ui, "Microsoft YaHei UI", sans-serif; font-size: 12px; font-weight: 600;
+    backdrop-filter: blur(12px); pointer-events: none; opacity: 0; transition: opacity 0.25s ease;
+    display: flex; align-items: center; gap: 6px;
+  }
+  #rxHud.show { opacity: 1; }
 </style>
 </head>
-<body>
+<body oncontextmenu="return false">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="docScanFilter">
+      <feColorMatrix type="saturate" values="0.14"/>
+      <feComponentTransfer>
+        <feFuncR type="linear" slope="1.52" intercept="-0.18"/>
+        <feFuncG type="linear" slope="1.52" intercept="-0.18"/>
+        <feFuncB type="linear" slope="1.52" intercept="-0.18"/>
+      </feComponentTransfer>
+      <feConvolveMatrix order="3" kernelMatrix="0 -0.65 0 -0.65 3.6 -0.65 0 -0.65 0" preserveAlpha="true"/>
+    </filter>
+  </defs>
+</svg>
+<div id="viewport">
+  <video id="remoteVideo" autoplay playsinline muted></video>
+</div>
 <div id="hint">等待手机 WebRTC 极速直连画面...</div>
-<video id="remoteVideo" autoplay playsinline muted></video>
+<div id="rxHud"></div>
 <script>
 (function() {
+  var viewport = document.getElementById('viewport');
   var video = document.getElementById('remoteVideo');
   var hint = document.getElementById('hint');
+  var rxHud = document.getElementById('rxHud');
   var pc = null;
   var ws = null;
   var pendingIce = [];
+  var curRot = 0;
+  var curMirror = false;
+  var curFrozen = false;
+  var hudFadeTimer = null;
+
+  function showHud(text, persist) {
+    if (!rxHud) return;
+    if (hudFadeTimer) { clearTimeout(hudFadeTimer); hudFadeTimer = null; }
+    rxHud.textContent = text;
+    rxHud.classList.add('show');
+    if (!persist) {
+      hudFadeTimer = setTimeout(function() { rxHud.classList.remove('show'); }, 2200);
+    }
+  }
+
+  function applyView(msg) {
+    if (!msg) return;
+    var z = (typeof msg.zoom === 'number' && msg.zoom > 0.1) ? msg.zoom : 1;
+    var px = typeof msg.panX === 'number' ? msg.panX : 0;
+    var py = typeof msg.panY === 'number' ? msg.panY : 0;
+    viewport.style.transform = 'translate(' + px + 'px,' + py + 'px) scale(' + z + ')';
+
+    video.style.objectFit = (msg.fit === 'fill') ? 'cover' : 'contain';
+
+    curRot = (((msg.rotation || 0) % 360) + 360) % 360;
+    curMirror = !!msg.mirror;
+    var odd = (curRot === 90 || curRot === 270);
+    video.style.width = odd ? '100vh' : '100vw';
+    video.style.height = odd ? '100vw' : '100vh';
+    video.style.transform = 'rotate(' + curRot + 'deg) scaleX(' + (curMirror ? -1 : 1) + ')';
+
+    video.classList.toggle('scan-enhanced', !!msg.scan);
+
+    var nextFrozen = !!msg.frozen;
+    if (nextFrozen !== curFrozen) {
+      curFrozen = nextFrozen;
+      if (curFrozen) {
+        try { video.pause(); } catch (e) {}
+        showHud('⏸ 画面已定格', true);
+      } else {
+        video.play().catch(function() {});
+        showHud('▶ 已恢复实时画面', false);
+      }
+    }
+  }
+
+  function sendSnapshot() {
+    if (!ws || ws.readyState !== 1) return;
+    if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) return;
+    try {
+      var vw = video.videoWidth;
+      var vh = video.videoHeight;
+      var odd = (curRot === 90 || curRot === 270);
+      var c = document.createElement('canvas');
+      c.width = odd ? vh : vw;
+      c.height = odd ? vw : vh;
+      var g = c.getContext('2d');
+      g.translate(c.width * 0.5, c.height * 0.5);
+      g.rotate(curRot * Math.PI / 180);
+      if (curMirror) g.scale(-1, 1);
+      g.drawImage(video, -vw * 0.5, -vh * 0.5, vw, vh);
+      c.toBlob(function(blob) {
+        if (!blob || !ws || ws.readyState !== 1) return;
+        blob.arrayBuffer().then(function(buf) {
+          var bytes = new Uint8Array(buf);
+          var pkt = new Uint8Array(bytes.length + 1);
+          pkt[0] = 4;
+          pkt.set(bytes, 1);
+          ws.send(pkt.buffer);
+        }).catch(function() {});
+      }, 'image/jpeg', 0.92);
+    } catch (e) {}
+  }
 
   video.onloadeddata = function() { hint.style.display = 'none'; };
-  video.onplaying = function() { hint.style.display = 'none'; };
+  video.onplaying = function() { hint.style.display = 'none'; showHud('⚡ WebRTC 极速直连', false); };
 
   function setHint(text) {
     hint.textContent = text;
@@ -858,7 +1061,7 @@ public sealed class PhoneCastServer : IDisposable
     pc.ontrack = function(ev) {
       var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
       video.srcObject = stream;
-      video.play().catch(function() {});
+      if (!curFrozen) video.play().catch(function() {});
       hint.style.display = 'none';
     };
     pc.onicecandidate = function(ev) {
@@ -870,6 +1073,7 @@ public sealed class PhoneCastServer : IDisposable
       var st = pc ? pc.iceConnectionState : '';
       if (st === 'connected' || st === 'completed') {
         hint.style.display = 'none';
+        if (!curFrozen) showHud('⚡ WebRTC 极速直连', false);
       } else if (st === 'failed') {
         setHint('ICE 连接失败：请确认手机与电脑在同一局域网或热点（ME Frp 仅支持 H.264/JPEG）');
       } else if (st === 'disconnected' || st === 'closed') {
@@ -889,14 +1093,20 @@ public sealed class PhoneCastServer : IDisposable
 
   function connect() {
     ws = new WebSocket('ws://' + location.host + '/ws?role=receiver');
+    ws.binaryType = 'arraybuffer';
     ws.onopen = function() {
       setHint('信令已连接，等待手机开启摄像头/共享屏幕...');
       ws.send(JSON.stringify({ type: 'rx_ready' }));
     };
     ws.onmessage = async function(ev) {
+      if (typeof ev.data !== 'string') return;
       try {
         var msg = JSON.parse(ev.data);
-        if (msg.type === 'offer' && msg.sdp) {
+        if (msg.type === 'rx_view') {
+          applyView(msg);
+        } else if (msg.type === 'rx_snap') {
+          sendSnapshot();
+        } else if (msg.type === 'offer' && msg.sdp) {
           setHint('收到手机画面请求，正在建立极速连接...');
           var peer = createPc();
           await peer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
@@ -950,9 +1160,18 @@ public sealed class PhoneCastServer : IDisposable
   .brand { font-size: 14px; font-weight: 600; letter-spacing: 0.2px; color: var(--text); }
   .status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted);
             max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
-  .dot.live { background: #22c55e; }
-  .dot.frozen { background: #f59e0b; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; transition: background 0.2s; }
+  @keyframes livePulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.55); } 50% { box-shadow: 0 0 0 5px rgba(34, 197, 94, 0); } }
+  .dot.live { background: #22c55e; animation: livePulse 1.8s ease-in-out infinite; }
+  .dot.frozen { background: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.2); }
+  .brand-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .mode-pill { font-size: 10px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+               background: rgba(56, 189, 248, 0.16); color: var(--accent); border: 1px solid rgba(56, 189, 248, 0.28);
+               letter-spacing: 0.2px; flex-shrink: 0; }
+  .grid-guide { position: absolute; inset: 0; pointer-events: none; display: none;
+                background-image: linear-gradient(to right, rgba(255,255,255,0.12) 1px, transparent 1px),
+                                  linear-gradient(to bottom, rgba(255,255,255,0.12) 1px, transparent 1px);
+                background-size: 33.333% 33.333%; opacity: 0.65; }
 
   /* 全黑原生相机取景框 */
   .stage { flex: 1; position: relative; background: #000; display: flex; align-items: center; justify-content: center;
@@ -991,7 +1210,7 @@ public sealed class PhoneCastServer : IDisposable
   button.primary { background: var(--accent); border-color: var(--accent); color: var(--accentText); font-weight: 600; }
   button.on { background: var(--accent); border-color: var(--accent); color: var(--accentText); }
   button.stop { background: transparent; border-color: rgba(239, 68, 68, 0.45); color: #ef4444; }
-  button:active, label.btn:active { opacity: 0.75; }
+  button:active, label.btn:active { transform: scale(0.96); opacity: 0.88; }
   button svg, label.btn svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.8;
                               stroke-linecap: round; stroke-linejoin: round; flex-shrink: 0; }
   .mini { font-size: 12px; padding: 9px 4px; }
@@ -1002,13 +1221,17 @@ public sealed class PhoneCastServer : IDisposable
 </head>
 <body>
 <div class="topbar">
-  <div class="brand">SeewoInkBoard 展台</div>
+  <div class="brand-wrap">
+    <div class="brand">InkFlow 展台</div>
+    <span id="modeBadge" class="mode-pill">H.264</span>
+  </div>
   <div class="status"><span id="statusDot" class="dot"></span><span id="statusBadge">就绪</span></div>
 </div>
 
 <div class="stage" id="stageBox">
   <video id="preview" autoplay="autoplay" playsinline="true" webkit-playsinline="true" x5-playsinline="true" x5-video-player-type="h5-page" muted="muted"></video>
   <img id="photoPreview" alt="preview" />
+  <div id="gridGuide" class="grid-guide"></div>
   <div id="placeholder" class="placeholder">
     <strong>点击下方「相机」开始实时画面传输</strong><br/>
     也可直接拍照或从相册一次选择多张图片<br/>
@@ -1126,10 +1349,22 @@ var zoomSlider = document.getElementById('zoomSlider');
 var zoomValText = document.getElementById('zoomValText');
 var stageBox = document.getElementById('stageBox');
 
+function updateModeBadge() {
+  var mb = document.getElementById('modeBadge');
+  if (!mb) return;
+  mb.textContent = preferredStreamMode === 'webrtc' ? 'WebRTC 直连' : (preferredStreamMode === 'jpeg' ? 'JPEG 兼容' : 'H.264 硬编');
+}
+
 function setStatus(msg, state) {
   badge.textContent = msg;
   if (statusDot) {
     statusDot.className = state === 'live' ? 'dot live' : (state === 'frozen' ? 'dot frozen' : 'dot');
+  }
+  var guide = document.getElementById('gridGuide');
+  if (guide) guide.style.display = (streaming && currentMode === 'camera' && !isFrozen) ? 'block' : 'none';
+  if (btnStartCamera) {
+    var camLive = streaming && currentMode === 'camera';
+    btnStartCamera.innerHTML = '<svg viewBox="0 0 24 24"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg> ' + (camLive ? '正在传输' : '相机传输');
   }
 }
 
@@ -1287,6 +1522,7 @@ function ensureWebSocket() {
         var msg = JSON.parse(ev.data);
         if (msg.type === 'stream_mode' && msg.mode) {
           preferredStreamMode = msg.mode;
+          updateModeBadge();
           if (msg.mode === 'webrtc') {
             if (activeStream && streaming && !isFrozen) startWebRtcPublish();
           } else {
@@ -1294,6 +1530,26 @@ function ensureWebSocket() {
             if (msg.mode !== 'h264') stopH264Encoder();
             if (streaming && !isFrozen) scheduleNextPump(0);
           }
+        } else if (msg.type === 'remote_freeze') {
+          var nextFr = !!msg.frozen;
+          if (nextFr !== isFrozen) {
+            isFrozen = nextFr;
+            btnFreeze.textContent = isFrozen ? '恢复' : '定格';
+            btnFreeze.className = isFrozen ? 'mini on' : 'mini';
+            if (isFrozen) {
+              try { video.pause(); } catch (e) {}
+              setStatus('电脑端已定格', 'frozen');
+            } else {
+              try { video.play(); } catch (e) {}
+              setStatus('已恢复实时传输', 'live');
+              scheduleNextPump(0);
+            }
+          }
+        } else if (msg.type === 'remote_scan') {
+          isScanEnhanced = !!msg.scan;
+          btnScan.textContent = isScanEnhanced ? '扫描：开' : '扫描';
+          btnScan.className = isScanEnhanced ? 'mini on' : 'mini';
+          tipText.textContent = isScanEnhanced ? '已同步开启文档扫描增强' : '已恢复原图';
         } else if (msg.type === 'rx_ready') {
           if (preferredStreamMode === 'webrtc' && activeStream && streaming && !isFrozen) startWebRtcPublish();
         } else if (msg.type === 'answer' && msg.sdp && rtcPc) {
@@ -1317,6 +1573,7 @@ function ensureWebSocket() {
 }
 
 var preferredStreamMode = "__INITIAL_STREAM_MODE__";
+updateModeBadge();
 var h264Encoder = null;
 var h264CfgKey = '';
 var h264FrameIdx = 0;
@@ -1740,11 +1997,11 @@ function openCameraStream(preferExactDeviceId, reqGen) {
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -1758,11 +2015,11 @@ function openCameraStream(preferExactDeviceId, reqGen) {
     tries.push({ video: true, audio: false });
   } else {
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({

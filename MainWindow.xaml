@@ -2849,7 +2849,8 @@
                 </Border.Effect>
                 <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                     <ic:SymbolIcon x:Name="FloatingBallIcon" Symbol="Edit" FontSize="22" Foreground="White" HorizontalAlignment="Center"/>
-                    <TextBlock Text="画笔" Foreground="White" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,3,0,0"/>
+                    <TextBlock Text="画笔" Foreground="White" FontSize="10" FontWeight="SemiBold" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                    <Ellipse x:Name="FloatingBallColorDot" Width="8" Height="8" Fill="#FFEF4444" Stroke="White" StrokeThickness="1.2" HorizontalAlignment="Center" Margin="0,3,0,0"/>
                 </StackPanel>
             </Border>
         </Canvas>

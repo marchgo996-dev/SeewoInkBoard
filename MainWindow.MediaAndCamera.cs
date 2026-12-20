@@ -509,6 +509,7 @@ public partial class MainWindow
                         _ = Task.Delay(1500).ContinueWith(_ => Dispatcher.BeginInvoke(EnsureAbove));
 
                         ShowToast("WebRTC 极速直连已开启：工具栏已置顶，可直接透明批注");
+                        SyncWebRtcReceiverView();
                     }
                     else
                     {
@@ -529,11 +530,14 @@ public partial class MainWindow
                         StopPhoneCast();
                 };
                 _phoneCastWindow.Show();
+                _phoneCastWindow.EnsureInitialStreamModeReady();
             }
             else
             {
                 _phoneCastWindow.Show();
                 _phoneCastWindow.Activate();
+                if (_settings.PhoneCastStreamMode == PhoneCastStreamMode.WebRtcDirect && !WebRtcReceiverHost.Instance.IsRunning)
+                    _phoneCastWindow.EnsureInitialStreamModeReady();
             }
         }
         catch (Exception ex)
@@ -580,6 +584,12 @@ public partial class MainWindow
             RenderOptions.SetBitmapScalingMode(CameraFeedImage, BitmapScalingMode.HighQuality);
             CameraFeedImage.Source = _phonePhotos[_phonePhotoIndex];
             CameraFeedImage.Visibility = Visibility.Visible;
+        }
+        if (_hasPhoneCastActive && _isWebRtcDirectActive && _isViewingCapturedPhoto)
+        {
+            WhiteboardBgLayer.Visibility = Visibility.Visible;
+            MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
+            UpdateMediaSplitLayout();
         }
     }
 
@@ -699,7 +709,18 @@ public partial class MainWindow
         MultiPhotoGrid.Children.Clear();
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
         PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
-        if (_lastRawLiveFrame != null)
+        if (_hasPhoneCastActive && _isWebRtcDirectActive)
+        {
+            CameraFeedImage.Source = null;
+            CameraFeedImage.Visibility = Visibility.Collapsed;
+            MediaBackdropBorder.Visibility = Visibility.Collapsed;
+            CameraNameText.Text = "⚡ WebRTC 直连";
+            CameraNameTextRight.Text = "⚡ WebRTC 直连";
+            SetWhiteboardMode(false);
+            UpdateMediaSplitLayout();
+            WebRtcReceiverHost.EnsureWindowAboveReceiver(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        }
+        else if (_lastRawLiveFrame != null)
         {
             CameraFeedImage.Source = _lastRawLiveFrame;
             CameraFeedImage.Visibility = Visibility.Visible;
@@ -765,6 +786,7 @@ public partial class MainWindow
         BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
         BtnPhoneQrReopenRight.Visibility = Visibility.Collapsed;
         BtnCameraSwitch.Visibility = Visibility.Visible;
+        BtnCameraSwitchRight.Visibility = Visibility.Visible;
         if (!_hasCameraActive)
             ResetLiveFreezeUi();
         if (_phoneCastWindow != null)
@@ -885,6 +907,7 @@ public partial class MainWindow
             ShowCurrentPhonePhoto();
         InkCanvas.AnimateViewportReset();
         SettingsPersistence.Save(_settings);
+        SyncWebRtcReceiverView();
         ShowToast(_settings.MediaFitMode == MediaFitMode.Uniform ? "画面已设为自适应完整显示" : "画面已设为铺满全屏");
     }
 
@@ -923,6 +946,16 @@ public partial class MainWindow
         {
             currentPages.Add(liveBmp);
             originalPages.Add(liveBmp);
+        }
+
+        if (currentPages.Count == 0 && _hasPhoneCastActive && _isWebRtcDirectActive)
+        {
+            var rtcSnap = await _phoneCastServer.CaptureWebRtcSnapshotAsync();
+            if (rtcSnap != null)
+            {
+                currentPages.Add(rtcSnap);
+                originalPages.Add(rtcSnap);
+            }
         }
 
         if (currentPages.Count == 0)
@@ -1060,10 +1093,12 @@ public partial class MainWindow
         CameraShutterFlash.BeginAnimation(OpacityProperty, flash);
     }
 
-    private void BtnCameraTakePhoto_Click(object sender, RoutedEventArgs e)
+    private async void BtnCameraTakePhoto_Click(object sender, RoutedEventArgs e)
     {
         BtnCameraFreeze.IsChecked = false;
         BitmapSource? snap = _lastRawLiveFrame ?? (CameraFeedImage.Source as BitmapSource);
+        if (snap == null && _hasPhoneCastActive && _isWebRtcDirectActive)
+            snap = await _phoneCastServer.CaptureWebRtcSnapshotAsync();
         if (snap == null)
         {
             ShowToast("暂无可拍照的实时画面");
@@ -1131,6 +1166,19 @@ public partial class MainWindow
         ResetLiveFreezeUi();
         PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
+        if (_hasPhoneCastActive && _isWebRtcDirectActive)
+        {
+            CameraFeedImage.Visibility = Visibility.Collapsed;
+            MediaBackdropBorder.Visibility = Visibility.Collapsed;
+            CameraNameText.Text = "⚡ WebRTC 直连";
+            CameraNameTextRight.Text = "⚡ WebRTC 直连";
+            SetWhiteboardMode(false);
+            UpdateMediaSplitLayout();
+            WebRtcReceiverHost.EnsureWindowAboveReceiver(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+            RebuildCameraPhotoSidebar();
+            ShowToast("已返回 WebRTC 实时画面");
+            return;
+        }
         CameraFeedImage.Visibility = Visibility.Visible;
         CameraNameText.Text = _hasCameraActive ? _cameraService.ActiveCameraName : _phoneCastServer.ActiveSourceLabel;
         CameraNameTextRight.Text = CameraNameText.Text;
@@ -1253,9 +1301,23 @@ public partial class MainWindow
                         _isViewingCapturedPhoto = false;
                         _isMultiPhotoGridMode = false;
                         MultiPhotoGrid.Visibility = Visibility.Collapsed;
-                        CameraFeedImage.Visibility = Visibility.Visible;
-                        if (_lastRawLiveFrame != null)
-                            CameraFeedImage.Source = _lastRawLiveFrame;
+                        if (_hasPhoneCastActive && _isWebRtcDirectActive)
+                        {
+                            CameraFeedImage.Source = null;
+                            CameraFeedImage.Visibility = Visibility.Collapsed;
+                            MediaBackdropBorder.Visibility = Visibility.Collapsed;
+                            CameraNameText.Text = "⚡ WebRTC 直连";
+                            CameraNameTextRight.Text = "⚡ WebRTC 直连";
+                            SetWhiteboardMode(false);
+                            UpdateMediaSplitLayout();
+                            WebRtcReceiverHost.EnsureWindowAboveReceiver(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                        }
+                        else
+                        {
+                            CameraFeedImage.Visibility = Visibility.Visible;
+                            if (_lastRawLiveFrame != null)
+                                CameraFeedImage.Source = _lastRawLiveFrame;
+                        }
                     }
                     else
                     {
@@ -1328,6 +1390,9 @@ public partial class MainWindow
         CameraLiveFreezeLabelRight.Text = liveTxt;
         _cameraService.IsFrozen = frozen;
         _phoneCastServer.IsFrozen = frozen;
+        if (!fromPhone && _hasPhoneCastActive)
+            _phoneCastServer.BroadcastControlToSenders("remote_freeze", frozen);
+        SyncWebRtcReceiverView();
         string freezeTxt = "拍照";
         CameraFreezeLabel.Text = freezeTxt;
         CameraFreezeLabelRight.Text = freezeTxt;
@@ -1397,6 +1462,9 @@ public partial class MainWindow
     {
         _isScanEnhanced = enhanced;
         BtnScanEnhance.IsChecked = enhanced;
+        if (_hasPhoneCastActive)
+            _phoneCastServer.BroadcastControlToSenders("remote_scan", enhanced);
+        SyncWebRtcReceiverView();
 
         try { _scanEnhanceCts?.Cancel(); } catch { }
         _scanEnhanceCts?.Dispose();
@@ -1516,6 +1584,21 @@ public partial class MainWindow
         InkCanvas.AnimateZoomTo(Math.Max(0.45, Math.Round(InkCanvas.ZoomFactor - 0.25, 2)));
     }
 
+    internal void SyncWebRtcReceiverView()
+    {
+        if (!_hasPhoneCastActive || !_isWebRtcDirectActive) return;
+        Vector pan = InkCanvas.CurrentPage.PanOffset;
+        _phoneCastServer.BroadcastReceiverViewState(
+            InkCanvas.ZoomFactor,
+            pan.X,
+            pan.Y,
+            _cameraRotation,
+            _cameraMirrored,
+            _settings.MediaFitMode == MediaFitMode.UniformToFill,
+            _phoneCastServer.IsFrozen,
+            _isScanEnhanced);
+    }
+
     private void ApplyCameraTransform()
     {
         CameraRotateTransform.Angle = _cameraRotation;
@@ -1534,12 +1617,14 @@ public partial class MainWindow
         BtnCameraZoomReset.Content = zoomTxt;
         BtnCameraZoomResetRight.Content = zoomTxt;
         BtnCameraZoomResetBottom.Content = zoomTxt;
+        SyncWebRtcReceiverView();
     }
 
     private void UpdateMediaSplitLayout()
     {
         bool collapsed = FloatingBall.Visibility == Visibility.Visible;
-        bool camOn = !collapsed && _isWhiteboardMode && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));
+        bool webrtcPhotoOn = !collapsed && _hasPhoneCastActive && _isWebRtcDirectActive && _isViewingCapturedPhoto;
+        bool camOn = !collapsed && ((_isWhiteboardMode && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived))) || webrtcPhotoOn);
         bool webrtcOn = !collapsed && _hasPhoneCastActive && _isWebRtcDirectActive;
         bool showCamToolbar = camOn || webrtcOn;
         bool pdfOn = !collapsed && _isWhiteboardMode && _hasPdfLoaded;
@@ -1593,7 +1678,7 @@ public partial class MainWindow
         PageControlsPanel.Visibility = (!collapsed && _isWhiteboardMode && !_hasPdfLoaded && !_isA4ScrollMode && !camOn)
             ? Visibility.Visible
             : Visibility.Collapsed;
-        if (!camOn)
+        if (!showCamToolbar)
         {
             _isCameraSidebarOpen = false;
             _isViewingCapturedPhoto = false;

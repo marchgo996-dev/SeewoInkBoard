@@ -33,7 +33,9 @@ public static class TouchScrollHelper
         if (root is ScrollViewer sv)
             Attach(sv);
 
-        int count = VisualTreeHelper.GetChildrenCount(root);
+        int count = root is Visual or System.Windows.Media.Media3D.Visual3D
+            ? VisualTreeHelper.GetChildrenCount(root)
+            : 0;
         if (count == 0 && root is ContentControl cc && cc.Content is DependencyObject contentDep)
         {
             AttachToTree(contentDep);

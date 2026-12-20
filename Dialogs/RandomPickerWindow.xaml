@@ -80,10 +80,11 @@
             </StackPanel>
 
             <!-- 抽取按钮 -->
-            <UniformGrid Grid.Row="3" Columns="3">
+            <UniformGrid Grid.Row="3" Columns="4">
                 <Button x:Name="BtnPick1" Content="抽 1 人" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" FontWeight="SemiBold" Tag="1" Click="BtnPick_Click"/>
                 <Button x:Name="BtnPick2" Content="抽 2 人" Style="{StaticResource PillButtonStyle}" Tag="2" Click="BtnPick_Click"/>
-                <Button Content="重置池" Style="{StaticResource PillButtonStyle}" Click="BtnResetPool_Click"/>
+                <Button x:Name="BtnPick3" Content="抽 3 人" Style="{StaticResource PillButtonStyle}" Tag="3" Click="BtnPick_Click"/>
+                <Button Content="重置" Style="{StaticResource PillButtonStyle}" Click="BtnResetPool_Click"/>
             </UniformGrid>
         </Grid>
     </Border>

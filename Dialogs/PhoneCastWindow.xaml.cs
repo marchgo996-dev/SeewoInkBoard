@@ -43,6 +43,17 @@ public partial class PhoneCastWindow : Window
         BtnStreamJpeg.IsChecked = _settings.PhoneCastStreamMode == PhoneCastStreamMode.JpegAdaptive;
     }
 
+    public void EnsureInitialStreamModeReady()
+    {
+        if (_settings.PhoneCastStreamMode == PhoneCastStreamMode.WebRtcDirect)
+        {
+            var (ok, msg) = WebRtcReceiverHost.Instance.Start(PhoneCastServer.HttpPort);
+            StatusText.Text = $"状态：{msg}";
+            if (ok)
+                WebRtcDirectModeChanged?.Invoke(this, true);
+        }
+    }
+
     private void StreamMode_Click(object sender, RoutedEventArgs e)
     {
         var mode = ReferenceEquals(sender, BtnStreamWebRtc)
@@ -188,8 +199,9 @@ public partial class PhoneCastWindow : Window
             "phonecast",
             cfg.PhoneCastTunnelIni,
             cfg.FrpcExePath,
-            status => Dispatcher.Invoke(() =>
+            status => Dispatcher.BeginInvoke(() =>
             {
+                if (!IsLoaded) return;
                 FrpHintText.Text = status;
                 StatusText.Text = $"状态：{status}";
             }),

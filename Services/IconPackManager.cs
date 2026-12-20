@@ -160,6 +160,9 @@ public static class IconPackManager
             return;
         }
 
+        if (parent is not (Visual or System.Windows.Media.Media3D.Visual3D))
+            return;
+
         int count = VisualTreeHelper.GetChildrenCount(parent);
         for (int i = 0; i < count; i++)
             ApplyTouchWingSizes(VisualTreeHelper.GetChild(parent, i), btnW, btnH, iconSize, pack);

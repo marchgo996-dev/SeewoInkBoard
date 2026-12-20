@@ -901,7 +901,7 @@
                             </Border.RenderTransform>
                             <Grid>
                                 <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                <Border x:Name="ActiveBar" Width="18" Height="3" CornerRadius="1.5" Background="{DynamicResource IcaAccentBrush}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1.5" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
+                                <Border x:Name="ActiveBar" Width="22" Height="3.2" CornerRadius="1.6" Background="{DynamicResource AccentGradientBrush}" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,1.5" Visibility="Collapsed" RenderTransformOrigin="0.5,0.5">
                                     <Border.RenderTransform>
                                         <ScaleTransform x:Name="BarScale" ScaleX="1" ScaleY="1"/>
                                     </Border.RenderTransform>

@@ -405,6 +405,7 @@ public partial class MainWindow : Window
                 BtnCameraZoomReset.Content = zoomTxt;
                 BtnCameraZoomResetRight.Content = zoomTxt;
                 BtnCameraZoomResetBottom.Content = zoomTxt;
+                SyncWebRtcReceiverView();
             }
 
             if ((_hasPdfLoaded && _isPdfScrollMode) || _isA4ScrollMode)
@@ -724,13 +725,21 @@ public partial class MainWindow : Window
         {
             _toastTimer.Stop();
             int ver = _toastAnimVersion;
-            var fadeOut = new DoubleAnimation(ToastBadge.Opacity, 0, TimeSpan.FromMilliseconds(240));
+            var fadeOut = new DoubleAnimation(ToastBadge.Opacity, 0, TimeSpan.FromMilliseconds(220))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            };
             fadeOut.Completed += (_, _) =>
             {
                 if (ver == _toastAnimVersion)
                     ToastBadge.Visibility = Visibility.Collapsed;
             };
             ToastBadge.BeginAnimation(OpacityProperty, fadeOut);
+            ToastSlideTransform.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(ToastSlideTransform.Y, -8, TimeSpan.FromMilliseconds(220))
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+                });
         };
 
         _colorLongPressTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
@@ -771,6 +780,7 @@ public partial class MainWindow : Window
             var savedPen = (Color)ColorConverter.ConvertFromString(_settings.LastPenColorHex);
             InkCanvas.PenColor = savedPen;
             PenColorDot.Fill = new SolidColorBrush(savedPen);
+            FloatingBallColorDot.Fill = new SolidColorBrush(savedPen);
             SyncDockQuickColorHighlights();
         }
         catch { }
@@ -1694,6 +1704,7 @@ public partial class MainWindow : Window
             {
                 InkCanvas.PenColor = _settings.Laser.Color;
                 PenColorDot.Fill = new SolidColorBrush(_settings.Laser.Color);
+                FloatingBallColorDot.Fill = new SolidColorBrush(_settings.Laser.Color);
                 _isUiReady = false;
                 ThicknessSlider.Value = Math.Clamp(_settings.Laser.Size, 2.0, 26.0);
                 ThicknessValueText.Text = $"{ThicknessSlider.Value:0.0}px";
@@ -1774,15 +1785,16 @@ public partial class MainWindow : Window
         BtnTools.IsChecked = false;
         BtnShape.IsChecked = mode is not (ToolMode.Cursor or ToolMode.Pen or ToolMode.Lasso or ToolMode.Eraser);
 
-        if (!_isWhiteboardMode)
+        bool webRtcInteractive = _hasPhoneCastActive && _isWebRtcDirectActive && !_isViewingCapturedPhoto;
+        if (!_isWhiteboardMode && !webRtcInteractive)
         {
             ScreenHitLayer.Background = mode == ToolMode.Cursor ? null : ScreenHitBrush;
             InkCanvas.IsHitTestVisible = mode != ToolMode.Cursor;
         }
         else
         {
-            ScreenHitLayer.Background = null;
-            // 白板 / 展台 / PDF 模式下，鼠标模式保持 InkCanvas 可命中，以支持单指拖动与双指缩放
+            ScreenHitLayer.Background = webRtcInteractive ? ScreenHitBrush : null;
+            // 白板 / 展台 / PDF / WebRTC 直连模式下，鼠标模式保持 InkCanvas 可命中，以支持单指拖动与双指缩放
             InkCanvas.IsHitTestVisible = true;
         }
 
@@ -1885,9 +1897,11 @@ public partial class MainWindow : Window
         string modeName = _isWhiteboardMode
             ? (_hasPhoneCastActive && _phoneCastFirstFrameReceived ? _phoneCastServer.ActiveSourceLabel
                 : (_hasCameraActive ? "实物展台（摄像头）" : (_hasVideoBackground ? "教学白板 · 视频背景" : "教学白板")))
-            : (_isPptActive
-                ? $"PPT 放映联动 ({_currentPptSlide}/{_totalPptSlides})"
-                : (InkCanvas.ToolMode == ToolMode.Cursor ? "桌面穿透模式" : "屏幕批注（实时背景）"));
+            : (_hasPhoneCastActive && _isWebRtcDirectActive
+                ? "⚡ WebRTC 极速直连"
+                : (_isPptActive
+                    ? $"PPT 放映联动 ({_currentPptSlide}/{_totalPptSlides})"
+                    : (InkCanvas.ToolMode == ToolMode.Cursor ? "桌面穿透模式" : "屏幕批注（实时背景）")));
 
         string toolName = InkCanvas.ToolMode switch
         {
@@ -2361,6 +2375,7 @@ public partial class MainWindow : Window
             _settings.Laser.Size = thickness;
         }
         PenColorDot.Fill = new SolidColorBrush(color);
+        FloatingBallColorDot.Fill = new SolidColorBrush(color);
         SyncDockQuickColorHighlights();
     }
 
@@ -2796,6 +2811,7 @@ public partial class MainWindow : Window
             _settings.Laser.Color = chosen;
         _settings.LastPenColorHex = hex;
         PenColorDot.Fill = new SolidColorBrush(chosen);
+        FloatingBallColorDot.Fill = new SolidColorBrush(chosen);
         RefreshPenPopoverPreview();
         SyncDockQuickColorHighlights();
         ScheduleSettingsSave();
@@ -3140,12 +3156,18 @@ public partial class MainWindow : Window
     private void FloatingBall_MouseEnter(object sender, MouseEventArgs e)
     {
         FloatingBall.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(140)));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BallScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.05, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
+        BallScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.05, TimeSpan.FromMilliseconds(140)) { EasingFunction = ease });
     }
 
     private void FloatingBall_MouseLeave(object sender, MouseEventArgs e)
     {
         if (_settings.FloatingBallAutoEdgeHide && !_isDraggingFloatingBall)
             FloatingBall.BeginAnimation(OpacityProperty, new DoubleAnimation(0.82, TimeSpan.FromMilliseconds(220)));
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        BallScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
+        BallScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = ease });
     }
 
     private void ExpandFromFloatingBall()
@@ -3158,6 +3180,8 @@ public partial class MainWindow : Window
         if (_wasWhiteboardBeforeCollapse)
             SetWhiteboardMode(true);
         UpdateMediaSplitLayout();
+        if (_hasPhoneCastActive && _isWebRtcDirectActive)
+            WebRtcReceiverHost.EnsureWindowAboveReceiver(new WindowInteropHelper(this).Handle);
         ApplyPptFlipButtonLayout();
         ApplyToolMode(_toolBeforeCollapse);
 
@@ -3638,6 +3662,7 @@ public partial class MainWindow : Window
                 CurtainLayer.Visibility = Visibility.Collapsed;
             }
             else if (PenPopover.Visibility == Visibility.Visible ||
+                EraserPopover.Visibility == Visibility.Visible ||
                 ShapePopover.Visibility == Visibility.Visible ||
                 BgPopover.Visibility == Visibility.Visible ||
                 ToolsPopover.Visibility == Visibility.Visible ||
@@ -3673,7 +3698,7 @@ public partial class MainWindow : Window
             }
             e.Handled = true;
         }
-        else if (e.Key == Key.B)
+        else if (e.Key == Key.B && Keyboard.FocusedElement is not TextBox)
         {
             SetWhiteboardMode(!_isWhiteboardMode);
             e.Handled = true;

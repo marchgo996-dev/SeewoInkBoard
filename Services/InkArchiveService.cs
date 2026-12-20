@@ -389,7 +389,7 @@ public static class InkArchiveService
                     parsed.Freeze();
                     st.CachedGeometry = parsed;
                     var b = parsed.Bounds;
-                    if (st.ShapeMode == ToolMode.CustomFunction)
+                    if (st.ShapeMode == ToolMode.CustomFunction && !b.IsEmpty)
                         b.Inflate(st.BaseThickness * 0.5 + 4.0, st.BaseThickness * 0.5 + 4.0);
                     st.Bounds = b;
                     return st;

@@ -81,7 +81,8 @@ public partial class RandomPickerWindow : Window
             }
 
             _rollTicksRemaining = 14;
-            ResultDisplay.Foreground = new SolidColorBrush(Color.FromRgb(148, 163, 184));
+            _rollTimer.Interval = TimeSpan.FromMilliseconds(42);
+            ResultDisplay.Foreground = (Brush)Application.Current.Resources["TextMutedBrush"];
             _rollTimer.Start();
         }
     }
@@ -105,13 +106,19 @@ public partial class RandomPickerWindow : Window
         if (_rollTicksRemaining <= 0)
         {
             _rollTimer.Stop();
-            ResultDisplay.Foreground = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+            ResultDisplay.Foreground = (Brush)Application.Current.Resources["AccentBrush"];
+            Services.WindowMotionHelper.AnimateMorphTransition(ResultDisplay, slideY: 6.0, fromScale: 0.84, durationMs: 260);
+            try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
             if (ChkNoRepeat.IsChecked == true)
             {
                 foreach (var picked in sample)
                     _used.Add(picked);
             }
             UpdatePoolInfo();
+        }
+        else if (_rollTicksRemaining <= 5)
+        {
+            _rollTimer.Interval = TimeSpan.FromMilliseconds(65 + (6 - _rollTicksRemaining) * 14);
         }
     }
 

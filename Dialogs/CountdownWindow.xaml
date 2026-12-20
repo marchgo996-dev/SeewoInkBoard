@@ -44,24 +44,29 @@
                            FontSize="54"
                            FontWeight="Bold"
                            HorizontalAlignment="Center"/>
-                <ProgressBar x:Name="TimeProgress"
-                             Height="6"
-                             Minimum="0"
-                             Maximum="300"
-                             Value="300"
-                             Background="{DynamicResource PillBgBrush}"
-                             Foreground="{DynamicResource AccentBrush}"
-                             BorderThickness="0"
-                             Margin="8,6,8,0"/>
+                <Border x:Name="TimeProgressTrack"
+                        Height="8"
+                        CornerRadius="4"
+                        Background="{DynamicResource PillBgBrush}"
+                        Margin="8,8,8,0"
+                        ClipToBounds="True"
+                        SizeChanged="TimeProgressTrack_SizeChanged">
+                    <Border x:Name="TimeProgressFill"
+                            HorizontalAlignment="Left"
+                            Width="284"
+                            CornerRadius="4"
+                            Background="{DynamicResource AccentGradientBrush}"/>
+                </Border>
             </StackPanel>
 
             <!-- 快捷时长预设 -->
-            <UniformGrid Grid.Row="2" Columns="5" Margin="0,8,0,8">
-                <Button Content="1分" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="11" Tag="60" Click="PresetTime_Click"/>
-                <Button Content="3分" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="11" Tag="180" Click="PresetTime_Click"/>
-                <Button Content="5分" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="11" Tag="300" Click="PresetTime_Click"/>
-                <Button Content="10分" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="11" Tag="600" Click="PresetTime_Click"/>
-                <Button Content="+1分" Style="{StaticResource PillButtonStyle}" Padding="4,4" FontSize="11" Click="BtnAddMinute_Click"/>
+            <UniformGrid Grid.Row="2" Columns="6" Margin="0,8,0,8">
+                <Button Content="1分" Style="{StaticResource PillButtonStyle}" Padding="2,4" FontSize="11" Tag="60" Click="PresetTime_Click"/>
+                <Button Content="3分" Style="{StaticResource PillButtonStyle}" Padding="2,4" FontSize="11" Tag="180" Click="PresetTime_Click"/>
+                <Button Content="5分" Style="{StaticResource PillButtonStyle}" Padding="2,4" FontSize="11" Tag="300" Click="PresetTime_Click"/>
+                <Button Content="10分" Style="{StaticResource PillButtonStyle}" Padding="2,4" FontSize="11" Tag="600" Click="PresetTime_Click"/>
+                <Button Content="-1分" Style="{StaticResource PillButtonStyle}" Padding="2,4" FontSize="11" Click="BtnSubMinute_Click"/>
+                <Button Content="+1分" Style="{StaticResource PillButtonStyle}" Padding="2,4" FontSize="11" Click="BtnAddMinute_Click"/>
             </UniformGrid>
 
             <!-- 控制按钮 -->

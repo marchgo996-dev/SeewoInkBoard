@@ -1639,6 +1639,8 @@ public static class SeewoStrokeAlgorithm
                             clipRect: null, samples: 900);
                         stroke.CachedGeometry = rebuilt;
                         var fb = rebuilt.Bounds;
+                        if (fb.IsEmpty)
+                            fb = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
                         fb.Inflate(stroke.BaseThickness * 0.5 + 4.0, stroke.BaseThickness * 0.5 + 4.0);
                         stroke.Bounds = fb;
                         return;
@@ -1704,6 +1706,8 @@ public static class SeewoStrokeAlgorithm
         geo.Freeze();
         stroke.CachedGeometry = geo;
         var bounds = geo.Bounds;
+        if (bounds.IsEmpty)
+            bounds = rect;
         if (stroke.ShapeMode != ToolMode.StickerImage)
             bounds.Inflate(stroke.BaseThickness + 6, stroke.BaseThickness + 6);
         stroke.Bounds = bounds;
@@ -3566,6 +3570,8 @@ public static class SeewoStrokeAlgorithm
             return hits;
 
         // 2. 检查涂抹区域是否与已有笔迹实际相交
+        if (bounds.IsEmpty)
+            return hits;
         Rect hitBounds = bounds;
         hitBounds.Inflate(10, 10);
         foreach (var target in existingStrokes)
@@ -3737,7 +3743,7 @@ public static class SeewoStrokeAlgorithm
             cloned.Freeze();
             stroke.CachedGeometry = cloned;
             var b = cloned.Bounds;
-            if (stroke.IsShape)
+            if (stroke.IsShape && !b.IsEmpty)
                 b.Inflate(stroke.BaseThickness * 0.5 + 4, stroke.BaseThickness * 0.5 + 4);
             stroke.Bounds = b;
         }
@@ -4096,7 +4102,8 @@ public static class SeewoStrokeAlgorithm
             cloned.Freeze();
             stroke.CachedGeometry = cloned;
             var b = cloned.Bounds;
-            b.Inflate(stroke.BaseThickness * 0.5 + 4, stroke.BaseThickness * 0.5 + 4);
+            if (!b.IsEmpty)
+                b.Inflate(stroke.BaseThickness * 0.5 + 4, stroke.BaseThickness * 0.5 + 4);
             stroke.Bounds = b;
             return nextIndex;
         }
