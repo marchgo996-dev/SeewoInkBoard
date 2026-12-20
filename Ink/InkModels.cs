@@ -636,6 +636,10 @@ public sealed class InkStrokeData
     public AxesTickMode AxesTickMode { get; set; } = AxesTickMode.None;
     /// <summary>坐标系绘制时每单位对应的逻辑像素数</summary>
     public double AxesPxPerUnit { get; set; }
+    /// <summary>长方体两步绘制：是否使用第二步滑动自定义的立体深度偏移向量</summary>
+    public bool HasCustomCuboidDepth { get; set; }
+    public double CuboidDepthX { get; set; }
+    public double CuboidDepthY { get; set; }
     /// <summary>函数曲线对应的已编译表达式（规范化文本），用于智能识别零点、对称轴、极值与函数交点并随记忆/归档持久化</summary>
     public string? FunctionExpression { get; set; }
 

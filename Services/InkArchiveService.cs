@@ -70,6 +70,9 @@ public static class InkArchiveService
         public string? FunctionExpression { get; set; }
         public double AxesOriginRatioX { get; set; } = 0.5;
         public double AxesOriginRatioY { get; set; } = 0.5;
+        public bool HasCustomCuboidDepth { get; set; }
+        public double CuboidDepthX { get; set; }
+        public double CuboidDepthY { get; set; }
         public double AxesXMin { get; set; } = -10.0;
         public double AxesXMax { get; set; } = 10.0;
         public double AxesYMin { get; set; } = -8.0;
@@ -275,6 +278,9 @@ public static class InkArchiveService
             IsVectorCarved = st.IsVectorCarved,
             AxesOriginRatioX = st.AxesOriginRatioX,
             AxesOriginRatioY = st.AxesOriginRatioY,
+            HasCustomCuboidDepth = st.HasCustomCuboidDepth,
+            CuboidDepthX = st.CuboidDepthX,
+            CuboidDepthY = st.CuboidDepthY,
             AxesXMin = st.AxesXMin,
             AxesXMax = st.AxesXMax,
             AxesYMin = st.AxesYMin,
@@ -347,6 +353,9 @@ public static class InkArchiveService
             FunctionExpression = dto.FunctionExpression,
             AxesOriginRatioX = dto.AxesOriginRatioX,
             AxesOriginRatioY = dto.AxesOriginRatioY,
+            HasCustomCuboidDepth = dto.HasCustomCuboidDepth,
+            CuboidDepthX = dto.CuboidDepthX,
+            CuboidDepthY = dto.CuboidDepthY,
             AxesXMin = dto.AxesXMin,
             AxesXMax = dto.AxesXMax,
             AxesYMin = dto.AxesYMin,

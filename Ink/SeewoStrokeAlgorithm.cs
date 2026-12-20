@@ -1651,7 +1651,12 @@ public static class SeewoStrokeAlgorithm
             }),
             ToolMode.ShapeStar => BuildStarGeometry(rect),
             ToolMode.ShapeAxes => BuildCoordinateAxesGeometry(rect, Math.Max(stroke.BaseThickness * 2.4, 10.0)),
-            ToolMode.ShapeCuboid => BuildCuboidGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
+            ToolMode.ShapeCuboid => BuildCuboidGeometry(
+                rect,
+                Math.Max(6.0, stroke.BaseThickness * 1.8),
+                stroke.HasCustomCuboidDepth,
+                stroke.CuboidDepthX,
+                stroke.CuboidDepthY),
             ToolMode.ShapeCylinder => BuildCylinderGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
             ToolMode.ShapeCone => BuildConeGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
             ToolMode.ShapeSphere => BuildSphereGeometry(rect, Math.Max(6.0, stroke.BaseThickness * 1.8)),
@@ -1849,49 +1854,122 @@ public static class SeewoStrokeAlgorithm
         }
     }
 
-    /// <summary>立体几何：长方体（含标准虚线隐藏棱）</summary>
-    private static StreamGeometry BuildCuboidGeometry(Rect rect, double dashLen)
+    /// <summary>立体几何：长方体（含标准虚线隐藏棱；支持两步自定义深度偏移向量）</summary>
+    private static StreamGeometry BuildCuboidGeometry(
+        Rect rect,
+        double dashLen,
+        bool hasCustomDepth = false,
+        double customDx = 0,
+        double customDy = 0)
     {
         var sg = new StreamGeometry();
         if (rect.Width < 6 || rect.Height < 6) return sg;
+
+        double gap = dashLen * 0.72;
+        using var ctx = sg.Open();
+
+        if (hasCustomDepth)
+        {
+            // 第一步确定正面矩形（rect 即正面）
+            Point fTL = new(rect.Left, rect.Top);
+            Point fTR = new(rect.Right, rect.Top);
+            Point fBR = new(rect.Right, rect.Bottom);
+            Point fBL = new(rect.Left, rect.Bottom);
+
+            // 前面实线框
+            ctx.BeginFigure(fTL, false, true);
+            ctx.LineTo(fTR, true, true);
+            ctx.LineTo(fBR, true, true);
+            ctx.LineTo(fBL, true, true);
+
+            if (Math.Abs(customDx) < 2.0 && Math.Abs(customDy) < 2.0)
+                return sg;
+
+            Vector d = new(customDx, customDy);
+            Point bTL = fTL + d;
+            Point bTR = fTR + d;
+            Point bBR = fBR + d;
+            Point bBL = fBL + d;
+
+            // 根据深度方向象限判定被正面遮挡的背面顶点（连接该顶点的 3 条棱为虚线）
+            Point[] f = [fTL, fTR, fBR, fBL];
+            Point[] b = [bTL, bTR, bBR, bBL];
+            int hiddenIdx = (customDx >= 0, customDy <= 0) switch
+            {
+                (true, true) => 3,   // 右上：bBL 被挡
+                (false, true) => 2,  // 左上：bBR 被挡
+                (true, false) => 0,  // 右下：bTL 被挡
+                (false, false) => 1  // 左下：bTR 被挡
+            };
+
+            // 背面四边：与 hiddenIdx 相连的两条为虚线，其余两条为实线
+            for (int i = 0; i < 4; i++)
+            {
+                int j = (i + 1) % 4;
+                bool isHidden = i == hiddenIdx || j == hiddenIdx;
+                if (isHidden)
+                {
+                    AddDashedLine(ctx, b[i], b[j], dashLen, gap);
+                }
+                else
+                {
+                    ctx.BeginFigure(b[i], false, false);
+                    ctx.LineTo(b[j], true, true);
+                }
+            }
+
+            // 前后连接棱：hiddenIdx 对应棱为虚线，其余三条为实线
+            for (int i = 0; i < 4; i++)
+            {
+                if (i == hiddenIdx)
+                {
+                    AddDashedLine(ctx, f[i], b[i], dashLen, gap);
+                }
+                else
+                {
+                    ctx.BeginFigure(f[i], false, false);
+                    ctx.LineTo(b[i], true, true);
+                }
+            }
+
+            return sg;
+        }
 
         double dx = Math.Min(rect.Width * 0.28, rect.Height * 0.35);
         double dy = Math.Min(rect.Height * 0.24, rect.Width * 0.28);
 
         // 前面矩形
-        Point fTL = new(rect.Left, rect.Top + dy);
-        Point fTR = new(rect.Right - dx, rect.Top + dy);
-        Point fBR = new(rect.Right - dx, rect.Bottom);
-        Point fBL = new(rect.Left, rect.Bottom);
+        Point dfTL = new(rect.Left, rect.Top + dy);
+        Point dfTR = new(rect.Right - dx, rect.Top + dy);
+        Point dfBR = new(rect.Right - dx, rect.Bottom);
+        Point dfBL = new(rect.Left, rect.Bottom);
 
         // 背面矩形
-        Point bTL = new(rect.Left + dx, rect.Top);
-        Point bTR = new(rect.Right, rect.Top);
-        Point bBR = new(rect.Right, rect.Bottom - dy);
-        Point bBL = new(rect.Left + dx, rect.Bottom - dy);
+        Point dbTL = new(rect.Left + dx, rect.Top);
+        Point dbTR = new(rect.Right, rect.Top);
+        Point dbBR = new(rect.Right, rect.Bottom - dy);
+        Point dbBL = new(rect.Left + dx, rect.Bottom - dy);
 
-        using var ctx = sg.Open();
         // 前面实线框
-        ctx.BeginFigure(fTL, false, true);
-        ctx.LineTo(fTR, true, true);
-        ctx.LineTo(fBR, true, true);
-        ctx.LineTo(fBL, true, true);
+        ctx.BeginFigure(dfTL, false, true);
+        ctx.LineTo(dfTR, true, true);
+        ctx.LineTo(dfBR, true, true);
+        ctx.LineTo(dfBL, true, true);
 
         // 顶面与右侧面可见实线
-        ctx.BeginFigure(fTL, false, false);
-        ctx.LineTo(bTL, true, true);
-        ctx.LineTo(bTR, true, true);
-        ctx.LineTo(fTR, true, true);
+        ctx.BeginFigure(dfTL, false, false);
+        ctx.LineTo(dbTL, true, true);
+        ctx.LineTo(dbTR, true, true);
+        ctx.LineTo(dfTR, true, true);
 
-        ctx.BeginFigure(bTR, false, false);
-        ctx.LineTo(bBR, true, true);
-        ctx.LineTo(fBR, true, true);
+        ctx.BeginFigure(dbTR, false, false);
+        ctx.LineTo(dbBR, true, true);
+        ctx.LineTo(dfBR, true, true);
 
         // 背面三条隐藏棱（虚线）
-        double gap = dashLen * 0.72;
-        AddDashedLine(ctx, bTL, bBL, dashLen, gap);
-        AddDashedLine(ctx, bBL, fBL, dashLen, gap);
-        AddDashedLine(ctx, bBL, bBR, dashLen, gap);
+        AddDashedLine(ctx, dbTL, dbBL, dashLen, gap);
+        AddDashedLine(ctx, dbBL, dfBL, dashLen, gap);
+        AddDashedLine(ctx, dbBL, dbBR, dashLen, gap);
 
         return sg;
     }
@@ -3596,6 +3674,13 @@ public static class SeewoStrokeAlgorithm
         stroke.ShapeStart = matrix.Transform(stroke.ShapeStart);
         stroke.ShapeEnd = matrix.Transform(stroke.ShapeEnd);
         stroke.RecognizedCenter = matrix.Transform(stroke.RecognizedCenter);
+        if (stroke.ShapeMode == ToolMode.ShapeCuboid && stroke.HasCustomCuboidDepth)
+        {
+            var depthVec = new Vector(stroke.CuboidDepthX, stroke.CuboidDepthY);
+            var transformed = matrix.Transform(depthVec);
+            stroke.CuboidDepthX = transformed.X;
+            stroke.CuboidDepthY = transformed.Y;
+        }
 
         if (stroke.CustomPathPoints != null)
         {
@@ -3652,6 +3737,9 @@ public static class SeewoStrokeAlgorithm
             FunctionExpression = src.FunctionExpression,
             AxesOriginRatioX = src.AxesOriginRatioX,
             AxesOriginRatioY = src.AxesOriginRatioY,
+            HasCustomCuboidDepth = src.HasCustomCuboidDepth,
+            CuboidDepthX = src.CuboidDepthX,
+            CuboidDepthY = src.CuboidDepthY,
             AxesXMin = src.AxesXMin,
             AxesXMax = src.AxesXMax,
             AxesYMin = src.AxesYMin,

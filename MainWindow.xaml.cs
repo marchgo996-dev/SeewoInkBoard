@@ -1423,15 +1423,17 @@ public partial class MainWindow : Window
         _popoverAnimGen[popover] = gen;
 
         popover.BeginAnimation(OpacityProperty, null);
+        popover.RenderTransformOrigin = new Point(0.5, 1.0);
         popover.Visibility = Visibility.Visible;
         popover.Opacity = 0;
         RealignDockImmediate();
         RealignDockAfterLayout();
 
-        var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
+        var backEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.32 };
+        var fadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(165))
         {
-            EasingFunction = ease,
+            EasingFunction = fadeEase,
             FillBehavior = FillBehavior.Stop
         };
         fade.Completed += (_, _) =>
@@ -1444,31 +1446,36 @@ public partial class MainWindow : Window
         if (popover.RenderTransform is not TransformGroup tg || tg.Children.Count < 2)
         {
             tg = new TransformGroup();
-            tg.Children.Add(new ScaleTransform(0.96, 0.96));
-            tg.Children.Add(new TranslateTransform(0, 10));
+            tg.Children.Add(new ScaleTransform(1.0, 1.0));
+            tg.Children.Add(new TranslateTransform(0, 0));
             popover.RenderTransform = tg;
         }
 
         if (tg.Children[0] is ScaleTransform st)
         {
-            var scaleAnim = new DoubleAnimation(0.96, 1.0, TimeSpan.FromMilliseconds(175))
-            {
-                EasingFunction = ease,
-                FillBehavior = FillBehavior.Stop
-            };
             st.ScaleX = 1.0;
             st.ScaleY = 1.0;
-            st.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnim);
-            st.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnim);
+            var scaleXAnim = new DoubleAnimation(0.90, 1.0, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = backEase,
+                FillBehavior = FillBehavior.Stop
+            };
+            var scaleYAnim = new DoubleAnimation(0.84, 1.0, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = backEase,
+                FillBehavior = FillBehavior.Stop
+            };
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, scaleXAnim);
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, scaleYAnim);
         }
         if (tg.Children[1] is TranslateTransform tt)
         {
-            var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(175))
+            tt.Y = 0;
+            var slide = new DoubleAnimation(18, 0, TimeSpan.FromMilliseconds(240))
             {
-                EasingFunction = ease,
+                EasingFunction = backEase,
                 FillBehavior = FillBehavior.Stop
             };
-            tt.Y = 0;
             tt.BeginAnimation(TranslateTransform.YProperty, slide);
         }
     }
@@ -1507,19 +1514,36 @@ public partial class MainWindow : Window
             return;
         }
 
-        var fade = new DoubleAnimation(popover.Opacity, 0, TimeSpan.FromMilliseconds(130))
+        popover.RenderTransformOrigin = new Point(0.5, 1.0);
+        var retractEase = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(popover.Opacity, 0, TimeSpan.FromMilliseconds(145))
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            EasingFunction = retractEase,
+            FillBehavior = FillBehavior.Stop
         };
         fade.Completed += (_, _) =>
         {
             if (_popoverAnimGen.TryGetValue(popover, out int cur) && cur == gen)
             {
+                popover.Opacity = 1;
                 popover.Visibility = Visibility.Collapsed;
                 RealignDockAfterLayout();
             }
         };
         popover.BeginAnimation(OpacityProperty, fade);
+
+        if (popover.RenderTransform is TransformGroup tg && tg.Children.Count >= 2)
+        {
+            if (tg.Children[0] is ScaleTransform st)
+            {
+                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.92, TimeSpan.FromMilliseconds(145)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
+                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.84, TimeSpan.FromMilliseconds(145)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
+            }
+            if (tg.Children[1] is TranslateTransform tt)
+            {
+                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 16, TimeSpan.FromMilliseconds(145)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
+            }
+        }
     }
 
     private void RealignDockImmediate()
@@ -2866,10 +2890,13 @@ public partial class MainWindow : Window
             DockContainer.Visibility = Visibility.Collapsed;
             PositionFloatingBallOnEdge();
             FloatingBall.Visibility = Visibility.Visible;
-            var pop = new DoubleAnimation(0.72, 1.0, TimeSpan.FromMilliseconds(200))
+            var pop = new DoubleAnimation(0.66, 1.0, TimeSpan.FromMilliseconds(260))
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.42 },
+                FillBehavior = FillBehavior.Stop
             };
+            BallScale.ScaleX = 1.0;
+            BallScale.ScaleY = 1.0;
             BallScale.BeginAnimation(ScaleTransform.ScaleXProperty, pop);
             BallScale.BeginAnimation(ScaleTransform.ScaleYProperty, pop);
         };
@@ -3052,12 +3079,17 @@ public partial class MainWindow : Window
         double targetScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         DockScale.ScaleX = targetScale;
         DockScale.ScaleY = targetScale;
-        var grow = new DoubleAnimation(targetScale * 0.88, targetScale, TimeSpan.FromMilliseconds(220))
+        var grow = new DoubleAnimation(targetScale * 0.84, targetScale, TimeSpan.FromMilliseconds(250))
+        {
+            EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.36 },
+            FillBehavior = FillBehavior.Stop
+        };
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(190))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
             FillBehavior = FillBehavior.Stop
         };
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200));
+        DockContainer.Opacity = 1;
         DockScale.BeginAnimation(ScaleTransform.ScaleXProperty, grow);
         DockScale.BeginAnimation(ScaleTransform.ScaleYProperty, grow);
         DockContainer.BeginAnimation(OpacityProperty, fade);
@@ -3365,9 +3397,9 @@ public partial class MainWindow : Window
         double targetWidth = DockCapsule1.DesiredSize.Width;
         if (oldWidth > 1.0 && targetWidth > 1.0 && Math.Abs(oldWidth - targetWidth) > 2.0)
         {
-            var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+            var ease = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.26 };
             DockCapsule1.ClipToBounds = true;
-            var widthAnim = new DoubleAnimation(oldWidth, targetWidth, TimeSpan.FromMilliseconds(240))
+            var widthAnim = new DoubleAnimation(oldWidth, targetWidth, TimeSpan.FromMilliseconds(260))
             {
                 EasingFunction = ease,
                 FillBehavior = FillBehavior.HoldEnd
@@ -3384,16 +3416,11 @@ public partial class MainWindow : Window
 
         if (!_isDockCompactMode && DockCapsule2.Visibility == Visibility.Visible)
         {
-            var fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
-                FillBehavior = FillBehavior.Stop
-            };
-            DockCapsule2.BeginAnimation(OpacityProperty, fade);
+            WindowMotionHelper.AnimateExtendIn(DockCapsule2, fromX: -14.0, fromY: 0.0, fromScaleX: 0.90, fromScaleY: 0.94, durationMs: 250, backAmplitude: 0.30);
         }
 
-        var pulseEase = new QuarticEase { EasingMode = EasingMode.EaseOut };
-        var pulse = new DoubleAnimation(targetScale * 0.94, targetScale, TimeSpan.FromMilliseconds(200))
+        var pulseEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.28 };
+        var pulse = new DoubleAnimation(targetScale * 0.93, targetScale, TimeSpan.FromMilliseconds(230))
         {
             EasingFunction = pulseEase,
             FillBehavior = FillBehavior.Stop
@@ -3508,6 +3535,10 @@ public partial class MainWindow : Window
             else if (InkCanvas.HasPendingThreePointCircle)
             {
                 InkCanvas.CancelThreePointCircle();
+            }
+            else if (InkCanvas.HasPendingCuboid)
+            {
+                InkCanvas.CancelPendingCuboid();
             }
             else if (InkCanvas.IsReplayingInk)
             {

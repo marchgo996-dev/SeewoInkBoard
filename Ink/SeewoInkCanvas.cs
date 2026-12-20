@@ -258,7 +258,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private bool IsAnyInputActive =>
         _isDrawing || _isErasing || _isLaserDotActive || _isLassoSelecting || _isDraggingSelection ||
-        _activeLassoHandle != LassoHandle.None || _activeShapeControlIndex >= 0;
+        _activeLassoHandle != LassoHandle.None || _activeShapeControlIndex >= 0 ||
+        _isDraggingAxesRay || _isDraggingThreePointCircle || _isDraggingCuboidDepth;
 
     public bool IsActiveInking => IsAnyInputActive;
     public bool IsRectLasso { get; set; }
@@ -538,18 +539,29 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private Point _lastCommittedStrokeEndPos;
     private readonly HashSet<int> _concurrentTouchStrokeIds = new();
     private readonly List<Point> _threePointCirclePts = new(3);
+    private bool _isDraggingThreePointCircle;
+    private Point _threePointDragStart;
+    private Point _threePointDragCurrent;
     private Point? _axesClickOrigin;
     private double? _axesHalfRight;
     private double? _axesHalfLeft;
     private double? _axesHalfTop;
     private double? _axesHalfBottom;
     private int _axesClickCount;
+    private bool _isDraggingAxesRay;
+    private Point _axesDragStartPos;
+    private Point _axesCurrentDragPos;
+    private InkStrokeData? _pendingCuboidStroke;
+    private bool _isDraggingCuboidDepth;
+    private Point _cuboidDepthDragStart;
 
     public bool HasPendingThreePointCircle => _threePointCirclePts.Count > 0;
     public bool HasPendingAxesClicks => _axesClickOrigin.HasValue;
+    public bool HasPendingCuboid => _pendingCuboidStroke != null;
 
     public void CancelThreePointCircle()
     {
+        _isDraggingThreePointCircle = false;
         if (_threePointCirclePts.Count > 0)
         {
             _threePointCirclePts.Clear();
@@ -559,11 +571,24 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void CancelAxesClicks()
     {
+        _isDraggingAxesRay = false;
         if (_axesClickOrigin.HasValue)
         {
             _axesClickOrigin = null;
             _axesHalfRight = _axesHalfLeft = _axesHalfTop = _axesHalfBottom = null;
             _axesClickCount = 0;
+            ClearVisual(_overlayLayer);
+        }
+    }
+
+    public void CancelPendingCuboid()
+    {
+        _isDraggingCuboidDepth = false;
+        if (_pendingCuboidStroke != null)
+        {
+            _pendingCuboidStroke = null;
+            _activeStroke = null;
+            ClearVisual(_activeLayer);
             ClearVisual(_overlayLayer);
         }
     }
@@ -583,6 +608,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     CancelThreePointCircle();
                 if (value != ToolMode.ShapeAxes)
                     CancelAxesClicks();
+                if (value != ToolMode.ShapeCuboid)
+                    CancelPendingCuboid();
             }
         }
     }
@@ -2432,9 +2459,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         double pressure = Settings.EnableDrawingTabletSupport && pts.Count > 0 ? pts[0].PressureFactor : 0.5;
         BeginInput(SnapAndToLogical(rawScreen, true), pressure);
-        // 三点圆 / 五点坐标系均为逐点点击工具：每次落笔只记录一个点，不捕获/不保持持续输入
-        if (ToolMode is not (ToolMode.ShapeThreePointCircle or ToolMode.ShapeAxes))
-            CaptureStylus();
+        CaptureStylus();
         e.Handled = true;
     }
 
@@ -2599,15 +2624,6 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         Point clickPos = SnapAndToLogical(e.GetPosition(this), true);
-        if (ToolMode is ToolMode.ShapeThreePointCircle or ToolMode.ShapeAxes)
-        {
-            // 逐点点击：每次按下只落一个点并立即结束本次输入，不调用 CaptureMouse，不进入连续笔迹状态。
-            BeginInput(clickPos, 0.5);
-            if (IsMouseCaptured)
-                ReleaseMouseCapture();
-            e.Handled = true;
-            return;
-        }
         BeginInput(clickPos, 0.5);
         CaptureMouse();
         e.Handled = true;
@@ -2984,11 +3000,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
             return;
         }
 
-        // 三点画圆：依次点击 3 个点确定唯一外接圆
+        // 触屏友好坐标系：第 1 次按下定原点 O，向 4 个方向拖出半轴（也兼容点击定轴长）
         if (ToolMode == ToolMode.ShapeAxes)
         {
             Point snapped = SnapToExistingShapeVertex(pos, null, out _);
-            double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+            _isDraggingAxesRay = true;
+            _axesDragStartPos = snapped;
+            _axesCurrentDragPos = snapped;
 
             if (!_axesClickOrigin.HasValue)
             {
@@ -2996,115 +3014,52 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _axesHalfRight = _axesHalfLeft = _axesHalfTop = _axesHalfBottom = null;
                 _axesClickCount = 0;
                 RenderAxesClickOverlay(snapped);
-                StatusToastRequested?.Invoke(this, "已定原点 O · 请再点 4 下定 x正 / x负 / y正 / y负 轴长（Esc 取消）");
+                StatusToastRequested?.Invoke(this, "已定原点 O · 从原点向四个方向拖出坐标轴（也支持点击，Esc 取消）");
                 return;
             }
 
-            Point origin = _axesClickOrigin.Value;
-            double dx = snapped.X - origin.X;
-            double dy = snapped.Y - origin.Y;
-            double minHalf = Math.Max(32.0 / zoom, 24.0);
-            if (Math.Abs(dx) >= Math.Abs(dy))
-            {
-                if (dx >= 0) _axesHalfRight = Math.Max(minHalf, dx);
-                else _axesHalfLeft = Math.Max(minHalf, -dx);
-            }
-            else
-            {
-                if (dy < 0) _axesHalfTop = Math.Max(minHalf, -dy);
-                else _axesHalfBottom = Math.Max(minHalf, dy);
-            }
-
-            _axesClickCount++;
-            if (_axesClickCount < 4)
-            {
-                RenderAxesClickOverlay(snapped);
-                StatusToastRequested?.Invoke(this, $"已定 {_axesClickCount}/4 条半轴 · 请继续点击剩余 {4 - _axesClickCount} 下");
-                return;
-            }
-
-            double sum = 0;
-            int cnt = 0;
-            if (_axesHalfLeft.HasValue) { sum += _axesHalfLeft.Value; cnt++; }
-            if (_axesHalfRight.HasValue) { sum += _axesHalfRight.Value; cnt++; }
-            if (_axesHalfTop.HasValue) { sum += _axesHalfTop.Value; cnt++; }
-            if (_axesHalfBottom.HasValue) { sum += _axesHalfBottom.Value; cnt++; }
-            double fallback = Math.Max(60.0 / zoom, cnt > 0 ? sum / cnt : 120.0 / zoom);
-
-            double l = _axesHalfLeft ?? _axesHalfRight ?? fallback;
-            double r = _axesHalfRight ?? _axesHalfLeft ?? fallback;
-            double t = _axesHalfTop ?? _axesHalfBottom ?? fallback;
-            double b = _axesHalfBottom ?? _axesHalfTop ?? fallback;
-
-            _axesClickOrigin = null;
-            _axesHalfRight = _axesHalfLeft = _axesHalfTop = _axesHalfBottom = null;
-            _axesClickCount = 0;
-            ClearVisual(_overlayLayer);
-
-            Rect rect = new(origin.X - l, origin.Y - t, l + r, t + b);
-            var axesStroke = new InkStrokeData
-            {
-                Color = PenColor,
-                BaseThickness = GetEffectivePenThickness(),
-                PenStyle = PenStyle.Ballpoint,
-                ShapeMode = ToolMode.ShapeAxes,
-                ShapeStart = rect.TopLeft,
-                ShapeEnd = rect.BottomRight,
-                AxesOriginRatioX = l / Math.Max(1.0, l + r),
-                AxesOriginRatioY = t / Math.Max(1.0, t + b),
-                ShowCircleCenterO = true,
-                ShowAxesPositiveDirection = true,
-                AxesTickMode = AxesTickMode.UnitAndKey,
-                AxesPxPerUnit = Math.Clamp(Math.Min(l + r, t + b) / 10.0, 24.0, 64.0),
-                CurveConfig = Settings.Brush.Clone(),
-                IsFinalized = true
-            };
-            SeewoStrokeAlgorithm.RebuildShapeGeometry(axesStroke);
-            CurrentPage.SaveUndoSnapshot();
-            CurrentPage.Strokes.Add(axesStroke);
-            RenderCommittedLayer();
-            StateChanged?.Invoke(this, EventArgs.Empty);
-            StatusToastRequested?.Invoke(this, "坐标系已生成（原点 O 与四向轴长已锁定）");
+            RenderAxesClickOverlay(snapped);
             return;
         }
 
+        // 三点画圆：点第 1 点后，按住第 2 点向第 3 点拖动实时预览并松手成圆（也兼容三下点击）
         if (ToolMode == ToolMode.ShapeThreePointCircle)
         {
             Point snapped = SnapToExistingShapeVertex(pos, null, out _);
-            _threePointCirclePts.Add(snapped);
-            if (_threePointCirclePts.Count < 3)
+            if (_threePointCirclePts.Count == 0)
             {
+                _threePointCirclePts.Add(snapped);
+                RenderThreePointCircleOverlay(snapped);
+                StatusToastRequested?.Invoke(this, "三点圆：已定第 1 点 · 按住第 2 点向第 3 点拖动（Esc 取消）");
+                return;
+            }
+
+            if (_threePointCirclePts.Count == 1)
+            {
+                _threePointCirclePts.Add(snapped);
+                _isDraggingThreePointCircle = true;
+                _threePointDragStart = snapped;
+                _threePointDragCurrent = snapped;
                 RenderThreePointCircleOverlay(snapped);
                 return;
             }
 
+            // 兼容：若用户第 2 下是轻点而非拖动，则第 3 下直接成圆
             Point p1 = _threePointCirclePts[0];
             Point p2 = _threePointCirclePts[1];
-            Point p3 = _threePointCirclePts[2];
             _threePointCirclePts.Clear();
             ClearVisual(_overlayLayer);
+            TryCommitThreePointCircle(p1, p2, snapped);
+            return;
+        }
 
-            if (!SeewoStrokeAlgorithm.TryComputeCircumcircle(p1, p2, p3, out Point center, out double radius))
-            {
-                StatusToastRequested?.Invoke(this, "三点共线或过于接近，无法确定圆");
-                return;
-            }
-
-            var circle = new InkStrokeData
-            {
-                Color = PenColor,
-                BaseThickness = GetEffectivePenThickness(),
-                PenStyle = PenStyle.Ballpoint,
-                ShapeMode = ToolMode.ShapeEllipse,
-                HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
-                CurveConfig = Settings.Brush.Clone(),
-                ShapeStart = new Point(center.X - radius, center.Y - radius),
-                ShapeEnd = new Point(center.X + radius, center.Y + radius),
-                IsRecognizedPerfectCircle = true,
-                ShowCircleCenterO = true
-            };
-            SeewoStrokeAlgorithm.RebuildShapeGeometry(circle);
-            CommitCompletedStroke(circle, wasMultiTouchConcurrent: false);
+        // 长方体两步绘制：第二步按住滑动确定立体深度/宽度向量
+        if (ToolMode == ToolMode.ShapeCuboid && _pendingCuboidStroke != null)
+        {
+            _isDraggingCuboidDepth = true;
+            _cuboidDepthDragStart = pos;
+            _activeStroke = _pendingCuboidStroke;
+            RenderCuboidPendingOverlay(_pendingCuboidStroke, pos);
             return;
         }
 
@@ -3123,7 +3078,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
             EnableDwellTaperShorten = Settings.EnableDwellTaperShorten,
             DwellTaperSensitivity = Settings.DwellTaperSensitivity,
             ShapeStart = pos,
-            ShapeEnd = pos
+            ShapeEnd = pos,
+            HasCustomCuboidDepth = ToolMode == ToolMode.ShapeCuboid
         };
 
         if (_activeStroke.IsShape)
@@ -3180,6 +3136,31 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void ContinueInput(Point pos, double pressure)
     {
+        if (_isDraggingAxesRay && _axesClickOrigin.HasValue)
+        {
+            _axesCurrentDragPos = SnapToExistingShapeVertex(pos, null, out _);
+            RenderAxesClickOverlay(_axesCurrentDragPos);
+            return;
+        }
+
+        if (_isDraggingThreePointCircle && _threePointCirclePts.Count == 2)
+        {
+            _threePointDragCurrent = SnapToExistingShapeVertex(pos, null, out _);
+            RenderThreePointCircleOverlay(_threePointDragCurrent);
+            return;
+        }
+
+        if (_isDraggingCuboidDepth && _pendingCuboidStroke != null)
+        {
+            _pendingCuboidStroke.CuboidDepthX = pos.X - _cuboidDepthDragStart.X;
+            _pendingCuboidStroke.CuboidDepthY = pos.Y - _cuboidDepthDragStart.Y;
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(_pendingCuboidStroke);
+            using (var dc = _activeLayer.RenderOpen())
+                DrawStroke(dc, _pendingCuboidStroke, 1.0);
+            RenderCuboidPendingOverlay(_pendingCuboidStroke, pos);
+            return;
+        }
+
         if (_activeShapeControlIndex >= 0 && SingleSelectedShape is { } editShape)
         {
             if (!_lassoTransformSavedUndo)
@@ -3454,6 +3435,105 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _holdShapeTimer.Stop();
         GeometryTools?.ClearSnapFeedback();
 
+        if (_isDraggingAxesRay)
+        {
+            _isDraggingAxesRay = false;
+            if (!_axesClickOrigin.HasValue)
+                return;
+
+            double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+            Point origin = _axesClickOrigin.Value;
+            double minDrag = 16.0 / zoom;
+            double dragDist = Distance(_axesDragStartPos, _axesCurrentDragPos);
+            double distFromOrigin = Distance(origin, _axesCurrentDragPos);
+
+            // 第 1 次轻点仅定住原点 O
+            if (_axesClickCount == 0 && dragDist < minDrag && distFromOrigin < minDrag)
+            {
+                RenderAxesClickOverlay(origin);
+                return;
+            }
+
+            double dx = _axesCurrentDragPos.X - origin.X;
+            double dy = _axesCurrentDragPos.Y - origin.Y;
+            if (Math.Abs(dx) < minDrag && Math.Abs(dy) < minDrag)
+            {
+                dx = _axesCurrentDragPos.X - _axesDragStartPos.X;
+                dy = _axesCurrentDragPos.Y - _axesDragStartPos.Y;
+            }
+
+            double minHalf = Math.Max(32.0 / zoom, 24.0);
+            if (Math.Abs(dx) >= Math.Abs(dy))
+            {
+                if (dx >= 0) _axesHalfRight = Math.Max(minHalf, Math.Abs(dx));
+                else _axesHalfLeft = Math.Max(minHalf, Math.Abs(dx));
+            }
+            else
+            {
+                if (dy < 0) _axesHalfTop = Math.Max(minHalf, Math.Abs(dy));
+                else _axesHalfBottom = Math.Max(minHalf, Math.Abs(dy));
+            }
+
+            _axesClickCount++;
+            int filledCount = (_axesHalfRight.HasValue ? 1 : 0) +
+                              (_axesHalfLeft.HasValue ? 1 : 0) +
+                              (_axesHalfTop.HasValue ? 1 : 0) +
+                              (_axesHalfBottom.HasValue ? 1 : 0);
+            if (filledCount < 4 && _axesClickCount < 4)
+            {
+                RenderAxesClickOverlay(origin);
+                StatusToastRequested?.Invoke(this, $"已定 {filledCount}/4 条半轴 · 请继续从原点拖出其余方向");
+                return;
+            }
+
+            CommitAxesFromOrigin(origin, zoom);
+            return;
+        }
+
+        if (_isDraggingThreePointCircle)
+        {
+            _isDraggingThreePointCircle = false;
+            double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+            if (_threePointCirclePts.Count == 2 && Distance(_threePointDragStart, _threePointDragCurrent) >= 10.0 / zoom)
+            {
+                Point p1 = _threePointCirclePts[0];
+                Point p2 = _threePointCirclePts[1];
+                Point p3 = _threePointDragCurrent;
+                _threePointCirclePts.Clear();
+                ClearVisual(_overlayLayer);
+                TryCommitThreePointCircle(p1, p2, p3);
+                return;
+            }
+
+            if (_threePointCirclePts.Count == 2)
+                StatusToastRequested?.Invoke(this, "三点圆：已定第 2 点 · 拖动或点击第 3 点确定圆");
+            return;
+        }
+
+        if (_isDraggingCuboidDepth)
+        {
+            _isDraggingCuboidDepth = false;
+            var cuboid = _pendingCuboidStroke;
+            _pendingCuboidStroke = null;
+            _activeStroke = null;
+            ClearVisual(_activeLayer);
+            ClearVisual(_overlayLayer);
+            if (cuboid == null)
+                return;
+
+            double depthLen = Math.Sqrt(cuboid.CuboidDepthX * cuboid.CuboidDepthX + cuboid.CuboidDepthY * cuboid.CuboidDepthY);
+            if (depthLen < 6.0)
+            {
+                Rect r = new(cuboid.ShapeStart, cuboid.ShapeEnd);
+                cuboid.CuboidDepthX = Math.Min(r.Width * 0.30, 80.0);
+                cuboid.CuboidDepthY = -Math.Min(r.Height * 0.24, 64.0);
+            }
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(cuboid);
+            CommitCompletedStroke(cuboid, wasMultiTouchConcurrent: false);
+            StatusToastRequested?.Invoke(this, "长方体已生成");
+            return;
+        }
+
         if (_activeShapeControlIndex >= 0)
         {
             _activeShapeControlIndex = -1;
@@ -3652,6 +3732,25 @@ public sealed class SeewoInkCanvas : FrameworkElement
             finished.EndDwellMs = Math.Max(0, _clock.Elapsed.TotalMilliseconds - finished.RawPoints[^1].TimestampMs);
         if (finished.PenStyle != PenStyle.Laser)
             ClearVisual(_activeLayer);
+
+        // 长方体两步绘制第一步：松手锁定正面矩形，提示第二步滑动定立体深度/宽度
+        if (finished.ShapeMode == ToolMode.ShapeCuboid && finished.HasCustomCuboidDepth && _pendingCuboidStroke == null)
+        {
+            Rect r = new(finished.ShapeStart, finished.ShapeEnd);
+            if (r.Width < 6.0 || r.Height < 6.0)
+                return;
+            finished.ShapeStart = r.TopLeft;
+            finished.ShapeEnd = r.BottomRight;
+            finished.CuboidDepthX = 0;
+            finished.CuboidDepthY = 0;
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(finished);
+            _pendingCuboidStroke = finished;
+            using (var dc = _activeLayer.RenderOpen())
+                DrawStroke(dc, finished, 1.0);
+            RenderCuboidPendingOverlay(finished, null);
+            StatusToastRequested?.Invoke(this, "已定长方体正面 · 第二下滑动确定立体深度/宽度（Esc 取消）");
+            return;
+        }
 
         // 智能图形画笔模式：松手时若尚未触发停顿识别，再尝试一次自动识别
         if (ToolMode == ToolMode.AutoShape && !finished.IsShape)
@@ -3862,6 +3961,99 @@ public sealed class SeewoInkCanvas : FrameworkElement
         dc.DrawLine(dashPen, center, edge);
         dc.DrawEllipse(_lassoAccentBrush, null, center, 4.2 / zoom, 4.2 / zoom);
         dc.DrawEllipse(_lassoAccentBrush, null, edge, 3.2 / zoom, 3.2 / zoom);
+    }
+
+    private void CommitAxesFromOrigin(Point origin, double zoom)
+    {
+        double sum = 0;
+        int cnt = 0;
+        if (_axesHalfLeft.HasValue) { sum += _axesHalfLeft.Value; cnt++; }
+        if (_axesHalfRight.HasValue) { sum += _axesHalfRight.Value; cnt++; }
+        if (_axesHalfTop.HasValue) { sum += _axesHalfTop.Value; cnt++; }
+        if (_axesHalfBottom.HasValue) { sum += _axesHalfBottom.Value; cnt++; }
+        double fallback = Math.Max(60.0 / zoom, cnt > 0 ? sum / cnt : 120.0 / zoom);
+
+        double l = _axesHalfLeft ?? _axesHalfRight ?? fallback;
+        double r = _axesHalfRight ?? _axesHalfLeft ?? fallback;
+        double t = _axesHalfTop ?? _axesHalfBottom ?? fallback;
+        double b = _axesHalfBottom ?? _axesHalfTop ?? fallback;
+
+        _axesClickOrigin = null;
+        _axesHalfRight = _axesHalfLeft = _axesHalfTop = _axesHalfBottom = null;
+        _axesClickCount = 0;
+        ClearVisual(_overlayLayer);
+
+        Rect rect = new(origin.X - l, origin.Y - t, l + r, t + b);
+        var axesStroke = new InkStrokeData
+        {
+            Color = PenColor,
+            BaseThickness = GetEffectivePenThickness(),
+            PenStyle = PenStyle.Ballpoint,
+            ShapeMode = ToolMode.ShapeAxes,
+            ShapeStart = rect.TopLeft,
+            ShapeEnd = rect.BottomRight,
+            AxesOriginRatioX = l / Math.Max(1.0, l + r),
+            AxesOriginRatioY = t / Math.Max(1.0, t + b),
+            ShowCircleCenterO = true,
+            ShowAxesPositiveDirection = true,
+            AxesTickMode = AxesTickMode.UnitAndKey,
+            AxesPxPerUnit = Math.Clamp(Math.Min(l + r, t + b) / 10.0, 24.0, 64.0),
+            CurveConfig = Settings.Brush.Clone(),
+            IsFinalized = true
+        };
+        SeewoStrokeAlgorithm.RebuildShapeGeometry(axesStroke);
+        CurrentPage.SaveUndoSnapshot();
+        CurrentPage.Strokes.Add(axesStroke);
+        RenderCommittedLayer();
+        StateChanged?.Invoke(this, EventArgs.Empty);
+        StatusToastRequested?.Invoke(this, "坐标系已生成（原点 O 与四向轴长已锁定）");
+    }
+
+    private void TryCommitThreePointCircle(Point p1, Point p2, Point p3)
+    {
+        if (!SeewoStrokeAlgorithm.TryComputeCircumcircle(p1, p2, p3, out Point center, out double radius))
+        {
+            StatusToastRequested?.Invoke(this, "三点共线或过于接近，无法确定圆");
+            return;
+        }
+
+        var circle = new InkStrokeData
+        {
+            Color = PenColor,
+            BaseThickness = GetEffectivePenThickness(),
+            PenStyle = PenStyle.Ballpoint,
+            ShapeMode = ToolMode.ShapeEllipse,
+            HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
+            CurveConfig = Settings.Brush.Clone(),
+            ShapeStart = new Point(center.X - radius, center.Y - radius),
+            ShapeEnd = new Point(center.X + radius, center.Y + radius),
+            IsRecognizedPerfectCircle = true,
+            ShowCircleCenterO = true
+        };
+        SeewoStrokeAlgorithm.RebuildShapeGeometry(circle);
+        CommitCompletedStroke(circle, wasMultiTouchConcurrent: false);
+    }
+
+    private void RenderCuboidPendingOverlay(InkStrokeData cuboid, Point? dragPos)
+    {
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        Rect r = new(cuboid.ShapeStart, cuboid.ShapeEnd);
+        using var dc = _overlayLayer.RenderOpen();
+
+        Point[] corners = [r.TopLeft, r.TopRight, r.BottomRight, r.BottomLeft];
+        foreach (var c in corners)
+            dc.DrawEllipse(_lassoAccentBrush, _lassoHandlePen, c, 4.4 / zoom, 4.4 / zoom);
+
+        if (dragPos.HasValue)
+        {
+            var dashPen = new Pen(_lassoAccentBrush, 1.5 / zoom)
+            {
+                DashStyle = new DashStyle(new[] { 6.0, 4.0 }, 0)
+            };
+            dashPen.Freeze();
+            dc.DrawLine(dashPen, _cuboidDepthDragStart, dragPos.Value);
+            dc.DrawEllipse(_lassoAccentBrush, null, dragPos.Value, 3.8 / zoom, 3.8 / zoom);
+        }
     }
 
     private void RenderThreePointCircleOverlay(Point cursorPos)
@@ -5522,58 +5714,95 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         double r = Math.Max(3.0, (active || isPalm) ? _activeEraserRadius : (Settings.EraserRadius / z));
 
-        // 希沃风圆角长方形板擦（自动适配当前主题色与深浅底板）
+        // 希沃风磨砂圆角长方形板擦（自动适配当前主题色与深浅底板）
         if (Settings.EraserShape == EraserShape.Rectangle && !isPalm)
         {
-            double w = r * 1.45;
-            double h = r * 2.15;
-            double cr = Math.Clamp(Math.Min(w, h) * 0.22, 3.0, 14.0);
+            double w = r * 1.42;
+            double h = r * 2.04;
+            double cr = Math.Clamp(Math.Min(w, h) * 0.26, 4.0, 14.0);
             var bodyRect = new Rect(pos.X - w * 0.5, pos.Y - h * 0.5, w, h);
 
             Color panelColor = TryFindResource("PanelBgBrush") is SolidColorBrush pb ? pb.Color : Color.FromRgb(250, 251, 253);
             Color accentColor = TryFindResource("AccentBrush") is SolidColorBrush ab ? ab.Color : Color.FromRgb(59, 130, 246);
             Color borderColor = TryFindResource("DockBorderBrush") is SolidColorBrush bb ? bb.Color : Color.FromRgb(180, 190, 205);
-            Color mutedColor = TryFindResource("TextMutedBrush") is SolidColorBrush mb ? mb.Color : Color.FromRgb(120, 130, 145);
+            bool isDark = (0.299 * panelColor.R + 0.587 * panelColor.G + 0.114 * panelColor.B) < 128.0;
 
-            // 1. 柔和投影
-            var shadowRect = new Rect(bodyRect.X + 1.5 / z, bodyRect.Y + 2.5 / z, w, h);
-            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(46, 0, 0, 0)), null, shadowRect, cr, cr);
+            // 1. 双层柔和弥散阴影
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(24, 0, 0, 0)), null,
+                new Rect(bodyRect.X, bodyRect.Y + 3.0 / z, w, h), cr, cr);
+            dc.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(34, 0, 0, 0)), null,
+                new Rect(bodyRect.X, bodyRect.Y + 1.2 / z, w, h), cr, cr);
 
-            // 2. 主体圆角板擦
-            byte bodyA = (byte)(active ? 236 : 196);
-            var bodyFill = new SolidColorBrush(Color.FromArgb(bodyA, panelColor.R, panelColor.G, panelColor.B));
-            dc.DrawRoundedRectangle(bodyFill, null, bodyRect, cr, cr);
+            // 2. 磨砂竖向渐变主体
+            byte bodyA = (byte)(active ? 242 : 210);
+            var bodyBrush = new LinearGradientBrush
+            {
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(0, 1)
+            };
+            if (isDark)
+            {
+                bodyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(bodyA, 59, 72, 92), 0.0));
+                bodyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(bodyA, 41, 52, 71), 0.52));
+                bodyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(bodyA, 29, 37, 52), 1.0));
+            }
+            else
+            {
+                bodyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(bodyA, 250, 252, 255), 0.0));
+                bodyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(bodyA, 238, 242, 247), 0.52));
+                bodyBrush.GradientStops.Add(new GradientStop(Color.FromArgb(bodyA, 226, 232, 240), 1.0));
+            }
+            dc.DrawRoundedRectangle(bodyBrush, null, bodyRect, cr, cr);
 
-            // 3. 顶部主题色握柄区（裁剪到圆角矩形内）
+            // 3. 内部高光、毛毡擦面与居中胶囊握槽（裁剪到圆角矩形内）
             var clipGeo = new RectangleGeometry(bodyRect, cr, cr);
             dc.PushClip(clipGeo);
-            double capH = h * 0.36;
-            byte capA = (byte)(active ? 222 : 165);
-            var capFill = new SolidColorBrush(Color.FromArgb(capA, accentColor.R, accentColor.G, accentColor.B));
-            dc.DrawRectangle(capFill, null, new Rect(bodyRect.X, bodyRect.Y, w, capH));
-            var divPen = new Pen(new SolidColorBrush(Color.FromArgb(90, borderColor.R, borderColor.G, borderColor.B)), 1.0 / z);
-            dc.DrawLine(divPen, new Point(bodyRect.X, bodyRect.Y + capH), new Point(bodyRect.Right, bodyRect.Y + capH));
 
-            // 4. 下部擦面细微纹理防滑线
-            if (w > 18.0)
+            // 顶部玻璃高光边
+            var specularBrush = new LinearGradientBrush
             {
-                var linePen = new Pen(new SolidColorBrush(Color.FromArgb(72, mutedColor.R, mutedColor.G, mutedColor.B)), 1.0 / z);
-                double lx0 = bodyRect.X + w * 0.24;
-                double lx1 = bodyRect.Right - w * 0.24;
-                double y1 = bodyRect.Y + h * 0.58;
-                double y2 = bodyRect.Y + h * 0.72;
-                double y3 = bodyRect.Y + h * 0.86;
-                dc.DrawLine(linePen, new Point(lx0, y1), new Point(lx1, y1));
-                dc.DrawLine(linePen, new Point(lx0, y2), new Point(lx1, y2));
-                if (h > 44.0)
-                    dc.DrawLine(linePen, new Point(lx0, y3), new Point(lx1, y3));
-            }
+                StartPoint = new Point(0, 0),
+                EndPoint = new Point(0, 1)
+            };
+            byte specA = (byte)(isDark ? 48 : 95);
+            specularBrush.GradientStops.Add(new GradientStop(Color.FromArgb(specA, 255, 255, 255), 0.0));
+            specularBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0, 255, 255, 255), 1.0));
+            dc.DrawRectangle(specularBrush, null, new Rect(bodyRect.X, bodyRect.Y, w, h * 0.08));
+
+            // 底部 24% 毛毡擦面色带 + 1px 细腻凹槽
+            double padH = h * 0.24;
+            double padY = bodyRect.Bottom - padH;
+            var padColor = isDark ? Color.FromArgb(bodyA, 19, 26, 38) : Color.FromArgb(bodyA, 214, 220, 230);
+            dc.DrawRectangle(new SolidColorBrush(padColor), null, new Rect(bodyRect.X, padY, w, padH));
+            var grooveColor = isDark ? Color.FromArgb(95, 255, 255, 255) : Color.FromArgb(110, 148, 163, 184);
+            dc.DrawLine(new Pen(new SolidColorBrush(grooveColor), 1.0 / z),
+                new Point(bodyRect.X, padY), new Point(bodyRect.Right, padY));
+
+            // 居中极简胶囊握槽（主题强调色半透明）
+            double gripW = w * 0.42;
+            double gripH = Math.Clamp(h * 0.065, 3.0 / z, 6.0 / z);
+            var gripRect = new Rect(pos.X - gripW * 0.5, bodyRect.Y + h * 0.36 - gripH * 0.5, gripW, gripH);
+            byte gripA = (byte)(active ? 215 : 145);
+            dc.DrawRoundedRectangle(
+                new SolidColorBrush(Color.FromArgb(gripA, accentColor.R, accentColor.G, accentColor.B)),
+                null, gripRect, gripH * 0.5, gripH * 0.5);
+
             dc.Pop();
 
-            // 5. 外边框（擦除激活时使用主题强调色）
-            Color outlineC = active ? accentColor : borderColor;
-            var outlinePen = new Pen(new SolidColorBrush(Color.FromArgb((byte)(active ? 235 : 195), outlineC.R, outlineC.G, outlineC.B)), (active ? 1.8 : 1.25) / z);
-            dc.DrawRoundedRectangle(null, outlinePen, bodyRect, cr, cr);
+            // 4. 外描边（激活时叠加柔和主题光晕 + 锐利描边）
+            if (active)
+            {
+                var haloPen = new Pen(new SolidColorBrush(Color.FromArgb(55, accentColor.R, accentColor.G, accentColor.B)), 3.0 / z);
+                dc.DrawRoundedRectangle(null, haloPen, bodyRect, cr, cr);
+                var activePen = new Pen(new SolidColorBrush(Color.FromArgb(235, accentColor.R, accentColor.G, accentColor.B)), 1.6 / z);
+                dc.DrawRoundedRectangle(null, activePen, bodyRect, cr, cr);
+            }
+            else
+            {
+                Color rimC = isDark ? Color.FromArgb(145, 148, 163, 184) : Color.FromArgb(170, borderColor.R, borderColor.G, borderColor.B);
+                var idlePen = new Pen(new SolidColorBrush(rimC), 1.1 / z);
+                dc.DrawRoundedRectangle(null, idlePen, bodyRect, cr, cr);
+            }
             return;
         }
 
