@@ -1773,9 +1773,9 @@ public partial class MainWindow
 
             _boardShareWindow?.Close();
             server = new BoardShareServer(pngPages, pdfBytes, title);
-            server.Start();
+            server.Start(_settings.ChmlFrp.BoardShareLocalPort);
 
-            _boardShareWindow = new BoardShareWindow(server) { Owner = this };
+            _boardShareWindow = new BoardShareWindow(server, _settings) { Owner = this };
             _boardShareWindow.Closed += (_, _) => _boardShareWindow = null;
             _boardShareWindow.Show();
             server = null; // BoardShareWindow owns disposal now

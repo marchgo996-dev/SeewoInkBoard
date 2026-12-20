@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using QRCoder;
+using SeewoInkBoard.Ink;
 using SeewoInkBoard.Services;
 
 namespace SeewoInkBoard.Dialogs;
@@ -11,18 +12,23 @@ namespace SeewoInkBoard.Dialogs;
 public partial class PhoneCastWindow : Window
 {
     private readonly PhoneCastServer _server;
+    private readonly AppSettings _settings;
     private List<NetworkAdapterIp> _adapters = new();
     private string _currentUrl = string.Empty;
+    private bool _usePublicTunnel;
 
     public event EventHandler? StopServiceRequested;
 
-    public PhoneCastWindow(PhoneCastServer server)
+    public PhoneCastWindow(PhoneCastServer server, AppSettings settings)
     {
         _server = server;
+        _settings = settings;
         InitializeComponent();
         Services.TouchNumericDrag.AttachToWindow(this);
         WindowMotionHelper.AttachEntranceAnimation(this);
         RefreshNetworkList();
+        if (_settings.ChmlFrp.PreferPublicTunnel && !string.IsNullOrWhiteSpace(_settings.ChmlFrp.PhoneCastTunnelIni))
+            _ = ActivatePublicTunnelAsync();
     }
 
     public void UpdateConnectionStatus(string status, double fps)
@@ -55,11 +61,100 @@ public partial class PhoneCastWindow : Window
         }
     }
 
-    private void IpComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e) => RegenerateQr();
-    private void Protocol_Changed(object sender, RoutedEventArgs e) => RegenerateQr();
+    private void IpComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_usePublicTunnel)
+            RegenerateQr();
+    }
+
+    private void Protocol_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_usePublicTunnel)
+            RegenerateQr();
+    }
+
+    private async void ModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, BtnModeFrp))
+        {
+            await ActivatePublicTunnelAsync();
+        }
+        else
+        {
+            _usePublicTunnel = false;
+            _settings.ChmlFrp.PreferPublicTunnel = false;
+            BtnModeLan.IsChecked = true;
+            BtnModeFrp.IsChecked = false;
+            LanSelectorPanel.Visibility = Visibility.Visible;
+            FrpStatusBanner.Visibility = Visibility.Collapsed;
+            ChmlFrpService.Instance.StopTunnel("phonecast");
+            RegenerateQr();
+        }
+    }
+
+    private void BtnOpenFrpConfig_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new ChmlFrpConfigWindow(_settings) { Owner = this };
+        if (dlg.ShowDialog() == true && _usePublicTunnel)
+            _ = ActivatePublicTunnelAsync();
+    }
+
+    private async Task ActivatePublicTunnelAsync()
+    {
+        var cfg = _settings.ChmlFrp ??= new ChmlFrpSettings();
+        if (string.IsNullOrWhiteSpace(cfg.PhoneCastTunnelIni) || ChmlFrpService.ResolveFrpcExePath(cfg.FrpcExePath) == null)
+        {
+            var dlg = new ChmlFrpConfigWindow(_settings) { Owner = this };
+            if (dlg.ShowDialog() != true)
+            {
+                BtnModeLan.IsChecked = true;
+                BtnModeFrp.IsChecked = false;
+                return;
+            }
+        }
+
+        _usePublicTunnel = true;
+        cfg.PreferPublicTunnel = true;
+        BtnModeLan.IsChecked = false;
+        BtnModeFrp.IsChecked = true;
+        LanSelectorPanel.Visibility = Visibility.Collapsed;
+        FrpStatusBanner.Visibility = Visibility.Visible;
+        FrpHintText.Text = "正在启动 ChmlFrp 手机同传隧道...";
+
+        string pubUrl = string.IsNullOrWhiteSpace(cfg.PhoneCastPublicUrl)
+            ? ChmlFrpService.TryInferPublicUrl(cfg.PhoneCastTunnelIni, preferHttps: ChkHttpFallback?.IsChecked != true)
+            : cfg.PhoneCastPublicUrl.Trim();
+        if (!string.IsNullOrEmpty(pubUrl))
+        {
+            _currentUrl = pubUrl;
+            UrlText.Text = _currentUrl;
+            RenderQrBitmap(_currentUrl);
+        }
+
+        var (ok, msg) = await ChmlFrpService.Instance.StartTunnelAsync(
+            "phonecast",
+            cfg.PhoneCastTunnelIni,
+            cfg.FrpcExePath,
+            status => Dispatcher.Invoke(() =>
+            {
+                FrpHintText.Text = status;
+                StatusText.Text = $"状态：{status}";
+            }));
+
+        FrpHintText.Text = msg;
+        if (!ok)
+            StatusText.Text = $"状态：{msg}";
+    }
 
     private void RegenerateQr()
     {
+        if (_usePublicTunnel)
+        {
+            if (!string.IsNullOrEmpty(_currentUrl))
+                RenderQrBitmap(_currentUrl);
+            return;
+        }
+
         int idx = IpComboBox.SelectedIndex;
         if (idx < 0 || idx >= _adapters.Count)
             return;
@@ -71,11 +166,15 @@ public partial class PhoneCastWindow : Window
             : $"https://{ip}:{PhoneCastServer.HttpsPort}/";
 
         UrlText.Text = _currentUrl;
+        RenderQrBitmap(_currentUrl);
+    }
 
+    private void RenderQrBitmap(string url)
+    {
         try
         {
             using var gen = new QRCodeGenerator();
-            using var data = gen.CreateQrCode(_currentUrl, QRCodeGenerator.ECCLevel.M);
+            using var data = gen.CreateQrCode(url, QRCodeGenerator.ECCLevel.M);
             using var qr = new PngByteQRCode(data);
             byte[] png = qr.GetGraphic(8);
 
@@ -123,6 +222,7 @@ public partial class PhoneCastWindow : Window
 
     private void BtnStopService_Click(object sender, RoutedEventArgs e)
     {
+        ChmlFrpService.Instance.StopTunnel("phonecast");
         StopServiceRequested?.Invoke(this, EventArgs.Empty);
         Close();
     }

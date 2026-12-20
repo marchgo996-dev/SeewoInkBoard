@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media.Imaging;
 using QRCoder;
+using SeewoInkBoard.Ink;
 using SeewoInkBoard.Services;
 
 namespace SeewoInkBoard.Dialogs;
@@ -11,12 +12,15 @@ namespace SeewoInkBoard.Dialogs;
 public partial class BoardShareWindow : Window
 {
     private readonly BoardShareServer _server;
+    private readonly AppSettings _settings;
     private List<NetworkAdapterIp> _adapters = new();
     private string _currentUrl = string.Empty;
+    private bool _usePublicTunnel;
 
-    public BoardShareWindow(BoardShareServer server)
+    public BoardShareWindow(BoardShareServer server, AppSettings settings)
     {
         _server = server;
+        _settings = settings;
         InitializeComponent();
         TouchNumericDrag.AttachToWindow(this);
         WindowMotionHelper.AttachEntranceAnimation(this);
@@ -24,10 +28,13 @@ public partial class BoardShareWindow : Window
         double pdfMb = server.PdfSizeBytes / (1024.0 * 1024.0);
         SummaryText.Text = $"共 {server.PageCount} 页板书 · 全套 PDF {pdfMb:0.00} MB";
         RefreshNetworkList();
+        if (_settings.ChmlFrp.PreferPublicTunnel && !string.IsNullOrWhiteSpace(_settings.ChmlFrp.BoardShareTunnelIni))
+            _ = ActivatePublicTunnelAsync();
     }
 
     protected override void OnClosed(EventArgs e)
     {
+        ChmlFrpService.Instance.StopTunnel("boardshare");
         _server.Dispose();
         base.OnClosed(e);
     }
@@ -57,7 +64,82 @@ public partial class BoardShareWindow : Window
         }
     }
 
+    private async void ModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        if (ReferenceEquals(sender, BtnModeFrp))
+        {
+            await ActivatePublicTunnelAsync();
+        }
+        else
+        {
+            _usePublicTunnel = false;
+            _settings.ChmlFrp.PreferPublicTunnel = false;
+            BtnModeLan.IsChecked = true;
+            BtnModeFrp.IsChecked = false;
+            LanSelectorPanel.Visibility = Visibility.Visible;
+            FrpStatusBanner.Visibility = Visibility.Collapsed;
+            ChmlFrpService.Instance.StopTunnel("boardshare");
+            RegenerateLanQr();
+        }
+    }
+
+    private void BtnOpenFrpConfig_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new ChmlFrpConfigWindow(_settings) { Owner = this };
+        if (dlg.ShowDialog() == true && _usePublicTunnel)
+            _ = ActivatePublicTunnelAsync();
+    }
+
+    private async Task ActivatePublicTunnelAsync()
+    {
+        var cfg = _settings.ChmlFrp ??= new ChmlFrpSettings();
+        if (string.IsNullOrWhiteSpace(cfg.BoardShareTunnelIni) || ChmlFrpService.ResolveFrpcExePath(cfg.FrpcExePath) == null)
+        {
+            var dlg = new ChmlFrpConfigWindow(_settings) { Owner = this };
+            if (dlg.ShowDialog() != true)
+            {
+                BtnModeLan.IsChecked = true;
+                BtnModeFrp.IsChecked = false;
+                return;
+            }
+        }
+
+        _usePublicTunnel = true;
+        cfg.PreferPublicTunnel = true;
+        BtnModeLan.IsChecked = false;
+        BtnModeFrp.IsChecked = true;
+        LanSelectorPanel.Visibility = Visibility.Collapsed;
+        FrpStatusBanner.Visibility = Visibility.Visible;
+        FrpHintText.Text = "正在启动 ChmlFrp 板书分享隧道...";
+
+        string pubUrl = string.IsNullOrWhiteSpace(cfg.BoardSharePublicUrl)
+            ? ChmlFrpService.TryInferPublicUrl(cfg.BoardShareTunnelIni, preferHttps: false)
+            : cfg.BoardSharePublicUrl.Trim();
+        if (!string.IsNullOrEmpty(pubUrl))
+        {
+            _currentUrl = pubUrl;
+            UrlText.Text = _currentUrl;
+            RenderQrBitmap(_currentUrl);
+        }
+
+        var (ok, msg) = await ChmlFrpService.Instance.StartTunnelAsync(
+            "boardshare",
+            cfg.BoardShareTunnelIni,
+            cfg.FrpcExePath,
+            status => Dispatcher.Invoke(() => FrpHintText.Text = status));
+
+        FrpHintText.Text = msg;
+        if (!ok)
+            UrlText.Text = _currentUrl;
+    }
+
     private void IpComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_usePublicTunnel)
+            RegenerateLanQr();
+    }
+
+    private void RegenerateLanQr()
     {
         int idx = IpComboBox.SelectedIndex;
         if (idx < 0 || idx >= _adapters.Count)
@@ -66,11 +148,15 @@ public partial class BoardShareWindow : Window
         string ip = _adapters[idx].IpAddress;
         _currentUrl = $"http://{ip}:{_server.Port}/";
         UrlText.Text = _currentUrl;
+        RenderQrBitmap(_currentUrl);
+    }
 
+    private void RenderQrBitmap(string url)
+    {
         try
         {
             using var gen = new QRCodeGenerator();
-            using var data = gen.CreateQrCode(_currentUrl, QRCodeGenerator.ECCLevel.M);
+            using var data = gen.CreateQrCode(url, QRCodeGenerator.ECCLevel.M);
             using var qr = new PngByteQRCode(data);
             byte[] png = qr.GetGraphic(8);
 

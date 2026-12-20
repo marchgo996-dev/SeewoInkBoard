@@ -581,6 +581,20 @@ public sealed class AppSettings
     }
     public PenStyle LastPenStyle { get; set; } = PenStyle.SeewoCalligraphy;
     public string LastBoardColorHex { get; set; } = "#FF1D3C34";
+    /// <summary>ChmlFrp 内网穿透设置（手机同传 & 扫码带走板书共用）</summary>
+    public ChmlFrpSettings ChmlFrp { get; set; } = new();
+}
+
+public sealed class ChmlFrpSettings
+{
+    public bool PreferPublicTunnel { get; set; }
+    public string FrpcExePath { get; set; } = "";
+    public string UserToken { get; set; } = "";
+    public string PhoneCastTunnelIni { get; set; } = "";
+    public string PhoneCastPublicUrl { get; set; } = "";
+    public string BoardShareTunnelIni { get; set; } = "";
+    public string BoardSharePublicUrl { get; set; } = "";
+    public int BoardShareLocalPort { get; set; } = 8081;
 }
 
 public readonly record struct InkSamplePoint(

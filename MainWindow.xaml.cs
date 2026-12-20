@@ -1208,6 +1208,7 @@ public partial class MainWindow : Window
             FlushPersistentStateNow(force: true);
         StopPerfMonitorSampling();
         _ = _cameraService.StopAsync();
+        ChmlFrpService.Instance.StopAll();
         _phoneCastServer.Dispose();
         _memoryOptimizer.Dispose();
         if (_trayIcon != null)

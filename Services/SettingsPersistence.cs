@@ -125,6 +125,7 @@ public static class SettingsPersistence
         public double LastPenThickness { get; set; } = 6.5;
         public PenStyle LastPenStyle { get; set; } = PenStyle.SeewoCalligraphy;
         public string LastBoardColorHex { get; set; } = "#FF1D3C34";
+        public ChmlFrpSettings? ChmlFrp { get; set; }
     }
 
     public static AppSettings Load() => LoadFromFile(ActiveConfigFile);
@@ -261,6 +262,22 @@ public static class SettingsPersistence
         settings.LastPenThickness = dto.LastPenThickness > 0 ? dto.LastPenThickness : 6.5;
         settings.LastPenStyle = Enum.IsDefined(dto.LastPenStyle) ? dto.LastPenStyle : PenStyle.SeewoCalligraphy;
         settings.LastBoardColorHex = string.IsNullOrWhiteSpace(dto.LastBoardColorHex) ? "#FF1D3C34" : dto.LastBoardColorHex;
+        if (dto.ChmlFrp != null)
+        {
+            settings.ChmlFrp = new ChmlFrpSettings
+            {
+                PreferPublicTunnel = dto.ChmlFrp.PreferPublicTunnel,
+                FrpcExePath = dto.ChmlFrp.FrpcExePath ?? "",
+                UserToken = dto.ChmlFrp.UserToken ?? "",
+                PhoneCastTunnelIni = dto.ChmlFrp.PhoneCastTunnelIni ?? "",
+                PhoneCastPublicUrl = dto.ChmlFrp.PhoneCastPublicUrl ?? "",
+                BoardShareTunnelIni = dto.ChmlFrp.BoardShareTunnelIni ?? "",
+                BoardSharePublicUrl = dto.ChmlFrp.BoardSharePublicUrl ?? "",
+                BoardShareLocalPort = dto.ChmlFrp.BoardShareLocalPort is >= 1024 and <= 65535
+                    ? dto.ChmlFrp.BoardShareLocalPort
+                    : 8081
+            };
+        }
     }
 
     public static void Save(AppSettings settings) => ExportToFile(settings, ActiveConfigFile);
@@ -370,7 +387,8 @@ public static class SettingsPersistence
                 LastPenColorHex = settings.LastPenColorHex,
                 LastPenThickness = settings.LastPenThickness,
                 LastPenStyle = settings.LastPenStyle,
-                LastBoardColorHex = settings.LastBoardColorHex
+                LastBoardColorHex = settings.LastBoardColorHex,
+                ChmlFrp = settings.ChmlFrp
             };
 
             string json = JsonSerializer.Serialize(dto, new JsonSerializerOptions { WriteIndented = true });

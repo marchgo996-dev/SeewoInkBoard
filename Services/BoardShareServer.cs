@@ -39,14 +39,33 @@ public sealed class BoardShareServer : IDisposable
         _indexHtmlBytes = Encoding.UTF8.GetBytes(BuildHtmlPage());
     }
 
-    public void Start()
+    public void Start(int preferredPort = 0)
     {
         if (_listener != null)
             return;
 
         _cts = new CancellationTokenSource();
-        _listener = new TcpListener(IPAddress.Any, 0);
-        _listener.Start(32);
+        if (preferredPort is >= 1024 and <= 65535)
+        {
+            try
+            {
+                var fixedListener = new TcpListener(IPAddress.Any, preferredPort);
+                fixedListener.Start(32);
+                _listener = fixedListener;
+            }
+            catch (SocketException)
+            {
+                // 固定端口被占用时自动回退至随机可用端口，确保局域网分享可用
+                var fallback = new TcpListener(IPAddress.Any, 0);
+                fallback.Start(32);
+                _listener = fallback;
+            }
+        }
+        else
+        {
+            _listener = new TcpListener(IPAddress.Any, 0);
+            _listener.Start(32);
+        }
         Port = ((IPEndPoint)_listener.LocalEndpoint).Port;
 
         _ = Task.Run(() => AcceptLoopAsync(_cts.Token));

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="手机扫码无线展台 / 投屏"
         Width="440"
-        Height="560"
+        Height="606"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -36,17 +36,29 @@
                 <Button Content="✕" DockPanel.Dock="Right" Width="30" Height="30" Style="{StaticResource ToolButtonStyle}" Click="BtnHide_Click" ToolTip="隐藏二维码（保持连接）"/>
             </DockPanel>
 
-            <!-- 网卡/热点 IP 选择 -->
-            <StackPanel Grid.Row="1" Margin="0,0,0,12">
-                <DockPanel Margin="0,0,0,4">
-                    <TextBlock Text="选择电脑热点 / 局域网 IP" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center"/>
-                    <Button Content="↻ 刷新热点" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="8,2" FontSize="11" Click="BtnRefreshIps_Click"/>
+            <!-- 网卡/热点 IP 选择与公网穿透切换 -->
+            <StackPanel Grid.Row="1" Margin="0,0,0,10">
+                <DockPanel Margin="0,0,0,6">
+                    <Button Content="⚙ 穿透配置" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="11" Click="BtnOpenFrpConfig_Click"/>
+                    <StackPanel Orientation="Horizontal">
+                        <ToggleButton x:Name="BtnModeLan" Content="🏠 局域网/热点" IsChecked="True" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Click="ModeToggle_Click"/>
+                        <ToggleButton x:Name="BtnModeFrp" Content="🌐 ChmlFrp 公网穿透" Style="{StaticResource ToolToggleStyle}" Padding="9,3" FontSize="11" Margin="6,0,0,0" Click="ModeToggle_Click"/>
+                    </StackPanel>
                 </DockPanel>
-                <ComboBox x:Name="IpComboBox"
-                          Height="32"
-                          FontSize="12"
-                          VerticalContentAlignment="Center"
-                          SelectionChanged="IpComboBox_SelectionChanged"/>
+                <StackPanel x:Name="LanSelectorPanel">
+                    <DockPanel Margin="0,0,0,4">
+                        <TextBlock Text="选择电脑热点 / 局域网 IP" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center"/>
+                        <Button Content="↻ 刷新热点" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="8,2" FontSize="11" Click="BtnRefreshIps_Click"/>
+                    </DockPanel>
+                    <ComboBox x:Name="IpComboBox"
+                              Height="32"
+                              FontSize="12"
+                              VerticalContentAlignment="Center"
+                              SelectionChanged="IpComboBox_SelectionChanged"/>
+                </StackPanel>
+                <Border x:Name="FrpStatusBanner" Visibility="Collapsed" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8,6">
+                    <TextBlock x:Name="FrpHintText" Text="已切换为 ChmlFrp 公网穿透模式（4G/5G 流量可扫码）" Foreground="{DynamicResource AccentBrush}" FontSize="11" TextWrapping="Wrap"/>
+                </Border>
             </StackPanel>
 
             <!-- 二维码卡片 -->

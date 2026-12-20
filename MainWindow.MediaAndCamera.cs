@@ -480,7 +480,7 @@ public partial class MainWindow
             BtnPhoneCastDock.IsChecked = true;
             if (_phoneCastWindow == null || !_phoneCastWindow.IsLoaded)
             {
-                _phoneCastWindow = new PhoneCastWindow(_phoneCastServer) { Owner = this };
+                _phoneCastWindow = new PhoneCastWindow(_phoneCastServer, _settings) { Owner = this };
                 _phoneCastWindow.StopServiceRequested += (_, _) => StopPhoneCast();
                 _phoneCastWindow.Closed += (_, _) =>
                 {
@@ -731,6 +731,7 @@ public partial class MainWindow
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
         PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
         BtnPhoneCastDock.IsChecked = false;
+        ChmlFrpService.Instance.StopTunnel("phonecast");
         _phoneCastServer.Stop();
         if (!_hasCameraActive)
         {
