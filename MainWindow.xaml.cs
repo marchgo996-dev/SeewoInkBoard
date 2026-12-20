@@ -3501,6 +3501,10 @@ public partial class MainWindow : Window
             {
                 InkCanvas.CancelPickAxesOrigin();
             }
+            else if (InkCanvas.HasPendingAxesClicks)
+            {
+                InkCanvas.CancelAxesClicks();
+            }
             else if (InkCanvas.HasPendingThreePointCircle)
             {
                 InkCanvas.CancelThreePointCircle();

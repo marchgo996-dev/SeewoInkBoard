@@ -344,10 +344,13 @@ public partial class SettingsWindow : Window
             _ => ("主页概览", "所有更改即时生效并自动保存")
         };
 
-        var fade = new DoubleAnimation(0.25, 1.0, TimeSpan.FromMilliseconds(180));
-        var slide = new DoubleAnimation(10, 0, TimeSpan.FromMilliseconds(200))
+        var fade = new DoubleAnimation(0.18, 1.0, TimeSpan.FromMilliseconds(200))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        var slide = new DoubleAnimation(12, 0, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new QuarticEase { EasingMode = EasingMode.EaseOut }
         };
         PageHost.BeginAnimation(OpacityProperty, fade);
         PageSlideTransform.BeginAnimation(TranslateTransform.YProperty, slide);

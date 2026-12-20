@@ -538,14 +538,32 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private Point _lastCommittedStrokeEndPos;
     private readonly HashSet<int> _concurrentTouchStrokeIds = new();
     private readonly List<Point> _threePointCirclePts = new(3);
+    private Point? _axesClickOrigin;
+    private double? _axesHalfRight;
+    private double? _axesHalfLeft;
+    private double? _axesHalfTop;
+    private double? _axesHalfBottom;
+    private int _axesClickCount;
 
     public bool HasPendingThreePointCircle => _threePointCirclePts.Count > 0;
+    public bool HasPendingAxesClicks => _axesClickOrigin.HasValue;
 
     public void CancelThreePointCircle()
     {
         if (_threePointCirclePts.Count > 0)
         {
             _threePointCirclePts.Clear();
+            ClearVisual(_overlayLayer);
+        }
+    }
+
+    public void CancelAxesClicks()
+    {
+        if (_axesClickOrigin.HasValue)
+        {
+            _axesClickOrigin = null;
+            _axesHalfRight = _axesHalfLeft = _axesHalfTop = _axesHalfBottom = null;
+            _axesClickCount = 0;
             ClearVisual(_overlayLayer);
         }
     }
@@ -563,6 +581,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     SetLassoGpuCaching(false);
                 if (value != ToolMode.ShapeThreePointCircle)
                     CancelThreePointCircle();
+                if (value != ToolMode.ShapeAxes)
+                    CancelAxesClicks();
             }
         }
     }
@@ -2412,8 +2432,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         double pressure = Settings.EnableDrawingTabletSupport && pts.Count > 0 ? pts[0].PressureFactor : 0.5;
         BeginInput(SnapAndToLogical(rawScreen, true), pressure);
-        // 三点圆是逐点点击工具：每次落笔只记录一个点，不捕获/不保持持续输入，避免抬笔后仍被笔捕获而“停不下来”。
-        if (ToolMode != ToolMode.ShapeThreePointCircle)
+        // 三点圆 / 五点坐标系均为逐点点击工具：每次落笔只记录一个点，不捕获/不保持持续输入
+        if (ToolMode is not (ToolMode.ShapeThreePointCircle or ToolMode.ShapeAxes))
             CaptureStylus();
         e.Handled = true;
     }
@@ -2487,7 +2507,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (!IsAnyInputActive)
         {
-            if (ToolMode == ToolMode.ShapeThreePointCircle)
+            if (ToolMode is ToolMode.ShapeThreePointCircle or ToolMode.ShapeAxes)
             {
                 ReleaseStylusCapture();
                 e.Handled = true;
@@ -2579,7 +2599,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         Point clickPos = SnapAndToLogical(e.GetPosition(this), true);
-        if (ToolMode == ToolMode.ShapeThreePointCircle)
+        if (ToolMode is ToolMode.ShapeThreePointCircle or ToolMode.ShapeAxes)
         {
             // 逐点点击：每次按下只落一个点并立即结束本次输入，不调用 CaptureMouse，不进入连续笔迹状态。
             BeginInput(clickPos, 0.5);
@@ -2658,6 +2678,11 @@ public sealed class SeewoInkCanvas : FrameworkElement
             Point snapped = SnapToExistingShapeVertex(pos, null, out _);
             RenderThreePointCircleOverlay(snapped);
         }
+        else if (ToolMode == ToolMode.ShapeAxes && _axesClickOrigin.HasValue)
+        {
+            Point snapped = SnapToExistingShapeVertex(pos, null, out _);
+            RenderAxesClickOverlay(snapped);
+        }
 
         if (IsAnyInputActive)
         {
@@ -2682,7 +2707,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         if (!IsAnyInputActive)
         {
-            if (ToolMode == ToolMode.ShapeThreePointCircle || IsMouseCaptured)
+            if (ToolMode is ToolMode.ShapeThreePointCircle or ToolMode.ShapeAxes || IsMouseCaptured)
             {
                 ReleaseMouseCapture();
                 e.Handled = true;
@@ -2960,6 +2985,89 @@ public sealed class SeewoInkCanvas : FrameworkElement
         }
 
         // 三点画圆：依次点击 3 个点确定唯一外接圆
+        if (ToolMode == ToolMode.ShapeAxes)
+        {
+            Point snapped = SnapToExistingShapeVertex(pos, null, out _);
+            double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+
+            if (!_axesClickOrigin.HasValue)
+            {
+                _axesClickOrigin = snapped;
+                _axesHalfRight = _axesHalfLeft = _axesHalfTop = _axesHalfBottom = null;
+                _axesClickCount = 0;
+                RenderAxesClickOverlay(snapped);
+                StatusToastRequested?.Invoke(this, "已定原点 O · 请再点 4 下定 x正 / x负 / y正 / y负 轴长（Esc 取消）");
+                return;
+            }
+
+            Point origin = _axesClickOrigin.Value;
+            double dx = snapped.X - origin.X;
+            double dy = snapped.Y - origin.Y;
+            double minHalf = Math.Max(32.0 / zoom, 24.0);
+            if (Math.Abs(dx) >= Math.Abs(dy))
+            {
+                if (dx >= 0) _axesHalfRight = Math.Max(minHalf, dx);
+                else _axesHalfLeft = Math.Max(minHalf, -dx);
+            }
+            else
+            {
+                if (dy < 0) _axesHalfTop = Math.Max(minHalf, -dy);
+                else _axesHalfBottom = Math.Max(minHalf, dy);
+            }
+
+            _axesClickCount++;
+            if (_axesClickCount < 4)
+            {
+                RenderAxesClickOverlay(snapped);
+                StatusToastRequested?.Invoke(this, $"已定 {_axesClickCount}/4 条半轴 · 请继续点击剩余 {4 - _axesClickCount} 下");
+                return;
+            }
+
+            double sum = 0;
+            int cnt = 0;
+            if (_axesHalfLeft.HasValue) { sum += _axesHalfLeft.Value; cnt++; }
+            if (_axesHalfRight.HasValue) { sum += _axesHalfRight.Value; cnt++; }
+            if (_axesHalfTop.HasValue) { sum += _axesHalfTop.Value; cnt++; }
+            if (_axesHalfBottom.HasValue) { sum += _axesHalfBottom.Value; cnt++; }
+            double fallback = Math.Max(60.0 / zoom, cnt > 0 ? sum / cnt : 120.0 / zoom);
+
+            double l = _axesHalfLeft ?? _axesHalfRight ?? fallback;
+            double r = _axesHalfRight ?? _axesHalfLeft ?? fallback;
+            double t = _axesHalfTop ?? _axesHalfBottom ?? fallback;
+            double b = _axesHalfBottom ?? _axesHalfTop ?? fallback;
+
+            _axesClickOrigin = null;
+            _axesHalfRight = _axesHalfLeft = _axesHalfTop = _axesHalfBottom = null;
+            _axesClickCount = 0;
+            ClearVisual(_overlayLayer);
+
+            Rect rect = new(origin.X - l, origin.Y - t, l + r, t + b);
+            var axesStroke = new InkStrokeData
+            {
+                Color = PenColor,
+                BaseThickness = GetEffectivePenThickness(),
+                PenStyle = PenStyle.Ballpoint,
+                ShapeMode = ToolMode.ShapeAxes,
+                ShapeStart = rect.TopLeft,
+                ShapeEnd = rect.BottomRight,
+                AxesOriginRatioX = l / Math.Max(1.0, l + r),
+                AxesOriginRatioY = t / Math.Max(1.0, t + b),
+                ShowCircleCenterO = true,
+                ShowAxesPositiveDirection = true,
+                AxesTickMode = AxesTickMode.UnitAndKey,
+                AxesPxPerUnit = Math.Clamp(Math.Min(l + r, t + b) / 10.0, 24.0, 64.0),
+                CurveConfig = Settings.Brush.Clone(),
+                IsFinalized = true
+            };
+            SeewoStrokeAlgorithm.RebuildShapeGeometry(axesStroke);
+            CurrentPage.SaveUndoSnapshot();
+            CurrentPage.Strokes.Add(axesStroke);
+            RenderCommittedLayer();
+            StateChanged?.Invoke(this, EventArgs.Empty);
+            StatusToastRequested?.Invoke(this, "坐标系已生成（原点 O 与四向轴长已锁定）");
+            return;
+        }
+
         if (ToolMode == ToolMode.ShapeThreePointCircle)
         {
             Point snapped = SnapToExistingShapeVertex(pos, null, out _);
@@ -3792,6 +3900,60 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 1.0);
             dc.DrawText(ft, new Point(pt.X + 8.0 / zoom, pt.Y - 14.0 / zoom));
         }
+    }
+
+    private void RenderAxesClickOverlay(Point cursorPos)
+    {
+        if (!_axesClickOrigin.HasValue)
+            return;
+
+        Point origin = _axesClickOrigin.Value;
+        double zoom = Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+        var solidPen = new Pen(new SolidColorBrush(Color.FromArgb(230, PenColor.R, PenColor.G, PenColor.B)), Math.Max(1.5, PenThickness * 0.75))
+        {
+            StartLineCap = PenLineCap.Round,
+            EndLineCap = PenLineCap.Round
+        };
+        solidPen.Freeze();
+
+        var dashPen = new Pen(_lassoAccentBrush, 1.6 / zoom)
+        {
+            DashStyle = new DashStyle(new[] { 6.0, 4.0 }, 0)
+        };
+        dashPen.Freeze();
+
+        using var dc = _overlayLayer.RenderOpen();
+
+        if (_axesHalfRight.HasValue)
+            dc.DrawLine(solidPen, origin, new Point(origin.X + _axesHalfRight.Value, origin.Y));
+        if (_axesHalfLeft.HasValue)
+            dc.DrawLine(solidPen, origin, new Point(origin.X - _axesHalfLeft.Value, origin.Y));
+        if (_axesHalfTop.HasValue)
+            dc.DrawLine(solidPen, origin, new Point(origin.X, origin.Y - _axesHalfTop.Value));
+        if (_axesHalfBottom.HasValue)
+            dc.DrawLine(solidPen, origin, new Point(origin.X, origin.Y + _axesHalfBottom.Value));
+
+        double dx = cursorPos.X - origin.X;
+        double dy = cursorPos.Y - origin.Y;
+        if (Math.Abs(dx) > 4.0 || Math.Abs(dy) > 4.0)
+        {
+            Point proj = Math.Abs(dx) >= Math.Abs(dy)
+                ? new Point(cursorPos.X, origin.Y)
+                : new Point(origin.X, cursorPos.Y);
+            dc.DrawLine(dashPen, origin, proj);
+            dc.DrawEllipse(_lassoAccentBrush, null, proj, 4.2 / zoom, 4.2 / zoom);
+        }
+
+        dc.DrawEllipse(_lassoAccentBrush, _lassoHandlePen, origin, 5.5 / zoom, 5.5 / zoom);
+        var ftO = new FormattedText(
+            "O",
+            System.Globalization.CultureInfo.InvariantCulture,
+            FlowDirection.LeftToRight,
+            CircleMathTypeface,
+            13.0 / zoom,
+            _lassoAccentBrush,
+            1.0);
+        dc.DrawText(ftO, new Point(origin.X - ftO.Width - 8.0 / zoom, origin.Y + 4.0 / zoom));
     }
 
     private bool ShouldDiscardFragmentStroke(InkStrokeData finished, bool wasMultiTouchConcurrent)

@@ -110,4 +110,51 @@ public static class WindowMotionHelper
         el.BeginAnimation(UIElement.OpacityProperty,
             new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(durationMs)) { EasingFunction = EaseOutCubic });
     }
+
+    /// <summary>
+    /// 类似 PPT 平滑切换的通用过渡动效：淡入 + 位移滑入 + 微缩放落位，使用 FillBehavior.Stop 绝不锁定 Transform。
+    /// </summary>
+    public static void AnimateMorphTransition(FrameworkElement target, double slideX = 0.0, double slideY = 10.0, double fromScale = 0.98, int durationMs = 230)
+    {
+        var dur = TimeSpan.FromMilliseconds(Math.Max(90, durationMs));
+        var fadeDur = TimeSpan.FromMilliseconds(Math.Max(90, durationMs - 20));
+
+        target.BeginAnimation(UIElement.OpacityProperty, null);
+        target.Opacity = 1.0;
+        target.BeginAnimation(UIElement.OpacityProperty,
+            new DoubleAnimation(0.0, 1.0, fadeDur)
+            {
+                EasingFunction = EaseOutCubic,
+                FillBehavior = FillBehavior.Stop
+            });
+
+        var scale = new ScaleTransform(1.0, 1.0);
+        var translate = new TranslateTransform(0.0, 0.0);
+        var group = new TransformGroup();
+        group.Children.Add(scale);
+        group.Children.Add(translate);
+
+        target.RenderTransformOrigin = new Point(0.5, 0.5);
+        target.RenderTransform = group;
+
+        if (Math.Abs(fromScale - 1.0) > 0.001)
+        {
+            scale.BeginAnimation(ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(fromScale, 1.0, dur) { EasingFunction = EaseOutQuart, FillBehavior = FillBehavior.Stop });
+            scale.BeginAnimation(ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(fromScale, 1.0, dur) { EasingFunction = EaseOutQuart, FillBehavior = FillBehavior.Stop });
+        }
+
+        if (Math.Abs(slideX) > 0.1)
+        {
+            translate.BeginAnimation(TranslateTransform.XProperty,
+                new DoubleAnimation(slideX, 0.0, dur) { EasingFunction = EaseOutQuart, FillBehavior = FillBehavior.Stop });
+        }
+
+        if (Math.Abs(slideY) > 0.1)
+        {
+            translate.BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(slideY, 0.0, dur) { EasingFunction = EaseOutQuart, FillBehavior = FillBehavior.Stop });
+        }
+    }
 }
