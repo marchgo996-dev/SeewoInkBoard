@@ -843,50 +843,34 @@ public static class SeewoStrokeAlgorithm
 
     /// <summary>
     /// 单次遍历同时生成激光笔三层带笔锋闭合轮廓（外光晕 / 主笔 / 纯白亮芯）。
-    /// 实时书写阶段对超长点列执行 O(1) 有界抽稀并保留尾部高密度采样，保证 60fps 丝滑不卡且三层笔锋严格同源。
+    /// 对任意切片保持 100% 原始采样精度（绝不降级成折线/直线），供增量烘焙前段与实时尾锋共用。
     /// </summary>
-    public static void BuildLaserTripleGeometries(
+    public static void BuildLaserSegmentTripleGeometries(
+        IReadOnlyList<InkSamplePoint> rawSlice,
         InkStrokeData stroke,
         double haloScale,
         double coreScale,
-        bool applyTailTaper = true)
+        bool applyStartTaper,
+        bool applyTailTaper,
+        out Geometry? haloGeo,
+        out Geometry? bodyGeo,
+        out Geometry? coreGeo)
     {
-        if (stroke.RawPoints.Count == 0)
-        {
-            stroke.CachedGeometry = null;
-            stroke.CachedLaserOuterHaloGeometry = null;
-            stroke.CachedLaserCoreGeometry = null;
-            stroke.CachedLaserCorePointCount = 0;
-            stroke.Bounds = Rect.Empty;
+        haloGeo = null;
+        bodyGeo = null;
+        coreGeo = null;
+        if (rawSlice.Count == 0)
             return;
-        }
 
         double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
-        var cleanRaw = SanitizeEndpointNoise(stroke.RawPoints, stroke.BaseThickness);
+        var srcList = rawSlice is List<InkSamplePoint> list ? list : new List<InkSamplePoint>(rawSlice);
+        if (applyStartTaper && applyTailTaper && srcList.Count >= 4)
+            srcList = SanitizeEndpointNoise(srcList, stroke.BaseThickness);
 
-        // 实时拖动阶段 O(1) 有界抽稀：使用固定 2 的幂整数步长，已画出的中段控制点绝不随新点到来而整体偏移抖动
-        List<InkSamplePoint> srcRaw = cleanRaw;
-        if (!stroke.IsFinalized && cleanRaw.Count > 110)
-        {
-            int keepTail = 24;
-            int bodyEnd = cleanRaw.Count - keepTail;
-            int stride = 1;
-            while ((bodyEnd - 1) / stride > 85)
-                stride <<= 1;
-            srcRaw = new List<InkSamplePoint>((bodyEnd / stride) + keepTail + 2) { cleanRaw[0] };
-            for (int i = stride; i < bodyEnd; i += stride)
-                srcRaw.Add(cleanRaw[i]);
-            for (int i = bodyEnd; i < cleanRaw.Count; i++)
-                srcRaw.Add(cleanRaw[i]);
-        }
+        var fitted = CatmullRomFit(srcList, continuousDebounce, stroke.BaseThickness);
 
-        double? liveStepOverride = !stroke.IsFinalized && srcRaw.Count > 36
-            ? Math.Clamp(stroke.BaseThickness * 0.55, 1.2, 4.2)
-            : null;
-        var fitted = CatmullRomFit(srcRaw, continuousDebounce, stroke.BaseThickness, liveStepOverride);
-
-        // 平滑起笔渐入（无硬阈值跳变）
-        if (fitted.Count >= 4)
+        // 平滑起笔渐入（仅在包含真实起笔点时生效）
+        if (applyStartTaper && fitted.Count >= 4)
         {
             var cum = new double[fitted.Count];
             for (int i = 1; i < fitted.Count; i++)
@@ -914,11 +898,10 @@ public static class SeewoStrokeAlgorithm
             }
         }
 
-        // 实时收笔笔锋（三层共用同一个 fitted.Radius，保证光晕/主笔/白芯同步出锋）
+        // 实时收笔笔锋（仅对当前活跃尾段计算，光晕/主笔/白芯共享同一 fitted.Radius）
         if (applyTailTaper && fitted.Count >= 3)
             fitted = ApplyTailTaper(fitted, stroke, forceBlunt: false, shortKind: ShortStrokeKind.None);
 
-        stroke.SmoothedPoints = fitted;
         int n = fitted.Count;
         double baseW = Math.Max(0.6, stroke.BaseThickness);
 
@@ -929,15 +912,13 @@ public static class SeewoStrokeAlgorithm
             var hGeo = new EllipseGeometry(p, r * haloScale, r * haloScale); hGeo.Freeze();
             var bGeo = new EllipseGeometry(p, r, r); bGeo.Freeze();
             var cGeo = new EllipseGeometry(p, Math.Max(0.05, r * coreScale), Math.Max(0.05, r * coreScale)); cGeo.Freeze();
-            stroke.CachedLaserOuterHaloGeometry = hGeo;
-            stroke.CachedGeometry = bGeo;
-            stroke.CachedLaserCoreGeometry = cGeo;
-            stroke.CachedLaserCorePointCount = 1;
-            stroke.Bounds = bGeo.Bounds;
+            haloGeo = hGeo;
+            bodyGeo = bGeo;
+            coreGeo = cGeo;
             return;
         }
 
-        // 3 轮半径平滑（锁定起笔与收锋尖端）
+        // 3 轮半径平滑（锁定首尾半径，确保衔接与尖端精确）
         var smoothR = new double[n];
         for (int i = 0; i < n; i++) smoothR[i] = fitted[i].Radius;
         var tmpR = new double[n];
@@ -949,9 +930,16 @@ public static class SeewoStrokeAlgorithm
                 tmpR[i] = smoothR[i - 1] * 0.25 + smoothR[i] * 0.5 + smoothR[i + 1] * 0.25;
             Array.Copy(tmpR, smoothR, n);
             smoothR[0] = fitted[0].Radius;
-            smoothR[n - 1] = Math.Min(smoothR[n - 1], fitted[n - 1].Radius);
-            if (n >= 3)
-                smoothR[n - 2] = Math.Min(smoothR[n - 2], fitted[n - 2].Radius * 1.05);
+            if (applyTailTaper)
+            {
+                smoothR[n - 1] = Math.Min(smoothR[n - 1], fitted[n - 1].Radius);
+                if (n >= 3)
+                    smoothR[n - 2] = Math.Min(smoothR[n - 2], fitted[n - 2].Radius * 1.05);
+            }
+            else
+            {
+                smoothR[n - 1] = fitted[n - 1].Radius;
+            }
         }
 
         // 单遍计算切线 + 1 轮平滑
@@ -1013,7 +1001,7 @@ public static class SeewoStrokeAlgorithm
             double nx = -tys[i];
             double ny = txs[i];
             double rawR = smoothR[i];
-            bool isTailTip = i >= n - 2;
+            bool isTailTip = applyTailTaper && i >= n - 2;
             double rh = Math.Max(rawR * haloScale, isTailTip ? tailTipFloor * 1.4 : haloFloor);
             double rb = Math.Max(rawR, isTailTip ? tailTipFloor : bodyFloor);
             double rc = Math.Max(rawR * coreScale, isTailTip ? tailTipFloor * 0.6 : coreFloor);
@@ -1031,11 +1019,11 @@ public static class SeewoStrokeAlgorithm
         double startAngle = Math.Atan2(tys[0], txs[0]);
         double endAngle = Math.Atan2(tys[n - 1], txs[n - 1]);
         double srH = Math.Max(smoothR[0] * haloScale, haloFloor);
-        double erH = Math.Max(smoothR[n - 1] * haloScale, tailTipFloor * 1.4);
+        double erH = Math.Max(smoothR[n - 1] * haloScale, applyTailTaper ? tailTipFloor * 1.4 : haloFloor);
         double srB = Math.Max(smoothR[0], bodyFloor);
-        double erB = Math.Max(smoothR[n - 1], tailTipFloor);
+        double erB = Math.Max(smoothR[n - 1], applyTailTaper ? tailTipFloor : bodyFloor);
         double srC = Math.Max(smoothR[0] * coreScale, coreFloor);
-        double erC = Math.Max(smoothR[n - 1] * coreScale, tailTipFloor * 0.6);
+        double erC = Math.Max(smoothR[n - 1] * coreScale, applyTailTaper ? tailTipFloor * 0.6 : coreFloor);
 
         static Geometry BuildLaserRibbon(
             List<Point> left, List<Point> right,
@@ -1084,15 +1072,32 @@ public static class SeewoStrokeAlgorithm
         }
 
         double eps = Math.Clamp(baseW * 0.02, 0.03, 0.18);
-        var haloGeo = BuildLaserRibbon(haloL, haloR, startP, endP, startAngle, endAngle, srH, erH, eps * 1.4);
-        var bodyGeo = BuildLaserRibbon(bodyL, bodyR, startP, endP, startAngle, endAngle, srB, erB, eps);
-        var coreGeo = BuildLaserRibbon(coreL, coreR, startP, endP, startAngle, endAngle, srC, erC, eps * 0.7);
+        haloGeo = BuildLaserRibbon(haloL, haloR, startP, endP, startAngle, endAngle, srH, erH, eps * 1.4);
+        bodyGeo = BuildLaserRibbon(bodyL, bodyR, startP, endP, startAngle, endAngle, srB, erB, eps);
+        coreGeo = BuildLaserRibbon(coreL, coreR, startP, endP, startAngle, endAngle, srC, erC, eps * 0.7);
+    }
 
+    public static void BuildLaserTripleGeometries(
+        InkStrokeData stroke,
+        double haloScale,
+        double coreScale,
+        bool applyTailTaper = true)
+    {
+        BuildLaserSegmentTripleGeometries(
+            stroke.RawPoints,
+            stroke,
+            haloScale,
+            coreScale,
+            applyStartTaper: true,
+            applyTailTaper: applyTailTaper,
+            out var haloGeo,
+            out var bodyGeo,
+            out var coreGeo);
         stroke.CachedLaserOuterHaloGeometry = haloGeo;
         stroke.CachedGeometry = bodyGeo;
         stroke.CachedLaserCoreGeometry = coreGeo;
-        stroke.CachedLaserCorePointCount = n;
-        stroke.Bounds = bodyGeo.Bounds;
+        stroke.CachedLaserCorePointCount = stroke.RawPoints.Count;
+        stroke.Bounds = bodyGeo?.Bounds ?? Rect.Empty;
     }
 
     /// <summary>
@@ -2988,22 +2993,23 @@ public static class SeewoStrokeAlgorithm
 
         foreach (var stroke in strokes)
         {
+            double pad = (stroke.IsShape && stroke.ShapeMode == ToolMode.ShapeAxes && !stroke.IsVectorCarved) ? 42.0 : 0.0;
             if (stroke.ShapeMode == ToolMode.StickerImage ||
                 stroke.Bounds.IsEmpty ||
-                stroke.Bounds.Right < eMinX || stroke.Bounds.Left > eMaxX ||
-                stroke.Bounds.Bottom < eMinY || stroke.Bounds.Top > eMaxY)
+                stroke.Bounds.Right < eMinX - pad || stroke.Bounds.Left > eMaxX + pad ||
+                stroke.Bounds.Bottom < eMinY - pad || stroke.Bounds.Top > eMaxY + pad)
             {
                 nextStrokes.Add(stroke);
                 continue;
             }
 
-            // 坐标系 / 函数曲线支持精准局部擦除：先把可见描边转成实心矢量轮廓，再做布尔切削。
+            // 坐标系 / 函数曲线支持精准局部擦除：先把可见描边、刻度、数字与符号转成实心矢量轮廓，再做布尔切削。
             if (stroke.IsShape && stroke.ShapeMode is ToolMode.CustomFunction or ToolMode.ShapeAxes)
             {
                 eraserGeo ??= BuildEraserCapsuleGeometry(p0, p1, eraserRadius);
                 Geometry? inkOutline = stroke.IsVectorCarved
                     ? stroke.CachedGeometry
-                    : BuildCarvedInkOutline(stroke);
+                    : BuildCarvedInkOutline(stroke, strokes);
                 if (inkOutline == null || inkOutline.FillContainsWithDetail(eraserGeo) == IntersectionDetail.Empty)
                 {
                     nextStrokes.Add(stroke);
@@ -3083,7 +3089,7 @@ public static class SeewoStrokeAlgorithm
     }
 
     /// <summary>把开放骨架几何（函数曲线/坐标轴）按绘制笔宽扩成实心轮廓，供精准橡皮逐段布尔切削；不改变未擦区域。</summary>
-    private static Geometry? BuildCarvedInkOutline(InkStrokeData stroke)
+    private static Geometry? BuildCarvedInkOutline(InkStrokeData stroke, IReadOnlyList<InkStrokeData>? allStrokes = null)
     {
         if (stroke.CachedGeometry == null)
             return null;
@@ -3096,11 +3102,115 @@ public static class SeewoStrokeAlgorithm
                 EndLineCap = PenLineCap.Round
             };
             pen.Freeze();
-            var widened = stroke.CachedGeometry.GetWidenedPathGeometry(pen, 0.12, ToleranceType.Absolute);
-            if (widened == null || widened.IsEmpty())
+
+            if (stroke.ShapeMode != ToolMode.ShapeAxes)
+            {
+                var widened = stroke.CachedGeometry.GetWidenedPathGeometry(pen, 0.12, ToleranceType.Absolute);
+                if (widened == null || widened.IsEmpty())
+                    return null;
+                widened.Freeze();
+                return widened;
+            }
+
+            // 坐标系：合并轴线、箭头、刻度线以及 O / x / y / 刻度数字，确保橡皮可擦除任意可见元素
+            var rAxes = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+            if (rAxes.Width < 10 || rAxes.Height < 10)
+                rAxes = stroke.Bounds;
+            Point origin = new(
+                rAxes.Left + rAxes.Width * Math.Clamp(stroke.AxesOriginRatioX, 0.08, 0.92),
+                rAxes.Top + rAxes.Height * Math.Clamp(stroke.AxesOriginRatioY, 0.08, 0.92));
+
+            Geometry axesBase = stroke.CachedGeometry;
+            if (stroke.AxesTickMode == AxesTickMode.UnitAndKey && stroke.AxesPxPerUnit > 2.0 && rAxes.Width >= 10 && rAxes.Height >= 10)
+                axesBase = Dialogs.FunctionPlotWindow.BuildAxesGeometry(rAxes, origin, stroke.AxesPxPerUnit, 12, stroke.AxesTickMode);
+
+            var group = new GeometryGroup { FillRule = FillRule.Nonzero };
+            var widenedAxes = axesBase.GetWidenedPathGeometry(pen, 0.12, ToleranceType.Absolute);
+            if (widenedAxes != null && !widenedAxes.IsEmpty())
+                group.Children.Add(widenedAxes);
+
+            var typeface = new Typeface(new FontFamily("Times New Roman"), FontStyles.Italic, FontWeights.SemiBold, FontStretches.Normal);
+            static FormattedText MakeFt(string text, Typeface tf, double size) =>
+                new(text, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, tf, size, Brushes.Black, 1.0);
+
+            double fontSize = Math.Clamp(14.5 + stroke.BaseThickness * 1.1, 15.0, 26.0);
+            double tickFont = Math.Clamp(11.0 + stroke.BaseThickness * 0.65, 11.5, 19.0);
+            IReadOnlyList<AxisSmartTickLabel> smartTickLabels = allStrokes != null
+                ? AxisSmartAnnotationEngine.Analyze(stroke, allStrokes)
+                : Array.Empty<AxisSmartTickLabel>();
+            bool hasSmartTicks = smartTickLabels.Count > 0;
+
+            if (stroke.ShowCircleCenterO)
+            {
+                double dotR = Math.Clamp(stroke.BaseThickness * 0.72, 2.8, 5.2);
+                group.Children.Add(new EllipseGeometry(origin, dotR, dotR));
+                var ftO = MakeFt("O", typeface, fontSize);
+                group.Children.Add(ftO.BuildGeometry(new Point(origin.X - ftO.Width - dotR - 4.0, origin.Y + 2.0)));
+            }
+
+            if (stroke.ShowAxesPositiveDirection)
+            {
+                var ftX = MakeFt("x", typeface, fontSize);
+                group.Children.Add(ftX.BuildGeometry(new Point(rAxes.Right - ftX.Width - 6.0, origin.Y + 5.0)));
+                var ftY = MakeFt("y", typeface, fontSize);
+                group.Children.Add(ftY.BuildGeometry(new Point(origin.X + 8.0, rAxes.Top + 2.0)));
+            }
+
+            if (hasSmartTicks)
+            {
+                const double tickHalf = 5.0;
+                foreach (var label in smartTickLabels)
+                {
+                    var ft = MakeFt(label.Text, typeface, tickFont);
+                    group.Children.Add(ft.BuildGeometry(label.Bounds.TopLeft));
+                    if (Math.Abs(label.Value - 1.0) >= 1e-7)
+                    {
+                        LineGeometry tickLine = label.Axis == AxisSmartAxis.X
+                            ? new LineGeometry(
+                                new Point(label.Bounds.Left + label.Bounds.Width * 0.5, origin.Y - tickHalf),
+                                new Point(label.Bounds.Left + label.Bounds.Width * 0.5, origin.Y + tickHalf))
+                            : new LineGeometry(
+                                new Point(origin.X - tickHalf, label.Bounds.Top + label.Bounds.Height * 0.5),
+                                new Point(origin.X + tickHalf, label.Bounds.Top + label.Bounds.Height * 0.5));
+                        var wTick = tickLine.GetWidenedPathGeometry(pen, 0.12, ToleranceType.Absolute);
+                        if (wTick != null && !wTick.IsEmpty())
+                            group.Children.Add(wTick);
+                    }
+                }
+            }
+            else if (stroke.AxesTickMode != AxesTickMode.None && stroke.AxesPxPerUnit > 2.0)
+            {
+                double effectivePpu = stroke.AxesPxPerUnit;
+                double lastDrawnX = double.NegativeInfinity;
+                foreach (int n in Dialogs.FunctionPlotWindow.EnumerateAxisTickValues(rAxes.Left + 16, rAxes.Right - 22, origin.X, effectivePpu, stroke.AxesTickMode, positiveIsUp: false))
+                {
+                    double tx = origin.X + n * effectivePpu;
+                    if (Math.Abs(tx - origin.X) < 12.0 || (tx - lastDrawnX) < 18.0 && Math.Abs(n) != 1)
+                        continue;
+                    var ftNum = MakeFt(n.ToString(System.Globalization.CultureInfo.InvariantCulture), typeface, tickFont);
+                    group.Children.Add(ftNum.BuildGeometry(new Point(tx - ftNum.Width * 0.5, origin.Y + 6.0)));
+                    lastDrawnX = tx;
+                }
+
+                double lastDrawnY = double.PositiveInfinity;
+                foreach (int n in Dialogs.FunctionPlotWindow.EnumerateAxisTickValues(rAxes.Top + 22, rAxes.Bottom - 14, origin.Y, effectivePpu, stroke.AxesTickMode, positiveIsUp: true))
+                {
+                    double ty = origin.Y - n * effectivePpu;
+                    if (Math.Abs(ty - origin.Y) < 12.0 || (lastDrawnY - ty) < 16.0 && Math.Abs(n) != 1)
+                        continue;
+                    var ftNum = MakeFt(n.ToString(System.Globalization.CultureInfo.InvariantCulture), typeface, tickFont);
+                    group.Children.Add(ftNum.BuildGeometry(new Point(origin.X - ftNum.Width - 7.0, ty - ftNum.Height * 0.5)));
+                    lastDrawnY = ty;
+                }
+            }
+
+            if (group.Children.Count == 0)
                 return null;
-            widened.Freeze();
-            return widened;
+            var combined = Geometry.Combine(group, Geometry.Empty, GeometryCombineMode.Union, null, 0.25, ToleranceType.Absolute);
+            if (combined == null || combined.IsEmpty())
+                return null;
+            combined.Freeze();
+            return combined;
         }
         catch
         {

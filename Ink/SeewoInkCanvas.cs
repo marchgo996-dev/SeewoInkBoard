@@ -175,12 +175,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
     private double _replayStrokeProgress;
     private DispatcherTimer? _replayTimer;
 
+    private readonly ContainerVisual _activeLaserBakedHalo = new();
+    private readonly ContainerVisual _activeLaserBakedBody = new();
+    private readonly ContainerVisual _activeLaserBakedCore = new();
+    private int _laserBakedRawEnd;
+
     private sealed class LaserTrail
     {
         public required InkStrokeData Stroke { get; init; }
-        public required DrawingVisual HaloVisual { get; init; }
-        public required DrawingVisual BodyVisual { get; init; }
-        public required DrawingVisual CoreVisual { get; init; }
+        public required ContainerVisual HaloVisual { get; init; }
+        public required ContainerVisual BodyVisual { get; init; }
+        public required ContainerVisual CoreVisual { get; init; }
         public double CreatedAtMs { get; set; }
         public double HoldDurationMs { get; init; }
         public double FadeDurationMs { get; init; }
@@ -574,14 +579,19 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public SeewoInkCanvas()
     {
         _laserHaloPlane.Children.Add(_laserTrailHaloLayer);
+        _laserHaloPlane.Children.Add(_activeLaserBakedHalo);
         _laserHaloPlane.Children.Add(_activeLaserLiveHalo);
+        _activeLaserBakedHalo.Effect = _activeLaserHaloBlurEffect;
+        _activeLaserBakedHalo.CacheMode = new BitmapCache { RenderAtScale = 0.5 };
         _activeLaserLiveHalo.Effect = _activeLaserHaloBlurEffect;
         _activeLaserLiveHalo.CacheMode = new BitmapCache { RenderAtScale = 0.5 };
 
         _laserBodyPlane.Children.Add(_laserTrailBodyLayer);
+        _laserBodyPlane.Children.Add(_activeLaserBakedBody);
         _laserBodyPlane.Children.Add(_activeLaserLiveBody);
 
         _laserCorePlane.Children.Add(_laserTrailCoreLayer);
+        _laserCorePlane.Children.Add(_activeLaserBakedCore);
         _laserCorePlane.Children.Add(_activeLaserLiveCore);
 
         _visuals = new VisualCollection(this)
@@ -3020,8 +3030,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _activeStroke.EndDwellMs = 0;
                 if (_activeStroke.PenStyle == PenStyle.Laser)
                 {
-                    // O(1) 轻量渲染：仅构建一次主体轮廓，光晕复用扩边画笔，亮芯走轻量中心线
-                    if (nowMs - _lastLaserRenderMs >= 16.0)
+                    // 增量烘焙已稳定前段，仅实时计算最后 28 点尾锋（100% 原始曲线，不降级成直线且 80fps 丝滑）
+                    if (nowMs - _lastLaserRenderMs >= 12.0)
                     {
                         _lastLaserRenderMs = nowMs;
                         RenderActiveLaserIncremental();
@@ -3311,21 +3321,89 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
             }
 
-            // 抬笔后分三平面（半分辨率柔光晕层 -> 饱和色主边层 -> 纯白亮芯层）合批渲染，三层笔锋严格同源
+            // 抬笔后直接将已烘焙前段 + 最终收锋尾段转移至淡出层，零全笔重算、零跳变
             finished.IsFinalized = true;
             double laserSpread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
+            double laserIntensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
             double laserBaseW = Math.Max(1.2, finished.BaseThickness);
             double laserHaloScale = Math.Clamp(1.42 + laserSpread * 0.14, 1.50, 2.05);
             double laserCoreScale = Math.Clamp(0.34 + (laserBaseW - 3.0) * 0.006, 0.30, 0.42);
+            EnsureLaserResources(finished.Color, finished.BaseThickness, laserIntensity, laserSpread);
+
+            var haloContainer = new ContainerVisual();
+            var bodyContainer = new ContainerVisual();
+            var coreContainer = new ContainerVisual();
+
             if (!finished.IsShape)
-                SeewoStrokeAlgorithm.BuildLaserTripleGeometries(finished, laserHaloScale, laserCoreScale, applyTailTaper: true);
+            {
+                const int overlap = 3;
+                int tailStart = Math.Max(0, _laserBakedRawEnd - overlap);
+                int count = finished.RawPoints.Count - tailStart;
+                var tailSlice = finished.RawPoints.GetRange(tailStart, Math.Max(0, count));
+
+                // 转移已烘焙前段
+                while (_activeLaserBakedHalo.Children.Count > 0)
+                {
+                    var v = _activeLaserBakedHalo.Children[0];
+                    _activeLaserBakedHalo.Children.RemoveAt(0);
+                    haloContainer.Children.Add(v);
+                }
+                while (_activeLaserBakedBody.Children.Count > 0)
+                {
+                    var v = _activeLaserBakedBody.Children[0];
+                    _activeLaserBakedBody.Children.RemoveAt(0);
+                    bodyContainer.Children.Add(v);
+                }
+                while (_activeLaserBakedCore.Children.Count > 0)
+                {
+                    var v = _activeLaserBakedCore.Children[0];
+                    _activeLaserBakedCore.Children.RemoveAt(0);
+                    coreContainer.Children.Add(v);
+                }
+
+                // 仅烘焙最后活跃尾锋段
+                if (tailSlice.Count > 0)
+                {
+                    SeewoStrokeAlgorithm.BuildLaserSegmentTripleGeometries(
+                        tailSlice, finished, laserHaloScale, laserCoreScale,
+                        applyStartTaper: tailStart == 0, applyTailTaper: true,
+                        out var hTail, out var bTail, out var cTail);
+                    if (laserIntensity > 0.01 && hTail != null)
+                    {
+                        var hv = new DrawingVisual();
+                        using (var dc = hv.RenderOpen()) dc.DrawGeometry(_cachedLaserHaloBrush, null, hTail);
+                        haloContainer.Children.Add(hv);
+                    }
+                    if (bTail != null)
+                    {
+                        var bv = new DrawingVisual();
+                        using (var dc = bv.RenderOpen()) dc.DrawGeometry(_cachedLaserMainBrush, null, bTail);
+                        bodyContainer.Children.Add(bv);
+                    }
+                    if (cTail != null)
+                    {
+                        var cv = new DrawingVisual();
+                        using (var dc = cv.RenderOpen()) dc.DrawGeometry(_cachedLaserCoreBrush, null, cTail);
+                        coreContainer.Children.Add(cv);
+                    }
+                }
+            }
             else
+            {
                 SeewoStrokeAlgorithm.FinalizeStroke(finished);
+                var hv = new DrawingVisual();
+                using (var hdc = hv.RenderOpen()) DrawLaserStrokeHalo(hdc, finished, trimCoreTail: true);
+                haloContainer.Children.Add(hv);
+                var bv = new DrawingVisual();
+                using (var bdc = bv.RenderOpen()) DrawLaserStrokeBody(bdc, finished, trimCoreTail: true, includeHalo: false);
+                bodyContainer.Children.Add(bv);
+                var cv = new DrawingVisual();
+                using (var cdc = cv.RenderOpen()) DrawLaserStrokeCore(cdc, finished, trimCoreTail: true);
+                coreContainer.Children.Add(cv);
+            }
+
             ClearActiveLaserVisuals();
 
-            var haloVisual = new DrawingVisual();
-            using (var hdc = haloVisual.RenderOpen())
-                DrawLaserStrokeHalo(hdc, finished, trimCoreTail: true);
             if (_laserHaloBlurEffect.Radius > 0.1)
             {
                 var trailBlur = new BlurEffect
@@ -3335,17 +3413,9 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     RenderingBias = RenderingBias.Performance
                 };
                 trailBlur.Freeze();
-                haloVisual.Effect = trailBlur;
+                haloContainer.Effect = trailBlur;
             }
-            haloVisual.CacheMode = new BitmapCache { RenderAtScale = 0.5 };
-
-            var bodyVisual = new DrawingVisual();
-            using (var bdc = bodyVisual.RenderOpen())
-                DrawLaserStrokeBody(bdc, finished, trimCoreTail: true, includeHalo: false);
-
-            var coreVisual = new DrawingVisual();
-            using (var cdc = coreVisual.RenderOpen())
-                DrawLaserStrokeCore(cdc, finished, trimCoreTail: true);
+            haloContainer.CacheMode = new BitmapCache { RenderAtScale = 0.5 };
 
             while (_laserTrails.Count >= MaxLaserTrails)
             {
@@ -3356,18 +3426,18 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 _laserTrails.RemoveAt(0);
             }
 
-            _laserTrailHaloLayer.Children.Add(haloVisual);
-            _laserTrailBodyLayer.Children.Add(bodyVisual);
-            _laserTrailCoreLayer.Children.Add(coreVisual);
+            _laserTrailHaloLayer.Children.Add(haloContainer);
+            _laserTrailBodyLayer.Children.Add(bodyContainer);
+            _laserTrailCoreLayer.Children.Add(coreContainer);
 
             double fadeMs = Math.Clamp(Settings.Laser.FadeDurationMs, 400, 4000);
             double holdMs = Math.Clamp(fadeMs * 0.45, 450, 900);
             _laserTrails.Add(new LaserTrail
             {
                 Stroke = finished,
-                HaloVisual = haloVisual,
-                BodyVisual = bodyVisual,
-                CoreVisual = coreVisual,
+                HaloVisual = haloContainer,
+                BodyVisual = bodyContainer,
+                CoreVisual = coreContainer,
                 CreatedAtMs = now,
                 HoldDurationMs = holdMs,
                 FadeDurationMs = fadeMs
@@ -3759,6 +3829,10 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     private void ClearActiveLaserVisuals()
     {
+        _activeLaserBakedHalo.Children.Clear();
+        _activeLaserBakedBody.Children.Clear();
+        _activeLaserBakedCore.Children.Clear();
+        _laserBakedRawEnd = 0;
         ClearVisual(_activeLaserLiveHalo);
         ClearVisual(_activeLaserLiveBody);
         ClearVisual(_activeLaserLiveCore);
@@ -3779,33 +3853,78 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (total == 0)
             return;
 
-        // 实时重算单层高斯柔光晕 + 饱和色霓虹主边 + 纯白亮芯（超长连续笔迹实时走轻量中心线，抬笔再补全笔锋）
         double intensity = Math.Clamp(Settings.Laser.HaloIntensity, 0.0, 1.0);
         double spread = Math.Clamp(Settings.Laser.HaloSpread, 0.5, 4.0);
         EnsureLaserResources(_activeStroke.Color, _activeStroke.BaseThickness, intensity, spread);
 
-        // 单遍 O(1) 有界生成三层带笔锋闭合轮廓：光晕、主笔、白芯全部实时出锋且丝滑不卡
         double baseW = Math.Max(1.2, _activeStroke.BaseThickness);
         double haloScale = Math.Clamp(1.42 + spread * 0.14, 1.50, 2.05);
         double coreScale = Math.Clamp(0.34 + (baseW - 3.0) * 0.006, 0.30, 0.42);
-        SeewoStrokeAlgorithm.BuildLaserTripleGeometries(_activeStroke, haloScale, coreScale, applyTailTaper: true);
+
+        const int liveTailWindow = 28;
+        const int bakeChunkSize = 16;
+        const int overlap = 3;
+
+        // 将已稳定的前段以原始全精度曲线增量烘焙，与活跃尾段保留 3 点重叠，既不重算也不脱离
+        while (total - _laserBakedRawEnd >= liveTailWindow + bakeChunkSize)
+        {
+            int newBakeEnd = total - liveTailWindow;
+            int sliceStart = Math.Max(0, _laserBakedRawEnd - overlap);
+            int chunkLen = newBakeEnd - sliceStart;
+            if (chunkLen < 2)
+                break;
+
+            var chunkSlice = _activeStroke.RawPoints.GetRange(sliceStart, chunkLen);
+            SeewoStrokeAlgorithm.BuildLaserSegmentTripleGeometries(
+                chunkSlice, _activeStroke, haloScale, coreScale,
+                applyStartTaper: sliceStart == 0, applyTailTaper: false,
+                out var hChunk, out var bChunk, out var cChunk);
+
+            if (intensity > 0.01 && hChunk != null)
+            {
+                var hv = new DrawingVisual();
+                using (var dc = hv.RenderOpen()) dc.DrawGeometry(_cachedLaserHaloBrush, null, hChunk);
+                _activeLaserBakedHalo.Children.Add(hv);
+            }
+            if (bChunk != null)
+            {
+                var bv = new DrawingVisual();
+                using (var dc = bv.RenderOpen()) dc.DrawGeometry(_cachedLaserMainBrush, null, bChunk);
+                _activeLaserBakedBody.Children.Add(bv);
+            }
+            if (cChunk != null)
+            {
+                var cv = new DrawingVisual();
+                using (var dc = cv.RenderOpen()) dc.DrawGeometry(_cachedLaserCoreBrush, null, cChunk);
+                _activeLaserBakedCore.Children.Add(cv);
+            }
+            _laserBakedRawEnd = newBakeEnd;
+        }
+
+        // 仅实时计算当前最后 ~28–44 点活跃笔锋段，三层（光晕/主笔/白芯）实时出锋且恒定 O(1) 耗时
+        int tailStart = Math.Max(0, _laserBakedRawEnd - overlap);
+        var tailSlice = _activeStroke.RawPoints.GetRange(tailStart, total - tailStart);
+        SeewoStrokeAlgorithm.BuildLaserSegmentTripleGeometries(
+            tailSlice, _activeStroke, haloScale, coreScale,
+            applyStartTaper: tailStart == 0, applyTailTaper: true,
+            out var hTail, out var bTail, out var cTail);
 
         using (var hdc = _activeLaserLiveHalo.RenderOpen())
         {
-            if (intensity > 0.01 && _activeStroke.CachedLaserOuterHaloGeometry != null)
-                hdc.DrawGeometry(_cachedLaserHaloBrush, null, _activeStroke.CachedLaserOuterHaloGeometry);
+            if (intensity > 0.01 && hTail != null)
+                hdc.DrawGeometry(_cachedLaserHaloBrush, null, hTail);
         }
 
         using (var bdc = _activeLaserLiveBody.RenderOpen())
         {
-            if (_activeStroke.CachedGeometry != null)
-                bdc.DrawGeometry(_cachedLaserMainBrush, null, _activeStroke.CachedGeometry);
+            if (bTail != null)
+                bdc.DrawGeometry(_cachedLaserMainBrush, null, bTail);
         }
 
         using (var cdc = _activeLaserLiveCore.RenderOpen())
         {
-            if (_activeStroke.CachedLaserCoreGeometry != null)
-                cdc.DrawGeometry(_cachedLaserCoreBrush, null, _activeStroke.CachedLaserCoreGeometry);
+            if (cTail != null)
+                cdc.DrawGeometry(_cachedLaserCoreBrush, null, cTail);
         }
     }
 
@@ -5056,7 +5175,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 var ft = GetCachedFormattedText("O", penBrush, fontSize);
                 dc.DrawText(ft, new Point(center.X + dotR + 4.5, center.Y + 1.0));
             }
-            else if (stroke.ShapeMode == ToolMode.ShapeAxes && (stroke.ShowCircleCenterO || stroke.ShowAxesPositiveDirection || stroke.AxesTickMode != AxesTickMode.None))
+            else if (!stroke.IsVectorCarved && stroke.ShapeMode == ToolMode.ShapeAxes && (stroke.ShowCircleCenterO || stroke.ShowAxesPositiveDirection || stroke.AxesTickMode != AxesTickMode.None))
             {
                 var rAxes = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
                 if (rAxes.Width < 10 || rAxes.Height < 10)
