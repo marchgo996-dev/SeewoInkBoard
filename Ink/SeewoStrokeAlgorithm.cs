@@ -313,32 +313,146 @@ public static class SeewoStrokeAlgorithm
 
     #region 3. 弧长 Smoothstep 收笔笔锋 & 闭合中点二次贝塞尔轮廓
 
-    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, double endVelocity, double baseThickness, BrushCurveConfig cfg, double endDwellMs, bool enableDwellShorten, double dwellSensitivity)
+    /// <summary>
+    /// 检测并裁除收笔处因连笔/回勾产生的短急折尾段，避免轮廓内折产生凹陷缺口，直接利落收为平头。
+    /// </summary>
+    private static List<InkSamplePoint> TrimTailHookIfConcave(
+        List<InkSamplePoint> fitted,
+        double baseThickness,
+        out bool trimmedHook)
+    {
+        trimmedHook = false;
+        int n = fitted.Count;
+        double minTotalLen = Math.Max(baseThickness * 2.4, 8.0);
+        if (n < 6)
+            return fitted;
+
+        var cumLen = new double[n];
+        for (int i = 1; i < n; i++)
+            cumLen[i] = cumLen[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
+
+        double totalLen = cumLen[n - 1];
+        if (totalLen < minTotalLen)
+            return fitted;
+
+        double maxHookLen = Math.Min(totalLen * 0.30, Math.Max(baseThickness * 1.65, 6.0));
+        double bodyLookback = Math.Max(baseThickness * 1.2, 4.0);
+        Point endPos = fitted[n - 1].Position;
+
+        int cutIdx = -1;
+        for (int i = n - 2; i >= 2 && totalLen - cumLen[i] <= maxHookLen; i--)
+        {
+            int anchor = i - 1;
+            while (anchor > 0 && cumLen[i] - cumLen[anchor] < bodyLookback)
+                anchor--;
+
+            Vector vBody = fitted[i].Position - fitted[anchor].Position;
+            Vector vTail = endPos - fitted[i].Position;
+            if (vBody.Length <= 1e-3 || vTail.Length <= 1e-3)
+                continue;
+
+            vBody.Normalize();
+            vTail.Normalize();
+            double dot = Math.Clamp(Vector.Multiply(vBody, vTail), -1.0, 1.0);
+            double turnDeg = Math.Acos(dot) * 180.0 / Math.PI;
+            if (turnDeg >= 55.0)
+                cutIdx = i; // 继续向前找同一窗口内最早的急折点
+        }
+
+        if (cutIdx >= 2)
+        {
+            trimmedHook = true;
+            return fitted.GetRange(0, cutIdx + 1);
+        }
+
+        return fitted;
+    }
+
+    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, InkStrokeData stroke, bool forceBlunt)
     {
         int n = fitted.Count;
-        double tau = 55.0 / Math.Clamp(dwellSensitivity, 0.40, 2.00);
-        double dwellDecay = (enableDwellShorten && endDwellMs > 45.0)
-            ? Math.Exp(-(endDwellMs - 45.0) / tau)
-            : 1.0;
-        double effectiveTaperStrength = cfg.EndTaperStrength * dwellDecay;
-        if (n < 3 || effectiveTaperStrength <= 0.01)
+        var cfg = stroke.CurveConfig;
+        double baseThickness = stroke.BaseThickness;
+
+        if (forceBlunt || n < 3)
+        {
+            stroke.SmoothedTailTaper = 0.0;
             return fitted;
+        }
 
         var cumLen = new double[n];
         cumLen[0] = 0;
         for (int i = 1; i < n; i++)
-        {
             cumLen[i] = cumLen[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
-        }
 
         double totalLen = cumLen[n - 1];
         double minTotalLen = Math.Min(8.0, Math.Max(1.6, baseThickness * 2.0));
         if (totalLen < minTotalLen)
+        {
+            stroke.SmoothedTailTaper = 0.0;
+            return fitted;
+        }
+
+        // 1. 速度驱动平头 ↔ 笔锋（慢速稳稳平头，快速顺滑出锋）
+        double sens = Math.Clamp(cfg.VelocitySensitivity, 0.40, 2.50);
+        double effVel = stroke.FilteredVelocity * Math.Sqrt(sens);
+        const double vLow = 0.28;
+        const double vHigh = 1.05;
+        double vt = Math.Clamp((effVel - vLow) / (vHigh - vLow), 0.0, 1.0);
+        double speedTaper = vt * vt * (3.0 - 2.0 * vt);
+
+        // 2. 停顿缩短衰减
+        double tau = 55.0 / Math.Clamp(stroke.DwellTaperSensitivity, 0.40, 2.00);
+        double dwellDecay = (stroke.EnableDwellTaperShorten && stroke.EndDwellMs > 45.0)
+            ? Math.Exp(-(stroke.EndDwellMs - 45.0) / tau)
+            : 1.0;
+
+        // 3. 尾段方向一致性（偏折/回钩时平滑退回平头，防止歪斜出锋造成凹陷）
+        double alignFactor = 1.0;
+        double tailProbe = Math.Min(totalLen * 0.22, Math.Max(baseThickness * 1.4, 4.0));
+        int splitIdx = n - 2;
+        while (splitIdx > 1 && totalLen - cumLen[splitIdx] < tailProbe)
+            splitIdx--;
+        int bodyAnchor = splitIdx - 1;
+        while (bodyAnchor > 0 && cumLen[splitIdx] - cumLen[bodyAnchor] < Math.Max(baseThickness * 1.2, 4.0))
+            bodyAnchor--;
+        Vector vBody = fitted[splitIdx].Position - fitted[bodyAnchor].Position;
+        Vector vTail = fitted[n - 1].Position - fitted[splitIdx].Position;
+        if (vBody.Length > 1e-3 && vTail.Length > 1e-3)
+        {
+            vBody.Normalize();
+            vTail.Normalize();
+            double dot = Math.Clamp(Vector.Multiply(vBody, vTail), -1.0, 1.0);
+            double rawAlign = Math.Clamp((dot - 0.35) / 0.45, 0.0, 1.0);
+            alignFactor = rawAlign * rawAlign * (3.0 - 2.0 * rawAlign);
+        }
+
+        double targetTaper = speedTaper * dwellDecay * alignFactor;
+
+        // 4. EMA 平滑避免实时书写笔锋抽动
+        if (stroke.SmoothedTailTaper < 0.0)
+        {
+            stroke.SmoothedTailTaper = stroke.IsFinalized ? targetTaper : targetTaper * 0.25;
+        }
+        else if (!stroke.IsFinalized)
+        {
+            double alpha = targetTaper >= stroke.SmoothedTailTaper ? 0.16 : 0.22;
+            stroke.SmoothedTailTaper += (targetTaper - stroke.SmoothedTailTaper) * alpha;
+        }
+        else
+        {
+            stroke.SmoothedTailTaper = stroke.SmoothedTailTaper * 0.35 + targetTaper * 0.65;
+        }
+
+        double taperBlend = Math.Clamp(stroke.SmoothedTailTaper, 0.0, 1.0);
+        double effectiveTaperStrength = cfg.EndTaperStrength * taperBlend;
+        if (effectiveTaperStrength <= 0.015)
             return fitted;
 
+        double maxTaperLen = (baseThickness * 2.1 + stroke.FilteredVelocity * 4.2 * cfg.VelocitySensitivity) * taperBlend;
         double taperLen = Math.Min(
-            totalLen * Math.Clamp(cfg.EndTaperLengthRatio * 0.65, 0.06, 0.18),
-            Math.Max(Math.Min(10.0, baseThickness * 2.5) * dwellDecay, (baseThickness * 2.1 + endVelocity * dwellDecay * 4.2 * cfg.VelocitySensitivity) * dwellDecay));
+            totalLen * Math.Clamp(cfg.EndTaperLengthRatio * 0.65, 0.06, 0.18) * (0.35 + 0.65 * taperBlend),
+            Math.Max(Math.Min(10.0, baseThickness * 2.5) * taperBlend, maxTaperLen));
         if (taperLen < Math.Min(3.0, Math.Max(0.5, baseThickness * 0.6)))
             return fitted;
         double startTaperAt = totalLen - taperLen;
@@ -418,10 +532,16 @@ public static class SeewoStrokeAlgorithm
                 }
             }
         }
-        // 实时绘制笔锋（书写过程中即刻呈现平滑收锋，停顿越久笔锋急剧缩短）
+        // 收笔短急折连笔/回勾裁除：直接收为平头，防止内折产生凹陷缺口
+        bool trimmedTailHook = false;
+        if (stroke.PenStyle == PenStyle.SeewoCalligraphy && fitted.Count >= 6)
+        {
+            fitted = TrimTailHookIfConcave(fitted, stroke.BaseThickness, out trimmedTailHook);
+        }
+        // 实时绘制笔锋（慢速平头、快速出锋，平滑过渡不抽动）
         if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
         {
-            fitted = ApplyTailTaper(fitted, stroke.FilteredVelocity, stroke.BaseThickness, stroke.CurveConfig, stroke.EndDwellMs, stroke.EnableDwellTaperShorten, stroke.DwellTaperSensitivity);
+            fitted = ApplyTailTaper(fitted, stroke, forceBlunt: trimmedTailHook);
         }
 
         stroke.SmoothedPoints = fitted;
@@ -794,10 +914,12 @@ public static class SeewoStrokeAlgorithm
         double startRVal = Math.Max(smoothR[0] * radiusScale, minRadiusFloor);
         double endRVal = Math.Max(smoothR[n - 1] * radiusScale, minRadiusFloor);
         double bodyRefRVal = Math.Max(smoothR[Math.Max(0, n - 6)] * radiusScale, minRadiusFloor);
-        bool endIsFastFlick = endRVal < bodyRefRVal * 0.44;
+        double endRatio = endRVal / Math.Max(bodyRefRVal, minRadiusFloor);
+        double flickT = Math.Clamp((0.78 - endRatio) / (0.78 - 0.32), 0.0, 1.0);
+        double flickBlend = flickT * flickT * (3.0 - 2.0 * flickT); // 0 = 饱满平头, 1 = 锐利笔锋
         double slantLenScale = Math.Clamp(totalArcLen / Math.Max(1.0, 1.4 * (startRVal + endRVal)), 0.0, 1.0);
         double startSlantRatio = seewoFountainCaps ? ComputeNibSlant(txs[0], tys[0]) * slantLenScale : 0.0;
-        double endSlantRatio = (seewoFountainCaps && !endIsFastFlick) ? ComputeNibSlant(txs[n - 1], tys[n - 1]) * 0.60 * slantLenScale : 0.0;
+        double endSlantRatio = seewoFountainCaps ? ComputeNibSlant(txs[n - 1], tys[n - 1]) * 0.60 * slantLenScale * (1.0 - flickBlend) : 0.0;
         double blendStartLen = Math.Max(0.4, startRVal * 1.25);
         double blendEndLen = Math.Max(0.4, endRVal * 1.25);
 
@@ -812,7 +934,7 @@ public static class SeewoStrokeAlgorithm
             double r = Math.Max(smoothR[i] * radiusScale, minRadiusFloor);
 
             double wStart = Math.Clamp(1.0 - cumLen[i] / blendStartLen, 0.0, 1.0);
-            double wEnd = endIsFastFlick ? 0.0 : Math.Clamp(1.0 - (totalArcLen - cumLen[i]) / blendEndLen, 0.0, 1.0);
+            double wEnd = Math.Clamp(1.0 - (totalArcLen - cumLen[i]) / blendEndLen, 0.0, 1.0) * (1.0 - flickBlend);
             double effSlant = startSlantRatio * wStart + endSlantRatio * wEnd;
             double slantX = effSlant * r * txs[i];
             double slantY = effSlant * r * tys[i];
@@ -917,26 +1039,18 @@ public static class SeewoStrokeAlgorithm
             double enx = -ety;
             double eny = etx;
 
-            if (endIsFastFlick)
+            const int capStepsSq = 6;
+            double axialScale = 0.50 + 0.38 * flickBlend; // 0.50(柔和饱满平头) -> 0.88(锐利笔锋)
+            double sqExp = 0.78 + 0.62 * flickBlend;      // 0.78(平头微方) -> 1.40(收尖出锋)
+            for (int i = 1; i < capStepsSq; i++)
             {
-                AppendUnique(poly, new Point(endP.X + etx * (0.28 * endR) + enx * (0.40 * endR), endP.Y + ety * (0.28 * endR) + eny * (0.40 * endR)));
-                AppendUnique(poly, new Point(endP.X + etx * (0.82 * endR), endP.Y + ety * (0.82 * endR)));
-                AppendUnique(poly, new Point(endP.X + etx * (0.28 * endR) - enx * (0.40 * endR), endP.Y + ety * (0.28 * endR) - eny * (0.40 * endR)));
-            }
-            else
-            {
-                const int capStepsSq = 6;
-                const double sqExp = 0.92; // 柔和微方垂露收笔
-                for (int i = 1; i < capStepsSq; i++)
-                {
-                    double t = Math.PI / 2.0 - (Math.PI * i) / capStepsSq;
-                    double cosT = Math.Max(0.0, Math.Cos(t));
-                    double sinT = Math.Sin(t);
-                    double axial = 0.60 * Math.Pow(cosT, sqExp) * endR;
-                    double lateral = Math.Sign(sinT) * Math.Pow(Math.Abs(sinT), sqExp) * endR;
-                    double slant = endSlantRatio * lateral;
-                    AppendUnique(poly, new Point(endP.X + etx * (axial + slant) + enx * lateral, endP.Y + ety * (axial + slant) + eny * lateral));
-                }
+                double t = Math.PI / 2.0 - (Math.PI * i) / capStepsSq;
+                double cosT = Math.Max(0.0, Math.Cos(t));
+                double sinT = Math.Sin(t);
+                double axial = axialScale * Math.Pow(cosT, sqExp) * endR;
+                double lateral = Math.Sign(sinT) * Math.Pow(Math.Abs(sinT), sqExp) * endR;
+                double slant = endSlantRatio * lateral;
+                AppendUnique(poly, new Point(endP.X + etx * (axial + slant) + enx * lateral, endP.Y + ety * (axial + slant) + eny * lateral));
             }
         }
         else

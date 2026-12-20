@@ -559,6 +559,8 @@ public sealed class InkStrokeData
     public List<InkSamplePoint> SmoothedPoints { get; set; } = new();
 
     public double FilteredVelocity { get; set; } = 0.25;
+    /// <summary>平滑后的实时笔锋混合系数（-1 表示未初始化，0 = 平头，1 = 完整笔锋），防止书写时笔锋抽动</summary>
+    public double SmoothedTailTaper { get; set; } = -1.0;
     /// <summary>收笔前在终点处停顿的时长 ms，停顿越长笔锋急剧缩短</summary>
     public double EndDwellMs { get; set; }
     /// <summary>是否启用停顿收锋缩短以及灵敏度（创建笔迹时由 AppSettings 同步）</summary>
