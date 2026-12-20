@@ -332,13 +332,14 @@ public static class SeewoStrokeAlgorithm
         }
 
         double totalLen = cumLen[n - 1];
-        if (totalLen < 8.0)
+        double minTotalLen = Math.Min(8.0, Math.Max(1.6, baseThickness * 2.0));
+        if (totalLen < minTotalLen)
             return fitted;
 
         double taperLen = Math.Min(
             totalLen * Math.Clamp(cfg.EndTaperLengthRatio * 0.65, 0.06, 0.18),
-            Math.Max(10.0 * dwellDecay, (baseThickness * 2.1 + endVelocity * dwellDecay * 4.2 * cfg.VelocitySensitivity) * dwellDecay));
-        if (taperLen < 3.0)
+            Math.Max(Math.Min(10.0, baseThickness * 2.5) * dwellDecay, (baseThickness * 2.1 + endVelocity * dwellDecay * 4.2 * cfg.VelocitySensitivity) * dwellDecay));
+        if (taperLen < Math.Min(3.0, Math.Max(0.5, baseThickness * 0.6)))
             return fitted;
         double startTaperAt = totalLen - taperLen;
 
@@ -397,7 +398,7 @@ public static class SeewoStrokeAlgorithm
                 stroke.EndDwellMs,
                 stroke.EnableDwellTaperShorten,
                 stroke.DwellTaperSensitivity,
-                isFinalized: applyTailTaper);
+                isFinalized: stroke.IsFinalized);
         }
         else if (stroke.PenStyle == PenStyle.Laser && fitted.Count >= 4)
         {

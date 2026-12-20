@@ -938,11 +938,12 @@ public sealed class SeewoInkCanvas : FrameworkElement
                     CurveConfig = cur.CurveConfig.Clone(),
                     EndDwellMs = take >= cur.RawPoints.Count ? cur.EndDwellMs : 0,
                     EnableDwellTaperShorten = cur.EnableDwellTaperShorten,
-                    DwellTaperSensitivity = cur.DwellTaperSensitivity
+                    DwellTaperSensitivity = cur.DwellTaperSensitivity,
+                    IsFinalized = take >= cur.RawPoints.Count
                 };
                 for (int k = 0; k < take; k++)
                     partial.RawPoints.Add(cur.RawPoints[k]);
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(partial, applyTailTaper: take >= cur.RawPoints.Count);
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(partial, applyTailTaper: true);
                 DrawStroke(dc, partial, 1.0);
             }
             else
@@ -1453,7 +1454,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 DwellTaperSensitivity = Settings.DwellTaperSensitivity
             };
             SeewoStrokeAlgorithm.TryAppendPoint(stroke, startPos, _clock.Elapsed.TotalMilliseconds, 0.5);
-            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: false);
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: true);
             _multiTouchStrokes[id] = stroke;
 
             if (_multiTouchStrokes.Count > 1)
@@ -1719,7 +1720,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             if (appendedAny)
             {
                 stroke.EndDwellMs = 0;
-                SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: false);
+                SeewoStrokeAlgorithm.RebuildStrokeGeometry(stroke, applyTailTaper: true);
                 RenderActiveLayer();
             }
             else if (stroke.RawPoints.Count >= 3 && !stroke.IsShape &&
@@ -2742,7 +2743,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 ? SnapToAnyEndpoint(pos, _activeStroke, true, out _)
                 : pos;
             SeewoStrokeAlgorithm.TryAppendPoint(_activeStroke, startPos, _clock.Elapsed.TotalMilliseconds, pressure);
-            SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: false);
+            SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: true);
         }
 
         if (isLaser)
@@ -3019,7 +3020,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
                 }
                 else
                 {
-                    SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: false);
+                    SeewoStrokeAlgorithm.RebuildStrokeGeometry(_activeStroke, applyTailTaper: true);
                     RenderActiveLayer();
                 }
             }
