@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace SeewoInkBoard.Services;
 
@@ -10,6 +11,34 @@ namespace SeewoInkBoard.Services;
 public sealed class WebRtcReceiverHost
 {
     public static WebRtcReceiverHost Instance { get; } = new();
+
+    private const int SM_CXSCREEN = 0;
+    private const int SM_CYSCREEN = 1;
+    private const int GWL_STYLE = -16;
+    private const int WS_CAPTION = 0x00C00000;
+    private const int WS_THICKFRAME = 0x00040000;
+    private const int WS_MINIMIZEBOX = 0x00020000;
+    private const int WS_MAXIMIZEBOX = 0x00010000;
+    private const int WS_SYSMENU = 0x00080000;
+    private const uint SWP_NOSIZE = 0x0001;
+    private const uint SWP_NOMOVE = 0x0002;
+    private const uint SWP_NOACTIVATE = 0x0010;
+    private const uint SWP_FRAMECHANGED = 0x0020;
+    private const uint SWP_SHOWWINDOW = 0x0040;
+    private static readonly IntPtr HWND_TOPMOST = new(-1);
+    private static readonly IntPtr HWND_NOTOPMOST = new(-2);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "GetWindowLongW")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+    [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
+    private static extern int SetWindowLong(IntPtr hWnd, int nIndex, int dwNewLong);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int x, int y, int cx, int cy, uint uFlags);
 
     private readonly object _gate = new();
     private Process? _browserProc;
@@ -27,6 +56,16 @@ public sealed class WebRtcReceiverHost
                 catch { return false; }
             }
         }
+    }
+
+    public static void EnsureWindowAboveReceiver(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try
+        {
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        catch { }
     }
 
     public static string? ResolveBrowserExe()
@@ -58,11 +97,16 @@ public sealed class WebRtcReceiverHost
         string profileDir = Path.Combine(AppDataPaths.DataRoot, "webrtc_rx_profile");
         try { Directory.CreateDirectory(profileDir); } catch { }
 
+        int screenW = GetSystemMetrics(SM_CXSCREEN);
+        int screenH = GetSystemMetrics(SM_CYSCREEN);
+        if (screenW <= 0) screenW = 1920;
+        if (screenH <= 0) screenH = 1080;
+
         string url = $"http://127.0.0.1:{httpPort}/webrtc-rx";
         var psi = new ProcessStartInfo
         {
             FileName = exe,
-            Arguments = $"--app=\"{url}\" --start-fullscreen --autoplay-policy=no-user-gesture-required --disable-infobars --no-first-run --user-data-dir=\"{profileDir}\"",
+            Arguments = $"--app=\"{url}\" --window-position=0,0 --window-size={screenW},{screenH} --autoplay-policy=no-user-gesture-required --disable-infobars --no-first-run --user-data-dir=\"{profileDir}\"",
             UseShellExecute = false
         };
 
@@ -76,7 +120,33 @@ public sealed class WebRtcReceiverHost
             {
                 _browserProc = proc;
             }
-            return (true, "已启动 WebRTC 极速接收窗（请保持透明批注模式直接书写）");
+
+            _ = Task.Run(async () =>
+            {
+                for (int i = 0; i < 40; i++)
+                {
+                    await Task.Delay(100).ConfigureAwait(false);
+                    try
+                    {
+                        if (proc.HasExited) return;
+                        proc.Refresh();
+                        IntPtr hwnd = proc.MainWindowHandle;
+                        if (hwnd == IntPtr.Zero) continue;
+
+                        int style = GetWindowLong(hwnd, GWL_STYLE);
+                        style &= ~(WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU);
+                        SetWindowLong(hwnd, GWL_STYLE, style);
+                        SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, screenW, screenH, SWP_NOACTIVATE | SWP_FRAMECHANGED | SWP_SHOWWINDOW);
+                        return;
+                    }
+                    catch
+                    {
+                        return;
+                    }
+                }
+            });
+
+            return (true, "已启动 WebRTC 极速接收窗（无边框底层，工具栏保持置顶）");
         }
         catch (Exception ex)
         {

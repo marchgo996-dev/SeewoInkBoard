@@ -18,6 +18,8 @@ namespace SeewoInkBoard;
 
 public partial class MainWindow
 {
+    private bool _isWebRtcDirectActive;
+
     #region Background & Video Engine
 
     private void BgPreset_Click(object sender, RoutedEventArgs e)
@@ -484,22 +486,46 @@ public partial class MainWindow
                 {
                     if (active)
                     {
+                        _isWebRtcDirectActive = true;
                         SetWhiteboardMode(false);
                         CameraFeedImage.Visibility = Visibility.Collapsed;
                         MediaBackdropBorder.Visibility = Visibility.Collapsed;
-                        ShowToast("WebRTC 极速直连已开启：请在透明批注模式下直接书写");
+                        CameraNameText.Text = "⚡ WebRTC 直连";
+                        CameraNameTextRight.Text = "⚡ WebRTC 直连";
+                        BtnCameraSwitch.Visibility = Visibility.Collapsed;
+                        BtnCameraSwitchRight.Visibility = Visibility.Collapsed;
+                        BtnPhoneQrReopen.Visibility = Visibility.Visible;
+                        BtnPhoneQrReopenRight.Visibility = Visibility.Visible;
+                        UpdateMediaSplitLayout();
+
+                        void EnsureAbove()
+                        {
+                            if (!_isWebRtcDirectActive) return;
+                            Topmost = true;
+                            WebRtcReceiverHost.EnsureWindowAboveReceiver(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                        }
+                        EnsureAbove();
+                        _ = Task.Delay(500).ContinueWith(_ => Dispatcher.BeginInvoke(EnsureAbove));
+                        _ = Task.Delay(1500).ContinueWith(_ => Dispatcher.BeginInvoke(EnsureAbove));
+
+                        ShowToast("WebRTC 极速直连已开启：工具栏已置顶，可直接透明批注");
                     }
-                    else if (_hasPhoneCastActive)
+                    else
                     {
-                        MediaBackdropBorder.Visibility = Visibility.Visible;
-                        CameraFeedImage.Visibility = Visibility.Visible;
+                        _isWebRtcDirectActive = false;
+                        if (_hasPhoneCastActive)
+                        {
+                            MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
+                            CameraFeedImage.Visibility = Visibility.Visible;
+                        }
+                        UpdateMediaSplitLayout();
                     }
                 };
                 _phoneCastWindow.StopServiceRequested += (_, _) => StopPhoneCast();
                 _phoneCastWindow.Closed += (_, _) =>
                 {
                     _phoneCastWindow = null;
-                    if (_hasPhoneCastActive && !_phoneCastFirstFrameReceived)
+                    if (_hasPhoneCastActive && !_phoneCastFirstFrameReceived && !_isWebRtcDirectActive)
                         StopPhoneCast();
                 };
                 _phoneCastWindow.Show();
@@ -513,6 +539,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             _hasPhoneCastActive = false;
+            _isWebRtcDirectActive = false;
             BtnPhoneCastDock.IsChecked = false;
             ThemedMessageBox.Show(this, $"无法启动手机扫码服务：{ex.Message}", "手机无线传屏", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
@@ -709,6 +736,7 @@ public partial class MainWindow
     private void StopPhoneCast()
     {
         _hasPhoneCastActive = false;
+        _isWebRtcDirectActive = false;
         InkCanvas.IsPanAllowed = _hasCameraActive;
         CameraPanTransform.X = 0;
         CameraPanTransform.Y = 0;
@@ -735,6 +763,7 @@ public partial class MainWindow
             UpdateMediaSplitLayout();
         }
         BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
+        BtnPhoneQrReopenRight.Visibility = Visibility.Collapsed;
         BtnCameraSwitch.Visibility = Visibility.Visible;
         if (!_hasCameraActive)
             ResetLiveFreezeUi();
@@ -1511,6 +1540,8 @@ public partial class MainWindow
     {
         bool collapsed = FloatingBall.Visibility == Visibility.Visible;
         bool camOn = !collapsed && _isWhiteboardMode && (_hasCameraActive || (_hasPhoneCastActive && _phoneCastFirstFrameReceived));
+        bool webrtcOn = !collapsed && _hasPhoneCastActive && _isWebRtcDirectActive;
+        bool showCamToolbar = camOn || webrtcOn;
         bool pdfOn = !collapsed && _isWhiteboardMode && _hasPdfLoaded;
         bool a4On = !collapsed && _isWhiteboardMode && _isA4ScrollMode;
 
@@ -1549,9 +1580,9 @@ public partial class MainWindow
             SplitSideToolbar.Visibility = Visibility.Collapsed;
             SplitSideToolbarRight.Visibility = Visibility.Collapsed;
 
-            CameraControlBar.Visibility = camOn ? Visibility.Visible : Visibility.Collapsed;
-            CameraControlBarRight.Visibility = (camOn && showRightSide) ? Visibility.Visible : Visibility.Collapsed;
-            CameraBottomBar.Visibility = (camOn && showBottomBar) ? Visibility.Visible : Visibility.Collapsed;
+            CameraControlBar.Visibility = showCamToolbar ? Visibility.Visible : Visibility.Collapsed;
+            CameraControlBarRight.Visibility = (showCamToolbar && showRightSide) ? Visibility.Visible : Visibility.Collapsed;
+            CameraBottomBar.Visibility = (showCamToolbar && showBottomBar) ? Visibility.Visible : Visibility.Collapsed;
 
             PdfSideToolbarLeft.Visibility = pdfOn ? Visibility.Visible : Visibility.Collapsed;
             PdfSideToolbarRight.Visibility = (pdfOn && showRightSide) ? Visibility.Visible : Visibility.Collapsed;

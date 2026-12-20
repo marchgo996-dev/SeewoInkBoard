@@ -1348,6 +1348,40 @@ function stopWebRtcPublish() {
   }
 }
 
+function applyWebRtcQuality() {
+  if (activeStream && activeStream.getVideoTracks) {
+    var tracks = activeStream.getVideoTracks();
+    for (var ti = 0; ti < tracks.length; ti++) {
+      try {
+        tracks[ti].contentHint = isHdMode ? 'detail' : 'motion';
+      } catch (e) {}
+    }
+  }
+  if (!rtcPc || typeof rtcPc.getSenders !== 'function') return;
+  try {
+    var senders = rtcPc.getSenders();
+    for (var i = 0; i < senders.length; i++) {
+      var sender = senders[i];
+      if (!sender || !sender.track || sender.track.kind !== 'video') continue;
+      if (typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') continue;
+      var params = sender.getParameters() || {};
+      if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+      if (isHdMode) {
+        params.encodings[0].maxBitrate = 6000000;
+        params.encodings[0].scaleResolutionDownBy = 1.0;
+        params.encodings[0].maxFramerate = 30;
+        params.degradationPreference = 'maintain-resolution';
+      } else {
+        params.encodings[0].maxBitrate = 1200000;
+        params.encodings[0].scaleResolutionDownBy = 2.0;
+        params.encodings[0].maxFramerate = 24;
+        params.degradationPreference = 'maintain-framerate';
+      }
+      sender.setParameters(params).catch(function() {});
+    }
+  } catch (e) {}
+}
+
 function startWebRtcPublish() {
   if (!activeStream || typeof RTCPeerConnection !== 'function') return;
   if (!wsReady || !wsConn || wsConn.readyState !== 1) return;
@@ -1356,6 +1390,7 @@ function startWebRtcPublish() {
   try {
     rtcPc = new RTCPeerConnection({ iceServers: [] });
     activeStream.getVideoTracks().forEach(function(t) { rtcPc.addTrack(t, activeStream); });
+    applyWebRtcQuality();
     rtcPc.onicecandidate = function(ev) {
       if (ev.candidate && wsConn && wsConn.readyState === 1) {
         wsConn.send(JSON.stringify({ type: 'ice', candidate: ev.candidate }));
@@ -1363,6 +1398,7 @@ function startWebRtcPublish() {
     };
     rtcPc.onconnectionstatechange = function() {
       if (rtcPc && rtcPc.connectionState === 'connected') {
+        applyWebRtcQuality();
         setStatus('WebRTC 极速直连中', 'live');
       }
     };
@@ -1385,7 +1421,7 @@ function ensureH264Encoder(w, h) {
   if (h264Disabled || typeof VideoEncoder !== 'function' || !window.isSecureContext) return false;
   var ew = Math.max(2, w & ~1);
   var eh = Math.max(2, h & ~1);
-  var bitrate = isHdMode ? 1400000 : 650000;
+  var bitrate = isHdMode ? 4500000 : 1000000;
   var key = ew + 'x' + eh + ':' + bitrate;
   if (h264Encoder && h264CfgKey === key && h264Encoder.state === 'configured') return true;
   stopH264Encoder();
@@ -2089,7 +2125,20 @@ function toggleQuality() {
   isHdMode = !isHdMode;
   btnQuality.textContent = isHdMode ? '高清' : '流畅';
   btnQuality.className = isHdMode ? 'mini on' : 'mini';
-  tipText.textContent = isHdMode ? '高清传输 (1920px 全画幅)' : '流畅传输 (960px 高帧率)';
+  tipText.textContent = isHdMode ? '高清模式 (1920×1440 · 高码率细节优先)' : '流畅模式 (960×720 · 省带宽高帧率)';
+  if (activeStream && currentMode === 'camera' && activeStream.getVideoTracks) {
+    var ts = activeStream.getVideoTracks();
+    if (ts && ts.length > 0 && typeof ts[0].applyConstraints === 'function') {
+      ts[0].applyConstraints({
+        width: { ideal: isHdMode ? 1920 : 960 },
+        height: { ideal: isHdMode ? 1440 : 720 }
+      }).catch(function() {});
+    }
+  }
+  applyWebRtcQuality();
+  if (preferredStreamMode === 'h264') {
+    stopH264Encoder();
+  }
 }
 
 function compute43SourceCrop(vw, vh, digitalZoom) {
@@ -2289,7 +2338,7 @@ function pumpNextFrame() {
     var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
     var crop = compute43SourceCrop(vw, vh, digitalZoom);
     var isSlowLink = adaptiveQualityOffset < -0.10;
-    var maxSide = currentMode === 'screen' ? (isSlowLink ? 960 : 1280) : (isHdMode ? (isSlowLink ? 960 : 1280) : 768);
+    var maxSide = currentMode === 'screen' ? (isSlowLink ? 1280 : 1600) : (isHdMode ? (isSlowLink ? 1440 : 1920) : 800);
     var longest = Math.max(crop.sw, crop.sh);
     var scale = longest > maxSide ? (maxSide / longest) : 1;
     var w = Math.max(2, Math.round(crop.sw * scale) & ~1);
@@ -2305,7 +2354,7 @@ function pumpNextFrame() {
         scheduleNextPump(25);
         return;
       }
-      if (digitalZoom <= 1.02) {
+      if (isHdMode && digitalZoom <= 1.02) {
         var directW = Math.max(2, vw & ~1);
         var directH = Math.max(2, vh & ~1);
         if (ensureH264Encoder(directW, directH)) {
@@ -2346,7 +2395,7 @@ function pumpNextFrame() {
       }
     }
 
-    var baseQ = currentMode === 'screen' ? 0.60 : (isHdMode ? 0.62 : 0.50);
+    var baseQ = currentMode === 'screen' ? 0.72 : (isHdMode ? 0.80 : 0.52);
     var q = Math.max(0.38, Math.min(0.75, baseQ + adaptiveQualityOffset));
     var t0 = Date.now();
     canvasToJpegBlob(q, function(blob) {
