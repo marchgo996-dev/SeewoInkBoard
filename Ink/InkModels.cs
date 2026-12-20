@@ -497,6 +497,8 @@ public sealed class AppSettings
     public WhiteboardGridStyle WhiteboardGridStyle { get; set; } = WhiteboardGridStyle.None;
     public double WhiteboardGridSpacing { get; set; } = 48.0;
     public double WhiteboardGridOpacity { get; set; } = 0.22;
+    /// <summary>白板辅助网格/底纹自定义颜色（空字符串表示随深浅底板自动反色）</summary>
+    public string WhiteboardGridColorHex { get; set; } = "";
     public MediaFitMode MediaFitMode { get; set; } = MediaFitMode.Uniform;
     public bool DarkBackdropForMedia { get; set; } = true;
     public bool PdfDefaultScrollMode { get; set; } = true;

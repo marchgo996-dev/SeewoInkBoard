@@ -84,7 +84,7 @@ public sealed class CameraService : IAsyncDisposable
                 .FirstOrDefault() ?? descriptor.Characteristics[0]);
 
         ActiveCameraName = descriptor.Name;
-        int capW = MaxLiveDecodeWidth;
+        int capW = PreferHighResolution ? Math.Min(MaxLiveDecodeWidth, 1280) : Math.Min(MaxLiveDecodeWidth, 960);
         _chosenDecodeWidthCap = chosen.Width > capW ? capW : 0;
         ActiveFormatSummary = $"{chosen.Width}x{chosen.Height} {chosen.FramesPerSecond.PrettyPrint}fps {chosen.PixelFormat}";
 

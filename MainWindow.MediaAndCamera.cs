@@ -115,6 +115,38 @@ public partial class MainWindow
         }
     }
 
+    private void BgGridColor_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string hex)
+        {
+            _settings.WhiteboardGridColorHex = hex;
+            SettingsPersistence.Save(_settings);
+            if (_isGridVisible)
+                RedrawTeachingGrid();
+            ShowToast(string.IsNullOrEmpty(hex) ? "底纹颜色已设为自动对比" : "已应用自定义底纹颜色");
+        }
+    }
+
+    private void BtnCustomGridColor_Click(object sender, RoutedEventArgs e)
+    {
+        Color initial = Color.FromRgb(148, 163, 184);
+        if (!string.IsNullOrWhiteSpace(_settings.WhiteboardGridColorHex))
+        {
+            try { initial = (Color)ColorConverter.ConvertFromString(_settings.WhiteboardGridColorHex); }
+            catch { }
+        }
+        var picker = new ColorPickerWindow(initial) { Owner = this };
+        if (picker.ShowDialog() == true)
+        {
+            var c = picker.SelectedColor;
+            _settings.WhiteboardGridColorHex = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+            SettingsPersistence.Save(_settings);
+            if (_isGridVisible)
+                RedrawTeachingGrid();
+            ShowToast("已应用自定义底纹颜色");
+        }
+    }
+
     private DrawingBrush? _activeGridTileBrush;
     private readonly MatrixTransform _gridBrushTransform = new();
     private System.Windows.Shapes.Line? _crossAxisXLine;
@@ -176,6 +208,15 @@ public partial class MainWindow
         double luma = 0.299 * bg.R + 0.587 * bg.G + 0.114 * bg.B;
         bool isLight = luma > 155;
         Color ink = isLight ? Color.FromArgb(alpha, 30, 41, 59) : Color.FromArgb(alpha, 255, 255, 255);
+        if (!string.IsNullOrWhiteSpace(_settings.WhiteboardGridColorHex))
+        {
+            try
+            {
+                var custom = (Color)ColorConverter.ConvertFromString(_settings.WhiteboardGridColorHex);
+                ink = Color.FromArgb(alpha, custom.R, custom.G, custom.B);
+            }
+            catch { }
+        }
         var lineBrush = new SolidColorBrush(ink);
         lineBrush.Freeze();
 
@@ -520,30 +561,9 @@ public partial class MainWindow
             return;
 
         RenderOptions.SetBitmapScalingMode(CameraFeedImage, BitmapScalingMode.Linear);
-
-        if (_liveCameraSurface == null ||
-            _liveCameraSurface.PixelWidth != w ||
-            _liveCameraSurface.PixelHeight != h ||
-            _liveCameraSurface.Format != src.Format)
-        {
-            _liveCameraSurface = new WriteableBitmap(w, h, 96, 96, src.Format, null);
-            CameraFeedImage.Source = _liveCameraSurface;
-        }
-        else if (!ReferenceEquals(CameraFeedImage.Source, _liveCameraSurface))
-        {
-            CameraFeedImage.Source = _liveCameraSurface;
-        }
-
-        _liveCameraSurface.Lock();
-        try
-        {
-            src.CopyPixels(new Int32Rect(0, 0, w, h), _liveCameraSurface.BackBuffer, h * _liveCameraSurface.BackBufferStride, _liveCameraSurface.BackBufferStride);
-            _liveCameraSurface.AddDirtyRect(new Int32Rect(0, 0, w, h));
-        }
-        finally
-        {
-            _liveCameraSurface.Unlock();
-        }
+        // 直接绑定后台已 Freeze 的 BitmapSource，避免每帧在 UI 线程 Lock + CopyPixels 拷贝数 MB 像素
+        if (!ReferenceEquals(CameraFeedImage.Source, src))
+            CameraFeedImage.Source = src;
     }
 
     private void RebuildMultiPhotoGrid()
@@ -694,7 +714,6 @@ public partial class MainWindow
         {
             CameraFeedImage.Visibility = Visibility.Collapsed;
             CameraFeedImage.Source = null;
-            _liveCameraSurface = null;
             MediaBackdropBorder.Visibility = Visibility.Collapsed;
             UpdateMediaSplitLayout();
         }
@@ -791,7 +810,6 @@ public partial class MainWindow
         await _cameraService.StopAsync();
         CameraFeedImage.Visibility = Visibility.Collapsed;
         CameraFeedImage.Source = null;
-        _liveCameraSurface = null;
         MediaBackdropBorder.Visibility = Visibility.Collapsed;
         UpdateMediaSplitLayout();
         UpdateStatusBadge();

@@ -58,7 +58,6 @@ public partial class MainWindow : Window
     private bool _isMultiPhotoGridMode;
     private bool _isScanEnhanced;
     private BitmapSource? _lastRawLiveFrame;
-    private WriteableBitmap? _liveCameraSurface;
     private int _uiFramePending;
     private int _liveScanBusy;
     private long _lastLiveScanTick;
@@ -513,7 +512,7 @@ public partial class MainWindow : Window
             !_isViewingCapturedPhoto &&
             !(_isScanEnhanced && Volatile.Read(ref _liveScanBusy) != 0) &&
             Volatile.Read(ref _uiFramePending) == 0 &&
-            (Environment.TickCount64 - _lastLiveFrameUiTick) >= (InkCanvas.IsActiveInking ? 90 : 18);
+            (Environment.TickCount64 - _lastLiveFrameUiTick) >= (InkCanvas.IsActiveInking ? 95 : 50);
         _cameraService.FrameArrived += (_, frame) =>
         {
             _lastRawLiveFrame = frame;
@@ -544,7 +543,7 @@ public partial class MainWindow : Window
                 });
                 return;
             }
-            long minInterval = InkCanvas.IsActiveInking ? 90 : 20;
+            long minInterval = InkCanvas.IsActiveInking ? 95 : 50;
             if (now - _lastLiveFrameUiTick < minInterval) return;
             if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
                 return;
@@ -588,7 +587,7 @@ public partial class MainWindow : Window
                 });
                 return;
             }
-            long minInterval = (_phoneCastFirstFrameReceived && InkCanvas.IsActiveInking) ? 90 : 20;
+            long minInterval = (_phoneCastFirstFrameReceived && InkCanvas.IsActiveInking) ? 95 : 50;
             if (_phoneCastFirstFrameReceived && now - _lastLiveFrameUiTick < minInterval) return;
             if (Interlocked.Exchange(ref _uiFramePending, 1) == 1)
                 return;

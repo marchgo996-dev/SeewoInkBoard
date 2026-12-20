@@ -90,6 +90,7 @@ public static class SettingsPersistence
         public WhiteboardGridStyle WhiteboardGridStyle { get; set; } = WhiteboardGridStyle.None;
         public double WhiteboardGridSpacing { get; set; } = 48.0;
         public double WhiteboardGridOpacity { get; set; } = 0.22;
+        public string WhiteboardGridColorHex { get; set; } = "";
         public MediaFitMode MediaFitMode { get; set; } = MediaFitMode.Uniform;
         public bool DarkBackdropForMedia { get; set; } = true;
         public bool PdfDefaultScrollMode { get; set; } = true;
@@ -223,6 +224,7 @@ public static class SettingsPersistence
         settings.WhiteboardGridStyle = dto.WhiteboardGridStyle;
         settings.WhiteboardGridSpacing = Math.Clamp(dto.WhiteboardGridSpacing, 24.0, 96.0);
         settings.WhiteboardGridOpacity = Math.Clamp(dto.WhiteboardGridOpacity, 0.08, 0.65);
+        settings.WhiteboardGridColorHex = dto.WhiteboardGridColorHex ?? "";
         settings.MediaFitMode = dto.MediaFitMode;
         settings.DarkBackdropForMedia = dto.DarkBackdropForMedia;
         settings.PdfDefaultScrollMode = dto.PdfDefaultScrollMode;
@@ -356,6 +358,7 @@ public static class SettingsPersistence
                 WhiteboardGridStyle = settings.WhiteboardGridStyle,
                 WhiteboardGridSpacing = settings.WhiteboardGridSpacing,
                 WhiteboardGridOpacity = settings.WhiteboardGridOpacity,
+                WhiteboardGridColorHex = settings.WhiteboardGridColorHex,
                 MediaFitMode = settings.MediaFitMode,
                 DarkBackdropForMedia = settings.DarkBackdropForMedia,
                 PdfDefaultScrollMode = settings.PdfDefaultScrollMode,

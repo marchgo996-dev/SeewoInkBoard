@@ -572,7 +572,7 @@ public sealed class PhoneCastServer : IDisposable
         try
         {
             using var ms = new MemoryStream(imageBytes, offset, count, writable: false);
-            int capW = isPhoto ? 0 : (PreferHdDefault ? 1920 : 1280);
+            int capW = isPhoto ? 0 : (PreferHdDefault ? 1280 : 800);
             int naturalW = capW > 0 ? TryReadJpegWidth(imageBytes, offset, count) : 0;
 
             var bmp = new BitmapImage();
@@ -1013,6 +1013,21 @@ function sendFrameFast(modeName, blob, onDone, onFail) {
         onDone();
         return;
       } catch (e) {}
+    }
+    if (typeof blob.arrayBuffer === 'function') {
+      blob.arrayBuffer().then(function(buf) {
+        try {
+          var jpegBytes = new Uint8Array(buf);
+          var packet = new Uint8Array(jpegBytes.length + 1);
+          packet[0] = modeByte;
+          packet.set(jpegBytes, 1);
+          wsConn.send(packet.buffer);
+          onDone();
+        } catch (e) {
+          postJpegBlob('/frame?mode=' + modeName, blob, onDone, onFail);
+        }
+      }, function() { postJpegBlob('/frame?mode=' + modeName, blob, onDone, onFail); });
+      return;
     }
     var fr = new FileReader();
     fr.onload = function() {
@@ -1821,14 +1836,17 @@ function toggleScanEnhance() {
   tipText.textContent = isScanEnhanced ? '已开启文档扫描增强' : '已恢复原图';
 }
 
+var adaptiveQualityOffset = 0;
 function pumpNextFrame() {
   if (!streaming || isFrozen) return;
   if (video.readyState >= 2 && video.videoWidth > 0) {
+    var frameStart = Date.now();
     var vw = video.videoWidth;
     var vh = video.videoHeight;
     var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
     var crop = compute43SourceCrop(vw, vh, digitalZoom);
-    var maxSide = currentMode === 'screen' ? 1920 : (isHdMode ? 1920 : 960);
+    var isSlowLink = adaptiveQualityOffset < -0.10;
+    var maxSide = currentMode === 'screen' ? (isSlowLink ? 960 : 1280) : (isHdMode ? (isSlowLink ? 960 : 1280) : 768);
     var longest = Math.max(crop.sw, crop.sh);
     var scale = longest > maxSide ? (maxSide / longest) : 1;
     var w = Math.round(crop.sw * scale);
@@ -1840,10 +1858,15 @@ function pumpNextFrame() {
 
     ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
 
-    var q = currentMode === 'screen' ? 0.70 : (isHdMode ? 0.78 : 0.55);
+    var baseQ = currentMode === 'screen' ? 0.60 : (isHdMode ? 0.62 : 0.50);
+    var q = Math.max(0.38, Math.min(0.75, baseQ + adaptiveQualityOffset));
+    var t0 = Date.now();
     canvasToJpegBlob(q, function(blob) {
       if (!blob || !streaming || isFrozen) return;
       sendFrameFast(currentMode, blob, function() {
+        var sendMs = Date.now() - t0;
+        if (sendMs > 70) adaptiveQualityOffset = Math.max(-0.24, adaptiveQualityOffset - 0.04);
+        else if (sendMs < 35) adaptiveQualityOffset = Math.min(0, adaptiveQualityOffset + 0.02);
         sentFrames++;
         var now = Date.now();
         if (now - lastFpsTime >= 1000) {
@@ -1853,10 +1876,11 @@ function pumpNextFrame() {
           lastFpsTime = now;
         }
         if (streaming && !isFrozen) {
-          if (typeof requestAnimationFrame === 'function') requestAnimationFrame(pumpNextFrame);
-          else setTimeout(pumpNextFrame, 0);
+          var delay = Math.max(0, 50 - (Date.now() - frameStart));
+          setTimeout(pumpNextFrame, delay);
         }
       }, function() {
+        adaptiveQualityOffset = Math.max(-0.24, adaptiveQualityOffset - 0.06);
         setStatus('网络重连中...');
         if (streaming && !isFrozen) setTimeout(pumpNextFrame, 200);
       });

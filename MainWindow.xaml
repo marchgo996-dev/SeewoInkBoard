@@ -1202,6 +1202,17 @@
                             <ToggleButton Content="四线格" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="FourLineThreeGrid" Click="BgGridStyle_Click"/>
                             <ToggleButton Content="五线谱" Style="{StaticResource ToolToggleStyle}" Padding="4,5" Margin="2" FontSize="11" Tag="MusicStaff" Click="BgGridStyle_Click"/>
                         </UniformGrid>
+                        <StackPanel Orientation="Horizontal" Margin="2,0,2,10" VerticalAlignment="Center">
+                            <TextBlock Text="底纹色:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                            <Button Content="自动" Style="{StaticResource PillButtonStyle}" Padding="7,3" FontSize="10.5" Tag="" Click="BgGridColor_Click" ToolTip="随深浅底板自动切换对比色"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="20" Height="20" Background="#FFFFFFFF" Tag="#FFFFFFFF" Click="BgGridColor_Click" ToolTip="纯白"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="20" Height="20" Background="#FF94A3B8" Tag="#FF94A3B8" Click="BgGridColor_Click" ToolTip="中性灰"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="20" Height="20" Background="#FF38BDF8" Tag="#FF38BDF8" Click="BgGridColor_Click" ToolTip="天蓝"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="20" Height="20" Background="#FF22C55E" Tag="#FF22C55E" Click="BgGridColor_Click" ToolTip="翠绿"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="20" Height="20" Background="#FFF59E0B" Tag="#FFF59E0B" Click="BgGridColor_Click" ToolTip="琥珀"/>
+                            <Button Style="{StaticResource ColorSwatchStyle}" Width="20" Height="20" Background="#FF1E293B" Tag="#FF1E293B" Click="BgGridColor_Click" ToolTip="深灰蓝"/>
+                            <Button Content="自定义" Style="{StaticResource PillButtonStyle}" Padding="7,3" FontSize="10.5" Margin="4,0,0,0" Click="BtnCustomGridColor_Click"/>
+                        </StackPanel>
 
                         <TextBlock Text="媒体与文档背景" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" FontWeight="SemiBold" Margin="2,0,0,6"/>
                         <UniformGrid Columns="2" Margin="0,0,0,4">
