@@ -68,6 +68,7 @@ public partial class SettingsWindow : Window
 
         // Shape Recognition
         var sr = _settings.ShapeRecognition;
+        ChkCircleHoldLasso.IsChecked = _settings.EnableCircleHoldLasso;
         ChkShapeRecog.IsChecked = sr.Enabled;
         ChkShapeRecognizeLine.IsChecked = sr.RecognizeLine;
         ChkShapeRecognizeShapes.IsChecked = sr.RecognizeShapes;
@@ -521,6 +522,7 @@ public partial class SettingsWindow : Window
     {
         if (!_isReady) return;
         _isReady = false;
+        _settings.EnableCircleHoldLasso = ChkCircleHoldLasso.IsChecked == true;
         _settings.ShapeRecognition.Enabled = ChkShapeRecog.IsChecked == true;
         _settings.ShapeRecognition.RecognizeLine = ChkShapeRecognizeLine.IsChecked == true;
         _settings.ShapeRecognition.RecognizeShapes = ChkShapeRecognizeShapes.IsChecked == true;
@@ -1270,6 +1272,7 @@ public partial class SettingsWindow : Window
         _settings.EnableEndpointSnap = defaults.EnableEndpointSnap;
         _settings.EnablePenEndpointSnap = defaults.EnablePenEndpointSnap;
         _settings.EnableLaserHoldShapeRecognition = defaults.EnableLaserHoldShapeRecognition;
+        _settings.EnableCircleHoldLasso = defaults.EnableCircleHoldLasso;
         _settings.EndpointSnapDistancePx = defaults.EndpointSnapDistancePx;
         _settings.EnableClearConfirm = defaults.EnableClearConfirm;
         _settings.ClearConfirmMinStrokes = defaults.ClearConfirmMinStrokes;

@@ -217,6 +217,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     // 套索选择状态（支持自由套索、方形套索与 9 点缩放旋转手柄）
     private readonly List<Point> _lassoLoop = new();
+    private readonly DispatcherTimer _circleLassoAnimTimer;
+    private bool _isCircleLassoMorphing;
+    private double _circleLassoAnimStartMs;
+    private Geometry? _circleLassoSourceGeo;
+    private Color _circleLassoSourceColor;
+    private Point _circleLassoCenter;
+    private List<Point>? _circleLassoTargetPoly;
     private readonly List<Point> _committedLassoLoop = new();
     private readonly List<InkStrokeData> _selectedStrokes = new();
     private readonly HashSet<InkStrokeData> _selectedStrokeSet = new();
@@ -575,6 +582,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public event EventHandler<bool>? PalmEraserStateChanged;
     public event EventHandler<string>? StatusToastRequested;
     public event EventHandler<bool>? LassoInteractionActiveChanged;
+    public event EventHandler? CircleHoldLassoTriggered;
 
     public SeewoInkCanvas()
     {
@@ -629,6 +637,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
         _holdShapeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(420) };
         _holdShapeTimer.Tick += OnHoldShapeTimerTick;
+        _circleLassoAnimTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(16) };
+        _circleLassoAnimTimer.Tick += OnCircleLassoAnimTick;
 
         _zoomAnimationTimer = new DispatcherTimer(DispatcherPriority.Render)
         {
@@ -1011,6 +1021,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
 
     public void ClearSelection()
     {
+        if (_isCircleLassoMorphing)
+        {
+            _circleLassoAnimTimer.Stop();
+            _isCircleLassoMorphing = false;
+            _circleLassoSourceGeo = null;
+            _circleLassoTargetPoly = null;
+        }
         if (_selectedStrokes.Count == 0 && _lassoLoop.Count == 0 && _committedLassoLoop.Count == 0 && _lastLassoRect.IsEmpty && _rectLassoCurrent.IsEmpty)
             return;
 
@@ -1251,7 +1268,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
         if (target == null && _touchHoldStrokeId.HasValue && _multiTouchStrokes.Count == 1)
             _multiTouchStrokes.TryGetValue(_touchHoldStrokeId.Value, out target);
 
-        if ((!normalHoldEnabled && !autoShapeMode) || target == null || target.IsShape ||
+        bool circleLassoAllowed = ToolMode == ToolMode.Pen &&
+            Settings.EnableCircleHoldLasso &&
+            target != null &&
+            !target.IsShape &&
+            target.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.Ballpoint;
+
+        if ((!normalHoldEnabled && !autoShapeMode && !circleLassoAllowed) || target == null || target.IsShape ||
             target.PenStyle == PenStyle.Highlighter || target.PenStyle == PenStyle.Tape ||
             (target.PenStyle == PenStyle.Laser && !Settings.EnableLaserHoldShapeRecognition))
         {
@@ -1286,6 +1309,17 @@ public sealed class SeewoInkCanvas : FrameworkElement
             (target.PenStyle == PenStyle.Laser && !Settings.EnableLaserHoldShapeRecognition))
             return;
 
+        // 画笔模式下画圈包住笔迹并长按停顿：先执行画圈转套索（空圈继续保留为普通笔迹/可参与图形识别）
+        if (Settings.EnableCircleHoldLasso && ToolMode == ToolMode.Pen &&
+            target.PenStyle is PenStyle.SeewoCalligraphy or PenStyle.Ballpoint &&
+            TryConvertStrokeToCircleLasso(target, isTouchTarget))
+            return;
+
+        bool shapeRecogEnabled = ToolMode == ToolMode.AutoShape ||
+            (Settings.ShapeRecognition.Enabled && (Settings.ShapeRecognition.RecognizeLine || Settings.ShapeRecognition.RecognizeShapes));
+        if (!shapeRecogEnabled)
+            return;
+
         var cfg = ToolMode == ToolMode.AutoShape
             ? new ShapeRecognitionConfig
             {
@@ -1312,6 +1346,180 @@ public sealed class SeewoInkCanvas : FrameworkElement
             RenderActiveLayer();
             StatusToastRequested?.Invoke(this, $"已自动识别：{recognizedLabel}");
         }
+    }
+
+    private bool TryConvertStrokeToCircleLasso(InkStrokeData target, bool isTouchTarget)
+    {
+        if (target.RawPoints.Count < 10 || CurrentPage.Strokes.Count == 0)
+            return false;
+
+        Rect loopBounds = Rect.Empty;
+        double perimeter = 0.0;
+        var rawPositions = new List<Point>(target.RawPoints.Count);
+        for (int i = 0; i < target.RawPoints.Count; i++)
+        {
+            Point p = target.RawPoints[i].Position;
+            rawPositions.Add(p);
+            loopBounds.Union(p);
+            if (i > 0)
+                perimeter += Distance(rawPositions[i - 1], p);
+        }
+
+        if (loopBounds.Width < 20.0 || loopBounds.Height < 20.0)
+            return false;
+
+        double maxDim = Math.Max(loopBounds.Width, loopBounds.Height);
+        double endGap = Distance(rawPositions[0], rawPositions[^1]);
+        if (endGap > Math.Max(36.0, maxDim * 0.42))
+            return false;
+        if (perimeter < (loopBounds.Width + loopBounds.Height) * 1.45)
+            return false;
+
+        var simplified = SeewoStrokeAlgorithm.SimplifyRdp(rawPositions, 3.0);
+        if (simplified.Count < 3)
+            simplified = rawPositions;
+
+        var polyGeo = new StreamGeometry { FillRule = FillRule.EvenOdd };
+        using (var ctx = polyGeo.Open())
+        {
+            ctx.BeginFigure(simplified[0], isFilled: true, isClosed: true);
+            for (int i = 1; i < simplified.Count; i++)
+                ctx.LineTo(simplified[i], isStroked: false, isSmoothJoin: false);
+        }
+        polyGeo.Freeze();
+
+        Rect tolerantBounds = loopBounds;
+        tolerantBounds.Inflate(2.0, 2.0);
+        var hits = new List<InkStrokeData>();
+        foreach (var s in CurrentPage.Strokes)
+        {
+            if (IsStrokeTouchedByPolygonFast(s, simplified, polyGeo, loopBounds, tolerantBounds))
+                hits.Add(s);
+        }
+
+        if (hits.Count == 0)
+            return false;
+
+        // 撤销当前画圈临时笔迹，使抬笔后不会把圈本身落到画布上
+        Geometry? srcGeo = target.CachedGeometry;
+        Color srcColor = target.Color;
+        if (isTouchTarget && _touchHoldStrokeId.HasValue)
+        {
+            _multiTouchStrokes.Remove(_touchHoldStrokeId.Value);
+            _touchHoldStrokeId = null;
+        }
+        else
+        {
+            _activeStroke = null;
+            _isDrawing = false;
+        }
+        RenderActiveLayer();
+
+        // 切换为套索选中态
+        _selectedStrokes.Clear();
+        _selectedStrokeSet.Clear();
+        _lassoLoop.Clear();
+        _committedLassoLoop.Clear();
+        _lastLassoRect = loopBounds;
+        _committedLassoLoop.AddRange(simplified);
+        foreach (var s in hits)
+        {
+            _selectedStrokes.Add(s);
+            _selectedStrokeSet.Add(s);
+        }
+        RecomputeSelectionBounds();
+        _isLassoBubbleVisible = false;
+
+        // 播放 260ms 画圈溶散 -> 涟漪扩散 -> 套索虚线浮现过渡动画
+        _isCircleLassoMorphing = true;
+        _circleLassoAnimStartMs = _clock.Elapsed.TotalMilliseconds;
+        _circleLassoSourceGeo = srcGeo;
+        _circleLassoSourceColor = srcColor;
+        _circleLassoCenter = new Point(loopBounds.Left + loopBounds.Width * 0.5, loopBounds.Top + loopBounds.Height * 0.5);
+        _circleLassoTargetPoly = new List<Point>(simplified);
+        _circleLassoAnimTimer.Start();
+        OnCircleLassoAnimTick(null, EventArgs.Empty);
+
+        SelectionChanged?.Invoke(this, HasSelection);
+        CircleHoldLassoTriggered?.Invoke(this, EventArgs.Empty);
+        StatusToastRequested?.Invoke(this, $"画圈转套索：已套中 {_selectedStrokes.Count} 项（拖动移动 · 轻点打开菜单）");
+        return true;
+    }
+
+    private void OnCircleLassoAnimTick(object? sender, EventArgs e)
+    {
+        if (!_isCircleLassoMorphing || _circleLassoTargetPoly == null || _circleLassoTargetPoly.Count < 3)
+        {
+            _circleLassoAnimTimer.Stop();
+            _isCircleLassoMorphing = false;
+            _circleLassoSourceGeo = null;
+            _circleLassoTargetPoly = null;
+            RenderLassoOverlay();
+            return;
+        }
+
+        double t = Math.Clamp((_clock.Elapsed.TotalMilliseconds - _circleLassoAnimStartMs) / 260.0, 0.0, 1.0);
+        if (t >= 1.0)
+        {
+            _circleLassoAnimTimer.Stop();
+            _isCircleLassoMorphing = false;
+            _circleLassoSourceGeo = null;
+            _circleLassoTargetPoly = null;
+            RenderLassoOverlay();
+            return;
+        }
+
+        double ease = 1.0 - Math.Pow(1.0 - t, 3.0);
+        double pulse = 1.0 + 0.032 * Math.Sin(t * Math.PI);
+        double invZoom = 1.0 / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor);
+
+        var polyGeo = new StreamGeometry { FillRule = FillRule.EvenOdd };
+        using (var ctx = polyGeo.Open())
+        {
+            ctx.BeginFigure(_circleLassoTargetPoly[0], isFilled: true, isClosed: true);
+            for (int i = 1; i < _circleLassoTargetPoly.Count; i++)
+                ctx.LineTo(_circleLassoTargetPoly[i], isStroked: true, isSmoothJoin: true);
+        }
+        polyGeo.Freeze();
+
+        using var dc = _overlayLayer.RenderOpen();
+        dc.PushTransform(new ScaleTransform(pulse, pulse, _circleLassoCenter.X, _circleLassoCenter.Y));
+
+        // 1. 原墨圈淡出溶散
+        if (_circleLassoSourceGeo != null)
+        {
+            byte inkAlpha = (byte)Math.Clamp((1.0 - ease) * 255.0, 0, 255);
+            if (inkAlpha > 2)
+            {
+                var inkBrush = new SolidColorBrush(Color.FromArgb(inkAlpha, _circleLassoSourceColor.R, _circleLassoSourceColor.G, _circleLassoSourceColor.B));
+                dc.DrawGeometry(inkBrush, null, _circleLassoSourceGeo);
+            }
+        }
+
+        // 2. 向外扩散的柔和光环涟漪
+        Color accent = _lassoAccentBrush.Color;
+        byte rippleAlpha = (byte)Math.Clamp(115.0 * Math.Sin(t * Math.PI), 0, 140);
+        if (rippleAlpha > 2)
+        {
+            double rippleScale = 1.0 + 0.055 * ease;
+            var ripplePen = new Pen(new SolidColorBrush(Color.FromArgb(rippleAlpha, accent.R, accent.G, accent.B)), 2.2 * invZoom);
+            dc.PushTransform(new ScaleTransform(rippleScale, rippleScale, _circleLassoCenter.X, _circleLassoCenter.Y));
+            dc.DrawGeometry(null, ripplePen, polyGeo);
+            dc.Pop();
+        }
+
+        // 3. 浮现并流动收敛的套索虚线区域
+        byte baseFillA = _lassoSelectFillBrush is SolidColorBrush sfb ? sfb.Color.A : (byte)42;
+        byte fillAlpha = (byte)Math.Clamp(baseFillA * ease, 0, 255);
+        byte strokeAlpha = (byte)Math.Clamp(255.0 * ease, 0, 255);
+        var morphFill = new SolidColorBrush(Color.FromArgb(fillAlpha, accent.R, accent.G, accent.B));
+        var morphPen = new Pen(new SolidColorBrush(Color.FromArgb(strokeAlpha, accent.R, accent.G, accent.B)), 1.7 * invZoom)
+        {
+            DashStyle = new DashStyle(new[] { 6.0, 4.0 }, (1.0 - ease) * 14.0)
+        };
+        dc.DrawGeometry(morphFill, morphPen, polyGeo);
+
+        dc.Pop();
     }
 
     #endregion

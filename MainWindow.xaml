@@ -880,6 +880,10 @@
                             <!-- 设置区：长按绘制直线/图形 + 端点吸附 + 涂抹清除 -->
                             <TextBlock Text="平常书写辅助" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="2,0,0,8"/>
                             <DockPanel Margin="2,0,2,6">
+                                <CheckBox x:Name="PopChkCircleHoldLasso" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
+                                <TextBlock Text="画圈长按转套索" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
+                            </DockPanel>
+                            <DockPanel Margin="2,0,2,6">
                                 <CheckBox x:Name="PopChkHoldShape" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="PopPenToggle_Changed" Unchecked="PopPenToggle_Changed"/>
                                 <TextBlock Text="停顿识别开关（Draw &amp; Hold）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" VerticalAlignment="Center"/>
                             </DockPanel>

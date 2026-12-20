@@ -50,6 +50,7 @@ public static class SettingsPersistence
         public bool EnableEndpointSnap { get; set; } = true;
         public bool EnablePenEndpointSnap { get; set; } = false;
         public bool EnableLaserHoldShapeRecognition { get; set; } = false;
+        public bool EnableCircleHoldLasso { get; set; } = true;
         public double EndpointSnapDistancePx { get; set; } = 12.0;
         public bool EnableClearConfirm { get; set; } = true;
         public int ClearConfirmMinStrokes { get; set; } = 12;
@@ -174,6 +175,7 @@ public static class SettingsPersistence
         settings.EnableEndpointSnap = dto.EnableEndpointSnap;
         settings.EnablePenEndpointSnap = dto.EnablePenEndpointSnap;
         settings.EnableLaserHoldShapeRecognition = dto.EnableLaserHoldShapeRecognition;
+        settings.EnableCircleHoldLasso = dto.EnableCircleHoldLasso;
         settings.EndpointSnapDistancePx = Math.Clamp(dto.EndpointSnapDistancePx, 4.0, 22.0);
         settings.EnableClearConfirm = dto.EnableClearConfirm;
         settings.ClearConfirmMinStrokes = Math.Clamp(dto.ClearConfirmMinStrokes, 1, 100);
@@ -286,6 +288,7 @@ public static class SettingsPersistence
                 EnableEndpointSnap = settings.EnableEndpointSnap,
                 EnablePenEndpointSnap = settings.EnablePenEndpointSnap,
                 EnableLaserHoldShapeRecognition = settings.EnableLaserHoldShapeRecognition,
+                EnableCircleHoldLasso = settings.EnableCircleHoldLasso,
                 EndpointSnapDistancePx = settings.EndpointSnapDistancePx,
                 EnableClearConfirm = settings.EnableClearConfirm,
                 ClearConfirmMinStrokes = settings.ClearConfirmMinStrokes,

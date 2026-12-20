@@ -305,6 +305,7 @@ public partial class MainWindow : Window
             UpdateStatusBadge();
         };
         InkCanvas.StatusToastRequested += (_, msg) => ShowToast(msg);
+        InkCanvas.CircleHoldLassoTriggered += (_, _) => ApplyToolMode(ToolMode.Lasso);
         InkCanvas.LassoInteractionActiveChanged += (_, active) =>
         {
             if (active)
@@ -2257,6 +2258,7 @@ public partial class MainWindow : Window
         PopTipSlider.Value = Math.Clamp(b.EndTaperStrength, 0, 0.97);
         PopPressureSlider.Value = Math.Clamp(b.VelocitySensitivity, 0.4, 2.4);
         PopStabilitySlider.Value = Math.Clamp(b.StabilityPercent, 0.0, 100.0);
+        PopChkCircleHoldLasso.IsChecked = _settings.EnableCircleHoldLasso;
         PopChkHoldShape.IsChecked = _settings.ShapeRecognition.Enabled;
         PopChkRecognizeLine.IsChecked = _settings.ShapeRecognition.RecognizeLine;
         PopChkRecognizeShapes.IsChecked = _settings.ShapeRecognition.RecognizeShapes;
@@ -2512,6 +2514,7 @@ public partial class MainWindow : Window
     private void PopPenToggle_Changed(object sender, RoutedEventArgs e)
     {
         if (!_isUiReady) return;
+        _settings.EnableCircleHoldLasso = PopChkCircleHoldLasso.IsChecked == true;
         _settings.ShapeRecognition.Enabled = PopChkHoldShape.IsChecked == true;
         _settings.ShapeRecognition.RecognizeLine = PopChkRecognizeLine.IsChecked == true;
         _settings.ShapeRecognition.RecognizeShapes = PopChkRecognizeShapes.IsChecked == true;
