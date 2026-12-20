@@ -478,7 +478,23 @@ public partial class MainWindow
             BtnPhoneCastDock.IsChecked = true;
             if (_phoneCastWindow == null || !_phoneCastWindow.IsLoaded)
             {
+                _phoneCastServer.StreamMode = _settings.PhoneCastStreamMode;
                 _phoneCastWindow = new PhoneCastWindow(_phoneCastServer, _settings) { Owner = this };
+                _phoneCastWindow.WebRtcDirectModeChanged += (_, active) =>
+                {
+                    if (active)
+                    {
+                        SetWhiteboardMode(false);
+                        CameraFeedImage.Visibility = Visibility.Collapsed;
+                        MediaBackdropBorder.Visibility = Visibility.Collapsed;
+                        ShowToast("WebRTC 极速直连已开启：请在透明批注模式下直接书写");
+                    }
+                    else if (_hasPhoneCastActive)
+                    {
+                        MediaBackdropBorder.Visibility = Visibility.Visible;
+                        CameraFeedImage.Visibility = Visibility.Visible;
+                    }
+                };
                 _phoneCastWindow.StopServiceRequested += (_, _) => StopPhoneCast();
                 _phoneCastWindow.Closed += (_, _) =>
                 {
@@ -708,6 +724,7 @@ public partial class MainWindow
         MultiPhotoGrid.Visibility = Visibility.Collapsed;
         PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
         BtnPhoneCastDock.IsChecked = false;
+        WebRtcReceiverHost.Instance.Stop();
         ChmlFrpService.Instance.StopTunnel("phonecast");
         _phoneCastServer.Stop();
         if (!_hasCameraActive)

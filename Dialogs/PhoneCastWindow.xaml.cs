@@ -18,6 +18,7 @@ public partial class PhoneCastWindow : Window
     private bool _usePublicTunnel;
 
     public event EventHandler? StopServiceRequested;
+    public event EventHandler<bool>? WebRtcDirectModeChanged;
 
     public PhoneCastWindow(PhoneCastServer server, AppSettings settings)
     {
@@ -26,11 +27,50 @@ public partial class PhoneCastWindow : Window
         InitializeComponent();
         Services.TouchNumericDrag.AttachToWindow(this);
         WindowMotionHelper.AttachEntranceAnimation(this);
+        _server.StreamMode = _settings.PhoneCastStreamMode;
+        SyncStreamModeButtons();
         RefreshNetworkList();
         if (_settings.ChmlFrp.PreferPublicTunnel &&
             (!string.IsNullOrWhiteSpace(_settings.ChmlFrp.PhoneCastTunnelIni) ||
              (!string.IsNullOrWhiteSpace(_settings.ChmlFrp.FrpToken) && !string.IsNullOrWhiteSpace(_settings.ChmlFrp.PhoneCastProxyId))))
             _ = ActivatePublicTunnelAsync();
+    }
+
+    private void SyncStreamModeButtons()
+    {
+        BtnStreamH264.IsChecked = _settings.PhoneCastStreamMode == PhoneCastStreamMode.H264WebCodecs;
+        BtnStreamWebRtc.IsChecked = _settings.PhoneCastStreamMode == PhoneCastStreamMode.WebRtcDirect;
+        BtnStreamJpeg.IsChecked = _settings.PhoneCastStreamMode == PhoneCastStreamMode.JpegAdaptive;
+    }
+
+    private void StreamMode_Click(object sender, RoutedEventArgs e)
+    {
+        var mode = ReferenceEquals(sender, BtnStreamWebRtc)
+            ? PhoneCastStreamMode.WebRtcDirect
+            : ReferenceEquals(sender, BtnStreamJpeg)
+                ? PhoneCastStreamMode.JpegAdaptive
+                : PhoneCastStreamMode.H264WebCodecs;
+
+        _settings.PhoneCastStreamMode = mode;
+        _server.StreamMode = mode;
+        SettingsPersistence.Save(_settings);
+        SyncStreamModeButtons();
+
+        if (mode == PhoneCastStreamMode.WebRtcDirect)
+        {
+            var (ok, msg) = WebRtcReceiverHost.Instance.Start(PhoneCastServer.HttpPort);
+            StatusText.Text = $"状态：{msg}";
+            if (ok)
+                WebRtcDirectModeChanged?.Invoke(this, true);
+        }
+        else
+        {
+            WebRtcReceiverHost.Instance.Stop();
+            WebRtcDirectModeChanged?.Invoke(this, false);
+            StatusText.Text = mode == PhoneCastStreamMode.H264WebCodecs
+                ? "状态：已切换为 H.264 低延迟硬编（不支持的手机自动回退 JPEG）"
+                : "状态：已切换为 20fps 自适应 JPEG 兼容模式";
+        }
     }
 
     public void UpdateConnectionStatus(string status, double fps)
@@ -238,6 +278,8 @@ public partial class PhoneCastWindow : Window
 
     private void BtnStopService_Click(object sender, RoutedEventArgs e)
     {
+        WebRtcReceiverHost.Instance.Stop();
+        WebRtcDirectModeChanged?.Invoke(this, false);
         ChmlFrpService.Instance.StopTunnel("phonecast");
         StopServiceRequested?.Invoke(this, EventArgs.Empty);
         Close();

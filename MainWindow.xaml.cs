@@ -1204,6 +1204,7 @@ public partial class MainWindow : Window
             FlushPersistentStateNow(force: true);
         StopPerfMonitorSampling();
         _ = _cameraService.StopAsync();
+        WebRtcReceiverHost.Instance.Stop();
         ChmlFrpService.Instance.StopAll();
         _phoneCastServer.Dispose();
         _memoryOptimizer.Dispose();

@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="手机扫码无线展台 / 投屏"
         Width="440"
-        Height="606"
+        Height="646"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -59,6 +59,12 @@
                 <Border x:Name="FrpStatusBanner" Visibility="Collapsed" Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="8,6">
                     <TextBlock x:Name="FrpHintText" Text="已切换为 ME Frp 公网穿透模式（4G/5G 流量可扫码）" Foreground="{DynamicResource AccentBrush}" FontSize="11" TextWrapping="Wrap"/>
                 </Border>
+                <!-- 传输协议模式：低延迟 H.264 硬编 / WebRTC 直连 / 20fps JPEG -->
+                <UniformGrid Columns="3" Margin="0,6,0,0">
+                    <ToggleButton x:Name="BtnStreamH264" Content="⚡ H.264 硬编" Style="{StaticResource ToolToggleStyle}" Padding="4,4" FontSize="11" Margin="0,0,2,0" Click="StreamMode_Click" ToolTip="低延迟硬件视频流（兼容局域网与 ME Frp，推荐）"/>
+                    <ToggleButton x:Name="BtnStreamWebRtc" Content="🚀 WebRTC 直连" Style="{StaticResource ToolToggleStyle}" Padding="4,4" FontSize="11" Margin="2,0,2,0" Click="StreamMode_Click" ToolTip="局域网极限低延迟（底层独立视频窗 + 透明批注）"/>
+                    <ToggleButton x:Name="BtnStreamJpeg" Content="🖼 20fps JPEG" Style="{StaticResource ToolToggleStyle}" Padding="4,4" FontSize="11" Margin="2,0,0,0" Click="StreamMode_Click" ToolTip="经典兼容模式（所有手机通用）"/>
+                </UniformGrid>
             </StackPanel>
 
             <!-- 二维码卡片 -->

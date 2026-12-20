@@ -105,6 +105,7 @@ public static class SettingsPersistence
         public bool EnableCursorModeSingleFingerPan { get; set; } = true;
         public double MaxZoomLimit { get; set; } = 7.0;
         public bool PreferHighResVisualizer { get; set; } = true;
+        public PhoneCastStreamMode PhoneCastStreamMode { get; set; } = PhoneCastStreamMode.H264WebCodecs;
         public bool PptFlipButtonAtBottomCorners { get; set; } = true;
         public bool AutoCheckUpdateOnStartup { get; set; } = true;
         public string UpdateFeedUrl { get; set; } = "https://raw.githubusercontent.com/marchgo996-dev/SeewoInkBoard/main/update.json";
@@ -240,6 +241,9 @@ public static class SettingsPersistence
         settings.EnableCursorModeSingleFingerPan = dto.EnableCursorModeSingleFingerPan;
         settings.MaxZoomLimit = Math.Clamp(dto.MaxZoomLimit >= 3.5 ? dto.MaxZoomLimit : 7.0, 3.5, 7.0);
         settings.PreferHighResVisualizer = dto.PreferHighResVisualizer;
+        settings.PhoneCastStreamMode = Enum.IsDefined(dto.PhoneCastStreamMode)
+            ? dto.PhoneCastStreamMode
+            : PhoneCastStreamMode.H264WebCodecs;
         settings.PptFlipButtonAtBottomCorners = dto.PptFlipButtonAtBottomCorners;
         settings.AutoCheckUpdateOnStartup = dto.AutoCheckUpdateOnStartup;
         if (!string.IsNullOrWhiteSpace(dto.UpdateFeedUrl))
@@ -373,6 +377,7 @@ public static class SettingsPersistence
                 EnableCursorModeSingleFingerPan = settings.EnableCursorModeSingleFingerPan,
                 MaxZoomLimit = settings.MaxZoomLimit,
                 PreferHighResVisualizer = settings.PreferHighResVisualizer,
+                PhoneCastStreamMode = settings.PhoneCastStreamMode,
                 PptFlipButtonAtBottomCorners = settings.PptFlipButtonAtBottomCorners,
                 AutoCheckUpdateOnStartup = settings.AutoCheckUpdateOnStartup,
                 UpdateFeedUrl = settings.UpdateFeedUrl,

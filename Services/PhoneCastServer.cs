@@ -32,6 +32,32 @@ public sealed class PhoneCastServer : IDisposable
     private long _frameCountWindow;
     private DateTime _fpsWindowStart = DateTime.UtcNow;
     private double _currentFps;
+    private readonly MfH264Decoder _h264Decoder = new();
+    private readonly object _wsGate = new();
+    private readonly List<Stream> _senderSockets = new();
+    private readonly List<Stream> _receiverSockets = new();
+
+    private SeewoInkBoard.Ink.PhoneCastStreamMode _streamMode = SeewoInkBoard.Ink.PhoneCastStreamMode.H264WebCodecs;
+    public SeewoInkBoard.Ink.PhoneCastStreamMode StreamMode
+    {
+        get => _streamMode;
+        set
+        {
+            if (_streamMode != value)
+            {
+                _streamMode = value;
+                _h264Decoder.ResetStream();
+                BroadcastStreamModeToSenders();
+            }
+        }
+    }
+
+    private string StreamModeWireName => _streamMode switch
+    {
+        SeewoInkBoard.Ink.PhoneCastStreamMode.WebRtcDirect => "webrtc",
+        SeewoInkBoard.Ink.PhoneCastStreamMode.JpegAdaptive => "jpeg",
+        _ => "h264"
+    };
 
     public bool IsRunning { get; private set; }
     public bool IsFrozen { get; set; }
@@ -125,6 +151,59 @@ public sealed class PhoneCastServer : IDisposable
         _cert = null;
         _cts?.Dispose();
         _cts = null;
+        _h264Decoder.ResetStream();
+        lock (_wsGate)
+        {
+            _senderSockets.Clear();
+            _receiverSockets.Clear();
+        }
+    }
+
+    private void BroadcastStreamModeToSenders()
+    {
+        string json = $"{{\"type\":\"stream_mode\",\"mode\":\"{StreamModeWireName}\"}}";
+        List<Stream> targets;
+        lock (_wsGate)
+            targets = _senderSockets.ToList();
+        foreach (var s in targets)
+            _ = SendWsTextSafeAsync(s, json);
+    }
+
+    private static async Task SendWsTextSafeAsync(Stream stream, string text)
+    {
+        try
+        {
+            byte[] payload = Encoding.UTF8.GetBytes(text);
+            int len = payload.Length;
+            byte[] header;
+            if (len < 126)
+            {
+                header = [0x81, (byte)len];
+            }
+            else if (len < 65536)
+            {
+                header = [0x81, 126, (byte)(len >> 8), (byte)(len & 0xFF)];
+            }
+            else
+            {
+                header = new byte[10];
+                header[0] = 0x81;
+                header[1] = 127;
+                long l = len;
+                for (int i = 9; i >= 2; i--)
+                {
+                    header[i] = (byte)(l & 0xFF);
+                    l >>= 8;
+                }
+            }
+
+            byte[] frame = new byte[header.Length + len];
+            Buffer.BlockCopy(header, 0, frame, 0, header.Length);
+            Buffer.BlockCopy(payload, 0, frame, header.Length, len);
+            await stream.WriteAsync(frame).ConfigureAwait(false);
+            await stream.FlushAsync().ConfigureAwait(false);
+        }
+        catch { }
     }
 
     private async Task AcceptLoopAsync(TcpListener listener, bool useTls, CancellationToken ct)
@@ -197,14 +276,21 @@ public sealed class PhoneCastServer : IDisposable
 
                     if (req.Method == "GET" && req.Path.StartsWith("/ws") && !string.IsNullOrEmpty(req.WebSocketKey))
                     {
-                        await HandleWebSocketLoopAsync(stream, reader, req.WebSocketKey, ct);
+                        bool isReceiver = req.Path.Contains("role=receiver", StringComparison.OrdinalIgnoreCase);
+                        await HandleWebSocketLoopAsync(stream, reader, req.WebSocketKey, isReceiver, ct);
                         break;
+                    }
+                    else if (req.Method == "GET" && req.Path.StartsWith("/webrtc-rx", StringComparison.OrdinalIgnoreCase))
+                    {
+                        byte[] rxBytes = Encoding.UTF8.GetBytes(WebRtcReceiverHtml);
+                        await WriteHttpResponseAsync(stream, "200 OK", "text/html; charset=utf-8", rxBytes, keepAlive: true, ct);
                     }
                     else if (req.Method == "GET" && (req.Path == "/" || req.Path.StartsWith("/?")))
                     {
                         string html = MobileWebPageHtml
-                .Replace("__INITIAL_THEME_JSON__", ThemeManager.GetMobileThemeJson(ActiveTheme))
-                .Replace("__INITIAL_HD_MODE__", PreferHdDefault ? "true" : "false");
+                            .Replace("__INITIAL_THEME_JSON__", ThemeManager.GetMobileThemeJson(ActiveTheme))
+                            .Replace("__INITIAL_HD_MODE__", PreferHdDefault ? "true" : "false")
+                            .Replace("__INITIAL_STREAM_MODE__", StreamModeWireName);
                         byte[] htmlBytes = Encoding.UTF8.GetBytes(html);
                         await WriteHttpResponseAsync(stream, "200 OK", "text/html; charset=utf-8", htmlBytes, keepAlive: true, ct);
                     }
@@ -289,7 +375,7 @@ public sealed class PhoneCastServer : IDisposable
         public byte[] Body { get; init; } = Array.Empty<byte>();
     }
 
-    private async Task HandleWebSocketLoopAsync(Stream stream, BufferedStreamReader reader, string wsKey, CancellationToken ct)
+    private async Task HandleWebSocketLoopAsync(Stream stream, BufferedStreamReader reader, string wsKey, bool isReceiver, CancellationToken ct)
     {
         string acceptKey = Convert.ToBase64String(
             SHA1.HashData(Encoding.ASCII.GetBytes(wsKey + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
@@ -303,6 +389,17 @@ public sealed class PhoneCastServer : IDisposable
         await stream.WriteAsync(Encoding.ASCII.GetBytes(handshake), ct);
         await stream.FlushAsync(ct);
 
+        lock (_wsGate)
+        {
+            if (isReceiver) _receiverSockets.Add(stream);
+            else _senderSockets.Add(stream);
+        }
+
+        if (!isReceiver)
+            _ = SendWsTextSafeAsync(stream, $"{{\"type\":\"stream_mode\",\"mode\":\"{StreamModeWireName}\"}}");
+
+        try
+        {
         byte[] header2 = new byte[2];
         byte[] maskKey = new byte[4];
         using var wsFragBuf = new MemoryStream(256 * 1024);
@@ -353,12 +450,25 @@ public sealed class PhoneCastServer : IDisposable
                 continue;
             }
 
+            if (opcode == 0x1 && payload.Length > 0) // Text signaling frame (WebRTC offer/answer/ice)
+            {
+                string msg = Encoding.UTF8.GetString(payload);
+                List<Stream> relays;
+                lock (_wsGate)
+                    relays = (isReceiver ? _senderSockets : _receiverSockets).ToList();
+                foreach (var target in relays)
+                    _ = SendWsTextSafeAsync(target, msg);
+                continue;
+            }
+
             // 对实时视频首帧做前置忙闲剪枝：正在定格或上一帧解码未完成时直接跳过 XOR 解掩码与分片分配
+            // modeByte == 3 (H.264) 不能丢帧，否则参考帧会花屏！
             if (opcode == 0x2 && payload.Length > 0)
             {
                 byte peekMode = (byte)(masked ? (payload[0] ^ maskKey[0]) : payload[0]);
                 bool peekPhoto = peekMode == 2;
-                if (!peekPhoto && (IsFrozen || Volatile.Read(ref _isDecoding) != 0))
+                bool peekH264 = peekMode == 3;
+                if (!peekPhoto && !peekH264 && (IsFrozen || Volatile.Read(ref _isDecoding) != 0))
                 {
                     wsFragActive = false;
                     wsFragBuf.SetLength(0);
@@ -407,9 +517,23 @@ public sealed class PhoneCastServer : IDisposable
                 wsFragBuf.SetLength(0);
             }
 
-            if (fullMessage != null && fullLen > 3) // Binary frame: [0]=mode (0=camera,1=screen,2=photo), [1..]=JPEG
+            if (fullMessage != null && fullLen > 3) // Binary frame: [0]=mode (0=camera,1=screen,2=photo,3=H264 AnnexB)
             {
                 byte modeByte = fullMessage[0];
+                if (modeByte == 3 && fullLen > 4)
+                {
+                    byte subMode = fullMessage[1];
+                    bool isKey = fullMessage[2] != 0;
+                    ActiveSourceLabel = subMode == 1 ? "无线共享屏幕 (H.264)" : "手机无线摄像头 (H.264)";
+                    if (!IsFrozen)
+                    {
+                        var h264Buf = fullMessage;
+                        int h264Len = fullLen - 3;
+                        _ = Task.Run(() => DecodeAndPublishH264Frame(h264Buf, 3, h264Len, isKey));
+                    }
+                    continue;
+                }
+
                 bool isPhoto = modeByte == 2;
                 ActiveSourceLabel = modeByte == 1 ? "无线共享屏幕" : (isPhoto ? "手机多图相册" : "手机无线摄像头");
 
@@ -427,6 +551,15 @@ public sealed class PhoneCastServer : IDisposable
                             _ = Task.Run(() => DecodeAndPublishFrame(frameBuf, 1, jpegLen, isPhoto: false));
                     }
                 }
+            }
+        }
+        }
+        finally
+        {
+            lock (_wsGate)
+            {
+                if (isReceiver) _receiverSockets.Remove(stream);
+                else _senderSockets.Remove(stream);
             }
         }
     }
@@ -651,7 +784,112 @@ public sealed class PhoneCastServer : IDisposable
         return X509CertificateLoader.LoadPkcs12(pfx, null, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet);
     }
 
-    public void Dispose() => Stop();
+    private void DecodeAndPublishH264Frame(byte[] annexB, int offset, int count, bool isKeyFrame)
+    {
+        try
+        {
+            var bmp = _h264Decoder.DecodeAnnexB(annexB, offset, count, isKeyFrame);
+            if (bmp == null)
+                return;
+
+            _frameCountWindow++;
+            var elapsed = (DateTime.UtcNow - _fpsWindowStart).TotalSeconds;
+            if (elapsed >= 1.0)
+            {
+                _currentFps = _frameCountWindow / elapsed;
+                _frameCountWindow = 0;
+                _fpsWindowStart = DateTime.UtcNow;
+                StatusChanged?.Invoke(this, ($"已连接 · {ActiveSourceLabel}", _currentFps));
+            }
+            FrameArrived?.Invoke(this, bmp);
+        }
+        catch { }
+    }
+
+    public void Dispose()
+    {
+        Stop();
+        _h264Decoder.Dispose();
+    }
+
+    private const string WebRtcReceiverHtml = """
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>InkFlow WebRTC 极速接收端</title>
+<style>
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+  video { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #hint {
+    position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    color: rgba(255,255,255,0.75); font-family: system-ui, "Microsoft YaHei UI", sans-serif;
+    font-size: 16px; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<div id="hint">等待手机 WebRTC 极速直连画面...</div>
+<video id="remoteVideo" autoplay playsinline muted></video>
+<script>
+(function() {
+  var video = document.getElementById('remoteVideo');
+  var hint = document.getElementById('hint');
+  var pc = null;
+  var ws = null;
+
+  function createPc() {
+    if (pc) { try { pc.close(); } catch (e) {} }
+    pc = new RTCPeerConnection({ iceServers: [] });
+    pc.ontrack = function(ev) {
+      if (ev.streams && ev.streams[0]) {
+        video.srcObject = ev.streams[0];
+        video.play().catch(function() {});
+        hint.style.display = 'none';
+      }
+    };
+    pc.onicecandidate = function(ev) {
+      if (ev.candidate && ws && ws.readyState === 1) {
+        ws.send(JSON.stringify({ type: 'ice', candidate: ev.candidate }));
+      }
+    };
+    pc.onconnectionstatechange = function() {
+      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        hint.style.display = 'block';
+      }
+    };
+    return pc;
+  }
+
+  function connect() {
+    ws = new WebSocket('ws://' + location.host + '/ws?role=receiver');
+    ws.onopen = function() {
+      ws.send(JSON.stringify({ type: 'rx_ready' }));
+    };
+    ws.onmessage = async function(ev) {
+      try {
+        var msg = JSON.parse(ev.data);
+        if (msg.type === 'offer' && msg.sdp) {
+          var peer = createPc();
+          await peer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          var answer = await peer.createAnswer();
+          await peer.setLocalDescription(answer);
+          ws.send(JSON.stringify({ type: 'answer', sdp: peer.localDescription }));
+        } else if (msg.type === 'ice' && msg.candidate && pc) {
+          await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+        }
+      } catch (e) {}
+    };
+    ws.onclose = function() {
+      setTimeout(connect, 1200);
+    };
+  }
+  connect();
+})();
+</script>
+</body>
+</html>
+""";
 
     private const string MobileWebPageHtml = """
 <!DOCTYPE html>
@@ -996,11 +1234,143 @@ function ensureWebSocket() {
     var proto = location.protocol === 'https:' ? 'wss://' : 'ws://';
     wsConn = new WebSocket(proto + location.host + '/ws');
     wsConn.binaryType = 'arraybuffer';
-    wsConn.onopen = function() { wsReady = true; };
+    wsConn.onopen = function() {
+      wsReady = true;
+      if (preferredStreamMode === 'webrtc' && activeStream && streaming && !isFrozen) startWebRtcPublish();
+    };
+    wsConn.onmessage = function(ev) {
+      if (typeof ev.data !== 'string') return;
+      try {
+        var msg = JSON.parse(ev.data);
+        if (msg.type === 'stream_mode' && msg.mode) {
+          preferredStreamMode = msg.mode;
+          if (msg.mode === 'webrtc') {
+            if (activeStream && streaming && !isFrozen) startWebRtcPublish();
+          } else {
+            stopWebRtcPublish();
+            if (msg.mode !== 'h264') stopH264Encoder();
+            if (streaming && !isFrozen) setTimeout(pumpNextFrame, 0);
+          }
+        } else if (msg.type === 'rx_ready') {
+          if (preferredStreamMode === 'webrtc' && activeStream && streaming && !isFrozen) startWebRtcPublish();
+        } else if (msg.type === 'answer' && msg.sdp && rtcPc) {
+          rtcPc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(function() {});
+        } else if (msg.type === 'ice' && msg.candidate && rtcPc) {
+          rtcPc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(function() {});
+        }
+      } catch (e) {}
+    };
     wsConn.onclose = function() { wsReady = false; };
     wsConn.onerror = function() { wsReady = false; };
   } catch (e) {
     wsReady = false;
+  }
+}
+
+var preferredStreamMode = "__INITIAL_STREAM_MODE__";
+var h264Encoder = null;
+var h264CfgKey = '';
+var h264FrameIdx = 0;
+var h264Disabled = false;
+var rtcPc = null;
+
+function stopH264Encoder() {
+  if (h264Encoder) {
+    try { h264Encoder.close(); } catch (e) {}
+    h264Encoder = null;
+    h264CfgKey = '';
+  }
+}
+
+function stopWebRtcPublish() {
+  if (rtcPc) {
+    try { rtcPc.close(); } catch (e) {}
+    rtcPc = null;
+  }
+}
+
+function startWebRtcPublish() {
+  if (!activeStream || typeof RTCPeerConnection !== 'function') return;
+  if (!wsReady || !wsConn || wsConn.readyState !== 1) return;
+  stopWebRtcPublish();
+  stopH264Encoder();
+  try {
+    rtcPc = new RTCPeerConnection({ iceServers: [] });
+    activeStream.getVideoTracks().forEach(function(t) { rtcPc.addTrack(t, activeStream); });
+    rtcPc.onicecandidate = function(ev) {
+      if (ev.candidate && wsConn && wsConn.readyState === 1) {
+        wsConn.send(JSON.stringify({ type: 'ice', candidate: ev.candidate }));
+      }
+    };
+    rtcPc.onconnectionstatechange = function() {
+      if (rtcPc && rtcPc.connectionState === 'connected') {
+        setStatus('WebRTC 极速直连中', 'live');
+      }
+    };
+    rtcPc.createOffer().then(function(offer) {
+      return rtcPc.setLocalDescription(offer);
+    }).then(function() {
+      if (wsConn && wsConn.readyState === 1 && rtcPc.localDescription) {
+        wsConn.send(JSON.stringify({ type: 'offer', sdp: rtcPc.localDescription }));
+        setStatus('WebRTC 正在握手...', 'live');
+      }
+    }).catch(function() {
+      stopWebRtcPublish();
+    });
+  } catch (e) {
+    stopWebRtcPublish();
+  }
+}
+
+function ensureH264Encoder(w, h) {
+  if (h264Disabled || typeof VideoEncoder !== 'function' || !window.isSecureContext) return false;
+  var ew = Math.max(2, w & ~1);
+  var eh = Math.max(2, h & ~1);
+  var bitrate = isHdMode ? 1800000 : 850000;
+  var key = ew + 'x' + eh + ':' + bitrate;
+  if (h264Encoder && h264CfgKey === key && h264Encoder.state === 'configured') return true;
+  stopH264Encoder();
+  try {
+    var subMode = currentMode === 'screen' ? 1 : 0;
+    h264Encoder = new VideoEncoder({
+      output: function(chunk) {
+        if (!wsReady || !wsConn || wsConn.readyState !== 1) return;
+        var out = new Uint8Array(3 + chunk.byteLength);
+        out[0] = 3;
+        out[1] = subMode;
+        out[2] = chunk.type === 'key' ? 1 : 0;
+        chunk.copyTo(out.subarray(3));
+        try { wsConn.send(out.buffer); } catch (e) {}
+        sentFrames++;
+        var now = Date.now();
+        if (now - lastFpsTime >= 1000) {
+          var fps = Math.round(sentFrames * 1000 / (now - lastFpsTime));
+          setStatus('H.264 ' + fps + ' fps · ' + ew + 'x' + eh, 'live');
+          sentFrames = 0;
+          lastFpsTime = now;
+        }
+      },
+      error: function() {
+        h264Disabled = true;
+        stopH264Encoder();
+      }
+    });
+    h264Encoder.configure({
+      codec: 'avc1.42001f',
+      width: ew,
+      height: eh,
+      bitrate: bitrate,
+      framerate: 24,
+      latencyMode: 'realtime',
+      avc: { format: 'annexb' }
+    });
+    h264CfgKey = key;
+    h264FrameIdx = 0;
+    return true;
+  } catch (e) {
+    h264Disabled = true;
+    stopH264Encoder();
+    return false;
   }
 }
 
@@ -1839,6 +2209,11 @@ function toggleScanEnhance() {
 var adaptiveQualityOffset = 0;
 function pumpNextFrame() {
   if (!streaming || isFrozen) return;
+  if (preferredStreamMode === 'webrtc') {
+    if (!rtcPc && activeStream && wsReady) startWebRtcPublish();
+    setTimeout(pumpNextFrame, 400);
+    return;
+  }
   if (video.readyState >= 2 && video.videoWidth > 0) {
     var frameStart = Date.now();
     var vw = video.videoWidth;
@@ -1849,14 +2224,32 @@ function pumpNextFrame() {
     var maxSide = currentMode === 'screen' ? (isSlowLink ? 960 : 1280) : (isHdMode ? (isSlowLink ? 960 : 1280) : 768);
     var longest = Math.max(crop.sw, crop.sh);
     var scale = longest > maxSide ? (maxSide / longest) : 1;
-    var w = Math.round(crop.sw * scale);
-    var h = Math.round(crop.sh * scale);
+    var w = Math.max(2, Math.round(crop.sw * scale) & ~1);
+    var h = Math.max(2, Math.round(crop.sh * scale) & ~1);
     if (canvas.width !== w || canvas.height !== h) {
       canvas.width = w;
       canvas.height = h;
     }
 
     ctx.drawImage(video, crop.sx, crop.sy, crop.sw, crop.sh, 0, 0, w, h);
+
+    if (preferredStreamMode === 'h264' && wsReady && ensureH264Encoder(w, h)) {
+      try {
+        var vf = new VideoFrame(canvas, { timestamp: h264FrameIdx * 41667 });
+        var needKey = (h264FrameIdx % 30) === 0;
+        h264Encoder.encode(vf, { keyFrame: needKey });
+        vf.close();
+        h264FrameIdx++;
+        if (streaming && !isFrozen) {
+          var h264Delay = Math.max(0, 42 - (Date.now() - frameStart));
+          setTimeout(pumpNextFrame, h264Delay);
+        }
+        return;
+      } catch (e) {
+        h264Disabled = true;
+        stopH264Encoder();
+      }
+    }
 
     var baseQ = currentMode === 'screen' ? 0.60 : (isHdMode ? 0.62 : 0.50);
     var q = Math.max(0.38, Math.min(0.75, baseQ + adaptiveQualityOffset));
