@@ -547,7 +547,9 @@ public static class SeewoStrokeAlgorithm
         double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
         var cleanRaw = SanitizeEndpointNoise(stroke.RawPoints, stroke.BaseThickness);
         var fitted = CatmullRomFit(cleanRaw, continuousDebounce, stroke.BaseThickness);
-        bool useNewKaiti = stroke.PenStyle == PenStyle.SeewoCalligraphy && !stroke.CurveConfig.UseLegacyStrokeEngine;
+        var engine = stroke.CurveConfig.StrokeEngine;
+        bool useNewKaiti = stroke.PenStyle == PenStyle.SeewoCalligraphy && engine == CalligraphyStrokeEngine.NewKaiti;
+        bool useLaserFluid = stroke.PenStyle == PenStyle.Laser || (stroke.PenStyle == PenStyle.SeewoCalligraphy && engine == CalligraphyStrokeEngine.LaserFluid);
         ShortStrokeKind shortKind = useNewKaiti && fitted.Count >= 2
             ? ClassifyShortStroke(fitted, stroke.BaseThickness)
             : ShortStrokeKind.None;
@@ -563,27 +565,29 @@ public static class SeewoStrokeAlgorithm
                 isFinalized: stroke.IsFinalized,
                 shortKind: shortKind);
         }
-        else if (stroke.PenStyle == PenStyle.Laser && fitted.Count >= 4)
+        else if (useLaserFluid && fitted.Count >= 4)
         {
             var cum = new double[fitted.Count];
             for (int i = 1; i < fitted.Count; i++)
                 cum[i] = cum[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
             double totalLen = cum[^1];
-            if (totalLen >= 28.0)
+            double minStartLen = Math.Min(20.0, Math.Max(2.5, stroke.BaseThickness * 2.4));
+            if (totalLen >= minStartLen)
             {
-                double startTaper = Math.Min(totalLen * 0.12, Math.Max(8.0, stroke.BaseThickness * 2.2));
+                double startTaper = Math.Min(totalLen * 0.13, Math.Max(stroke.BaseThickness * 2.2, 5.0));
+                double minR = Math.Min(0.10, Math.Max(0.03, stroke.BaseThickness * 0.04));
                 for (int i = 0; i < fitted.Count && cum[i] < startTaper; i++)
                 {
                     double u = cum[i] / startTaper;
                     double smoothU = u * u * (3.0 - 2.0 * u);
-                    double factor = 0.52 + 0.48 * smoothU;
-                    fitted[i] = fitted[i] with { Radius = Math.Max(0.10, fitted[i].Radius * factor) };
+                    double factor = 0.54 + 0.46 * smoothU;
+                    fitted[i] = fitted[i] with { Radius = Math.Max(minR, fitted[i].Radius * factor) };
                 }
             }
         }
-        // 收笔短急折连笔/回勾裁除：直接收为平头，防止内折产生凹陷缺口
+        // 收笔短急折连笔/回勾裁除（仅新版楷行模式）：直接收为平头，防止内折产生凹陷缺口
         bool trimmedTailHook = false;
-        if (stroke.PenStyle == PenStyle.SeewoCalligraphy && shortKind != ShortStrokeKind.Dot && fitted.Count >= 6)
+        if (useNewKaiti && shortKind != ShortStrokeKind.Dot && fitted.Count >= 6)
         {
             fitted = TrimTailHookIfConcave(fitted, stroke.BaseThickness, out trimmedTailHook);
         }
@@ -825,7 +829,7 @@ public static class SeewoStrokeAlgorithm
             1.0,
             minFloor,
             outlinePasses,
-            seewoFountainCaps: stroke.PenStyle == PenStyle.SeewoCalligraphy && !stroke.CurveConfig.UseLegacyStrokeEngine);
+            seewoFountainCaps: stroke.PenStyle == PenStyle.SeewoCalligraphy && stroke.CurveConfig.StrokeEngine == CalligraphyStrokeEngine.NewKaiti);
         stroke.CachedGeometry = geo;
         stroke.Bounds = geo?.Bounds ?? Rect.Empty;
     }

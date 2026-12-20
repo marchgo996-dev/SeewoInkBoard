@@ -773,18 +773,24 @@
                                 </ToggleButton>
                             </UniformGrid>
 
-                            <!-- 钢笔笔迹引擎切换（新版楷行 / 原版笔迹） -->
-                            <UniformGrid x:Name="CalligraphyEngineRow" Columns="2" Margin="0,0,0,8">
-                                <ToggleButton x:Name="BtnEngineNewKaiti" IsChecked="True" Height="30" Margin="0,0,3,0" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="New" ToolTip="42°斜切、水滴点、急折顿笔与干净出锋">
+                            <!-- 钢笔笔迹引擎切换（流光灵动 / 新版楷行 / 原版笔迹） -->
+                            <UniformGrid x:Name="CalligraphyEngineRow" Columns="3" Margin="0,0,0,8">
+                                <ToggleButton x:Name="BtnEngineLaserFluid" IsChecked="True" Height="30" Margin="0,0,2,0" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="LaserFluid" ToolTip="移植自激光笔的顺滑笔锋，自然轻入、丝滑圆润收锋（默认）">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="13.5" Margin="0,0,5,0"/>
-                                        <TextBlock Text="新版楷行" FontSize="11.5" VerticalAlignment="Center"/>
+                                        <ic:SymbolIcon Symbol="Flash" FontSize="13" Margin="0,0,4,0"/>
+                                        <TextBlock Text="流光灵动" FontSize="11" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </ToggleButton>
-                                <ToggleButton x:Name="BtnEngineLegacy" Height="30" Margin="3,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="Legacy" ToolTip="经典圆润封帽原版笔迹（保留防毛边与折处跟手修复）">
+                                <ToggleButton x:Name="BtnEngineNewKaiti" Height="30" Margin="2,0,2,0" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="NewKaiti" ToolTip="42°斜切、点画/短横竖塑形与急折顿笔">
                                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
-                                        <ic:SymbolIcon Symbol="Pen" FontSize="13.5" Margin="0,0,5,0"/>
-                                        <TextBlock Text="原版笔迹" FontSize="11.5" VerticalAlignment="Center"/>
+                                        <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="13" Margin="0,0,4,0"/>
+                                        <TextBlock Text="新版楷行" FontSize="11" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                </ToggleButton>
+                                <ToggleButton x:Name="BtnEngineLegacy" Height="30" Margin="2,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="CalligraphyEngine_Click" Tag="Legacy" ToolTip="经典圆润封帽原版笔迹">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                        <ic:SymbolIcon Symbol="Pen" FontSize="13" Margin="0,0,4,0"/>
+                                        <TextBlock Text="原版笔迹" FontSize="11" VerticalAlignment="Center"/>
                                     </StackPanel>
                                 </ToggleButton>
                             </UniformGrid>

@@ -437,8 +437,6 @@
                                 <StackPanel>
                                     <DockPanel Margin="0,0,0,10">
                                         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" VerticalAlignment="Center">
-                                            <TextBlock Text="原版笔迹" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0" ToolTip="关闭新版楷行斜切、水滴点与速度自适应方折，恢复经典圆润原版笔迹"/>
-                                            <CheckBox x:Name="ChkUseLegacyStrokeEngine" Style="{StaticResource FluentToggleSwitchStyle}" Margin="0,0,14,0" Checked="BrushCheck_Changed" Unchecked="BrushCheck_Changed"/>
                                             <TextBlock Text="笔迹光晕" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
                                             <CheckBox x:Name="ChkInkGlow" Style="{StaticResource FluentToggleSwitchStyle}" Margin="0,0,14,0" Checked="BrushCheck_Changed" Unchecked="BrushCheck_Changed"/>
                                             <TextBlock Text="速度压感" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,6,0"/>
@@ -449,6 +447,23 @@
                                                 <ic:SymbolIcon Symbol="CalligraphyPen" FontSize="15" Foreground="{DynamicResource AccentBrush}"/>
                                             </Border>
                                             <TextBlock Text="笔锋曲线、粗细与荧光笔" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <UniformGrid DockPanel.Dock="Right" Columns="3" Width="282">
+                                            <ToggleButton x:Name="BtnSettingsEngineLaserFluid" Height="30" Margin="0,0,3,0" Style="{StaticResource ToolToggleStyle}" Click="StrokeEngine_Click" Tag="LaserFluid" ToolTip="移植自激光笔的顺滑笔锋，自然轻入、丝滑圆润收锋（默认）">
+                                                <TextBlock Text="流光灵动" FontSize="11.5" VerticalAlignment="Center"/>
+                                            </ToggleButton>
+                                            <ToggleButton x:Name="BtnSettingsEngineNewKaiti" Height="30" Margin="2,0,2,0" Style="{StaticResource ToolToggleStyle}" Click="StrokeEngine_Click" Tag="NewKaiti" ToolTip="42°斜切、点画/短横竖塑形与急折顿笔">
+                                                <TextBlock Text="新版楷行" FontSize="11.5" VerticalAlignment="Center"/>
+                                            </ToggleButton>
+                                            <ToggleButton x:Name="BtnSettingsEngineLegacy" Height="30" Margin="3,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="StrokeEngine_Click" Tag="Legacy" ToolTip="经典圆润封帽原版笔迹">
+                                                <TextBlock Text="原版笔迹" FontSize="11.5" VerticalAlignment="Center"/>
+                                            </ToggleButton>
+                                        </UniformGrid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="钢笔笔迹引擎" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="默认使用移植自激光笔的流光灵动笔锋，也可随时切回新版楷行或原版" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">

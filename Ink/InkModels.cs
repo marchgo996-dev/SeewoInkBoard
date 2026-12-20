@@ -46,6 +46,16 @@ public enum PenStyle
     Laser
 }
 
+public enum CalligraphyStrokeEngine
+{
+    /// <summary>流光灵动（移植自激光笔顺滑笔锋，自然轻入、丝滑圆润收锋，默认）</summary>
+    LaserFluid,
+    /// <summary>新版楷行（42°斜切、点画/短横竖塑形与急折顿笔）</summary>
+    NewKaiti,
+    /// <summary>原版笔迹（经典圆润封帽笔迹）</summary>
+    Legacy
+}
+
 public enum PenThicknessMode
 {
     /// <summary>相对笔粗：按屏幕视觉比例恒定，缩放画布后新写笔迹在屏幕上粗细一致</summary>
@@ -223,8 +233,25 @@ public sealed class BrushCurveConfig
     /// <summary>收笔笔锋占比长度 (0.10 ~ 0.45)</summary>
     public double EndTaperLengthRatio { get; set; } = 0.24;
 
-    /// <summary>使用原版圆润笔迹（关闭新版楷行 42° 斜切、水滴点与速度自适应方折）</summary>
-    public bool UseLegacyStrokeEngine { get; set; } = false;
+    private CalligraphyStrokeEngine _strokeEngine = CalligraphyStrokeEngine.LaserFluid;
+
+    /// <summary>钢笔笔迹引擎：流光灵动（默认，移植自激光笔）/ 新版楷行 / 原版笔迹</summary>
+    public CalligraphyStrokeEngine StrokeEngine
+    {
+        get => _strokeEngine;
+        set => _strokeEngine = Enum.IsDefined(value) ? value : CalligraphyStrokeEngine.LaserFluid;
+    }
+
+    /// <summary>兼容旧版配置文件的只读/迁移属性</summary>
+    public bool UseLegacyStrokeEngine
+    {
+        get => _strokeEngine == CalligraphyStrokeEngine.Legacy;
+        set
+        {
+            if (value)
+                _strokeEngine = CalligraphyStrokeEngine.Legacy;
+        }
+    }
 
     public BrushCurveConfig Clone() => new()
     {
@@ -239,7 +266,7 @@ public sealed class BrushCurveConfig
         CurveGamma = CurveGamma,
         EndTaperStrength = EndTaperStrength,
         EndTaperLengthRatio = EndTaperLengthRatio,
-        UseLegacyStrokeEngine = UseLegacyStrokeEngine
+        StrokeEngine = StrokeEngine
     };
 
     /// <summary>日常板书：粗细变化克制、收笔短促利落、清晰易读</summary>
@@ -271,7 +298,7 @@ public sealed class BrushCurveConfig
         CurveGamma = 1.12,
         EndTaperStrength = 0.86,
         EndTaperLengthRatio = 0.24,
-        UseLegacyStrokeEngine = false
+        StrokeEngine = CalligraphyStrokeEngine.LaserFluid
     };
 
     public static BrushCurveConfig SharpCalligraphy() => new()

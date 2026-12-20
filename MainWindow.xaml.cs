@@ -2190,12 +2190,12 @@ public partial class MainWindow : Window
 
     private void CalligraphyEngine_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not ToggleButton btn || btn.Tag is not string tag)
+        if (sender is not ToggleButton btn || btn.Tag is not string tag || !Enum.TryParse<CalligraphyStrokeEngine>(tag, out var engine))
             return;
-        bool useLegacy = string.Equals(tag, "Legacy", StringComparison.OrdinalIgnoreCase);
-        _settings.Brush.UseLegacyStrokeEngine = useLegacy;
-        BtnEngineNewKaiti.IsChecked = !useLegacy;
-        BtnEngineLegacy.IsChecked = useLegacy;
+        _settings.Brush.StrokeEngine = engine;
+        BtnEngineLaserFluid.IsChecked = engine == CalligraphyStrokeEngine.LaserFluid;
+        BtnEngineNewKaiti.IsChecked = engine == CalligraphyStrokeEngine.NewKaiti;
+        BtnEngineLegacy.IsChecked = engine == CalligraphyStrokeEngine.Legacy;
         InkCanvas.Settings = _settings;
         SettingsPersistence.Save(_settings);
         RefreshPenPopoverPreview();
@@ -2233,9 +2233,10 @@ public partial class MainWindow : Window
         PopChkScribbleErase.IsChecked = _settings.EnableScribbleErase;
         PopScribbleSlider.Value = Math.Clamp(_settings.ScribbleEraseReversals, 2, 10);
         PopScribbleValueText.Text = $"{Math.Clamp(_settings.ScribbleEraseReversals, 2, 10)} 次";
-        bool useLegacy = b.UseLegacyStrokeEngine;
-        BtnEngineNewKaiti.IsChecked = !useLegacy;
-        BtnEngineLegacy.IsChecked = useLegacy;
+        var engine = b.StrokeEngine;
+        BtnEngineLaserFluid.IsChecked = engine == CalligraphyStrokeEngine.LaserFluid;
+        BtnEngineNewKaiti.IsChecked = engine == CalligraphyStrokeEngine.NewKaiti;
+        BtnEngineLegacy.IsChecked = engine == CalligraphyStrokeEngine.Legacy;
         BtnPopThicknessRelative.IsChecked = _settings.PenThicknessMode == PenThicknessMode.RelativeToScreen;
         BtnPopThicknessAbsolute.IsChecked = _settings.PenThicknessMode == PenThicknessMode.AbsoluteCanvas;
         CalligraphyEngineRow.Visibility = InkCanvas.PenStyle == PenStyle.SeewoCalligraphy

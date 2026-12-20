@@ -46,7 +46,7 @@ public partial class SettingsWindow : Window
         MinDistSlider.Value = b.MinSampleDistance;
         OutlineSmoothSlider.Value = b.OutlineSmoothPasses;
         ChkVelocityPressure.IsChecked = b.EnableVelocityPressure;
-        ChkUseLegacyStrokeEngine.IsChecked = b.UseLegacyStrokeEngine;
+        SyncStrokeEngineButtons();
         BtnPenThickRelative.IsChecked = _settings.PenThicknessMode == PenThicknessMode.RelativeToScreen;
         BtnPenThickAbsolute.IsChecked = _settings.PenThicknessMode == PenThicknessMode.AbsoluteCanvas;
         ChkInkGlow.IsChecked = _settings.EnableInkGlow;
@@ -414,7 +414,7 @@ public partial class SettingsWindow : Window
         if (sender is not Button btn || btn.Tag is not string preset)
             return;
 
-        bool keepLegacy = _settings.Brush.UseLegacyStrokeEngine;
+        var keepEngine = _settings.Brush.StrokeEngine;
         _settings.Brush = preset switch
         {
             "Balanced" => BrushCurveConfig.BalancedBoard(),
@@ -423,7 +423,7 @@ public partial class SettingsWindow : Window
             "AntiShake" => BrushCurveConfig.AntiShakeSmooth(),
             _ => BrushCurveConfig.SeewoClassic()
         };
-        _settings.Brush.UseLegacyStrokeEngine = keepLegacy;
+        _settings.Brush.StrokeEngine = keepEngine;
 
         _isReady = false;
         LoadFromSettings();
@@ -460,13 +460,31 @@ public partial class SettingsWindow : Window
         if (!_isReady) return;
         _isReady = false;
         _settings.Brush.EnableVelocityPressure = ChkVelocityPressure.IsChecked == true;
-        _settings.Brush.UseLegacyStrokeEngine = ChkUseLegacyStrokeEngine.IsChecked == true;
         _settings.EnableInkGlow = ChkInkGlow.IsChecked == true;
         _settings.EnableDwellTaperShorten = ChkDwellTaperShorten.IsChecked == true;
         HomeChkGlow.IsChecked = _settings.EnableInkGlow;
         _isReady = true;
         RefreshPreview();
         NotifyChanged();
+    }
+
+    private void SyncStrokeEngineButtons()
+    {
+        var engine = _settings.Brush.StrokeEngine;
+        BtnSettingsEngineLaserFluid.IsChecked = engine == CalligraphyStrokeEngine.LaserFluid;
+        BtnSettingsEngineNewKaiti.IsChecked = engine == CalligraphyStrokeEngine.NewKaiti;
+        BtnSettingsEngineLegacy.IsChecked = engine == CalligraphyStrokeEngine.Legacy;
+    }
+
+    private void StrokeEngine_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<CalligraphyStrokeEngine>(tag, out var engine))
+        {
+            _settings.Brush.StrokeEngine = engine;
+            SyncStrokeEngineButtons();
+            RefreshPreview();
+            NotifyChanged();
+        }
     }
 
     private void PenThicknessMode_Click(object sender, RoutedEventArgs e)
