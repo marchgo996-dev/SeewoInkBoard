@@ -451,6 +451,20 @@
                                             <TextBlock Text="笔锋曲线、粗细与荧光笔" Foreground="{DynamicResource TextPrimaryBrush}" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <UniformGrid DockPanel.Dock="Right" Columns="2" Width="252">
+                                            <ToggleButton x:Name="BtnPenThickRelative" Height="30" Margin="0,0,4,0" Style="{StaticResource ToolToggleStyle}" Click="PenThicknessMode_Click" Tag="RelativeToScreen" ToolTip="笔迹粗细以屏幕视觉比例为准，缩放画布后新写笔迹与屏幕比例保持一致">
+                                                <TextBlock Text="相对（随屏幕比例）" FontSize="11.5" VerticalAlignment="Center"/>
+                                            </ToggleButton>
+                                            <ToggleButton x:Name="BtnPenThickAbsolute" Height="30" Margin="4,0,0,0" Style="{StaticResource ToolToggleStyle}" Click="PenThicknessMode_Click" Tag="AbsoluteCanvas" ToolTip="笔迹粗细按画布逻辑像素固定，与缩放倍率无关">
+                                                <TextBlock Text="绝对（固定画布粗细）" FontSize="11.5" VerticalAlignment="Center"/>
+                                            </ToggleButton>
+                                        </UniformGrid>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Text="笔粗计算方式" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="缩放白板/PDF 时，选择按屏幕视觉比例或画布绝对像素决定笔粗" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="120"/>
@@ -1377,6 +1391,13 @@
                                         <StackPanel>
                                             <TextBlock Text="双击清屏自动切回鼠标穿透" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
                                             <TextBlock Text="快速连点两次「清屏」直接清空并退回桌面鼠标操作，上课无缝衔接" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <CheckBox x:Name="ChkDrawingTabletSupport" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Automation_Changed" Unchecked="Automation_Changed"/>
+                                        <StackPanel>
+                                            <TextBlock Text="支持数位板与压感笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="开启后接收数位板/电磁笔压感与笔尾擦除；关闭后屏蔽数位板输入，仅使用鼠标与触控屏" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <DockPanel Margin="0,0,0,10">

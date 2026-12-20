@@ -47,6 +47,8 @@ public partial class SettingsWindow : Window
         OutlineSmoothSlider.Value = b.OutlineSmoothPasses;
         ChkVelocityPressure.IsChecked = b.EnableVelocityPressure;
         ChkUseLegacyStrokeEngine.IsChecked = b.UseLegacyStrokeEngine;
+        BtnPenThickRelative.IsChecked = _settings.PenThicknessMode == PenThicknessMode.RelativeToScreen;
+        BtnPenThickAbsolute.IsChecked = _settings.PenThicknessMode == PenThicknessMode.AbsoluteCanvas;
         ChkInkGlow.IsChecked = _settings.EnableInkGlow;
         DefaultPenThicknessSlider.Value = Math.Clamp(_settings.LastPenThickness, 0.3, 26.0);
         HighlighterOpacitySlider.Value = Math.Clamp(_settings.HighlighterOpacity, 0.18, 0.85);
@@ -149,7 +151,9 @@ public partial class SettingsWindow : Window
         ClearConfirmMinSlider.Value = Math.Clamp(_settings.ClearConfirmMinStrokes, 1, 50);
         ChkAutoSaveSnapshotOnClear.IsChecked = _settings.AutoSaveSnapshotOnClear;
         ChkDoubleTapClearToCursor.IsChecked = _settings.DoubleTapClearToCursor;
+        ChkDrawingTabletSupport.IsChecked = _settings.EnableDrawingTabletSupport;
         ChkStylusInvertedEraser.IsChecked = _settings.EnableStylusInvertedEraser;
+        ChkStylusInvertedEraser.IsEnabled = _settings.EnableDrawingTabletSupport;
         InkReplaySpeedSlider.Value = Math.Clamp(_settings.InkReplaySpeed, 0.5, 4.0);
         ChkAutoMemOpt.IsChecked = _settings.AutoMemoryOptimize;
         AutoMemThresholdSlider.Value = Math.Clamp(_settings.AutoMemoryThresholdMb, 220, 1200);
@@ -464,6 +468,17 @@ public partial class SettingsWindow : Window
         _isReady = true;
         RefreshPreview();
         NotifyChanged();
+    }
+
+    private void PenThicknessMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<PenThicknessMode>(tag, out var mode))
+        {
+            _settings.PenThicknessMode = mode;
+            BtnPenThickRelative.IsChecked = mode == PenThicknessMode.RelativeToScreen;
+            BtnPenThickAbsolute.IsChecked = mode == PenThicknessMode.AbsoluteCanvas;
+            NotifyChanged();
+        }
     }
 
     private void EraserMode_Click(object sender, RoutedEventArgs e)
@@ -834,7 +849,9 @@ public partial class SettingsWindow : Window
         _settings.EnableClearConfirm = ChkClearConfirm.IsChecked == true;
         _settings.AutoSaveSnapshotOnClear = ChkAutoSaveSnapshotOnClear.IsChecked == true;
         _settings.DoubleTapClearToCursor = ChkDoubleTapClearToCursor.IsChecked == true;
+        _settings.EnableDrawingTabletSupport = ChkDrawingTabletSupport.IsChecked == true;
         _settings.EnableStylusInvertedEraser = ChkStylusInvertedEraser.IsChecked == true;
+        ChkStylusInvertedEraser.IsEnabled = _settings.EnableDrawingTabletSupport;
         _settings.AutoMemoryOptimize = ChkAutoMemOpt.IsChecked == true;
         NotifyChanged();
     }
@@ -1234,7 +1251,9 @@ public partial class SettingsWindow : Window
         _settings.AutoSaveSnapshotOnClear = defaults.AutoSaveSnapshotOnClear;
         _settings.DoubleTapClearToCursor = defaults.DoubleTapClearToCursor;
         _settings.InkReplaySpeed = defaults.InkReplaySpeed;
+        _settings.EnableDrawingTabletSupport = defaults.EnableDrawingTabletSupport;
         _settings.EnableStylusInvertedEraser = defaults.EnableStylusInvertedEraser;
+        _settings.PenThicknessMode = defaults.PenThicknessMode;
         _settings.PptAutoSwitchPenOnShow = defaults.PptAutoSwitchPenOnShow;
         _settings.PptShowSideFlipButtons = defaults.PptShowSideFlipButtons;
         _settings.PptFlipButtonOffsetY = defaults.PptFlipButtonOffsetY;

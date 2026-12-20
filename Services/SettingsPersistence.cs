@@ -55,7 +55,9 @@ public static class SettingsPersistence
         public bool AutoSaveSnapshotOnClear { get; set; } = false;
         public bool DoubleTapClearToCursor { get; set; } = true;
         public double InkReplaySpeed { get; set; } = 1.5;
+        public bool EnableDrawingTabletSupport { get; set; } = true;
         public bool EnableStylusInvertedEraser { get; set; } = true;
+        public PenThicknessMode PenThicknessMode { get; set; } = PenThicknessMode.RelativeToScreen;
         public bool PptAutoSwitchPenOnShow { get; set; } = true;
         public bool PptShowSideFlipButtons { get; set; } = true;
         public double PptFlipButtonOffsetY { get; set; } = 0.0;
@@ -176,7 +178,9 @@ public static class SettingsPersistence
         settings.AutoSaveSnapshotOnClear = dto.AutoSaveSnapshotOnClear;
         settings.DoubleTapClearToCursor = dto.DoubleTapClearToCursor;
         settings.InkReplaySpeed = Math.Clamp(dto.InkReplaySpeed, 0.5, 4.0);
+        settings.EnableDrawingTabletSupport = dto.EnableDrawingTabletSupport;
         settings.EnableStylusInvertedEraser = dto.EnableStylusInvertedEraser;
+        settings.PenThicknessMode = Enum.IsDefined(dto.PenThicknessMode) ? dto.PenThicknessMode : PenThicknessMode.RelativeToScreen;
         settings.PptAutoSwitchPenOnShow = dto.PptAutoSwitchPenOnShow;
         settings.PptShowSideFlipButtons = dto.PptShowSideFlipButtons;
         settings.PptFlipButtonOffsetY = Math.Clamp(dto.PptFlipButtonOffsetY, -260.0, 260.0);
@@ -285,7 +289,9 @@ public static class SettingsPersistence
                 AutoSaveSnapshotOnClear = settings.AutoSaveSnapshotOnClear,
                 DoubleTapClearToCursor = settings.DoubleTapClearToCursor,
                 InkReplaySpeed = settings.InkReplaySpeed,
+                EnableDrawingTabletSupport = settings.EnableDrawingTabletSupport,
                 EnableStylusInvertedEraser = settings.EnableStylusInvertedEraser,
+                PenThicknessMode = settings.PenThicknessMode,
                 PptAutoSwitchPenOnShow = settings.PptAutoSwitchPenOnShow,
                 PptShowSideFlipButtons = settings.PptShowSideFlipButtons,
                 PptFlipButtonOffsetY = settings.PptFlipButtonOffsetY,

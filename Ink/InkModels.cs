@@ -46,6 +46,14 @@ public enum PenStyle
     Laser
 }
 
+public enum PenThicknessMode
+{
+    /// <summary>相对笔粗：按屏幕视觉比例恒定，缩放画布后新写笔迹在屏幕上粗细一致</summary>
+    RelativeToScreen,
+    /// <summary>绝对笔粗：按画布逻辑像素固定，与缩放倍率无关</summary>
+    AbsoluteCanvas
+}
+
 public enum EraserMode
 {
     /// <summary>精准矢量切分擦除</summary>
@@ -392,8 +400,12 @@ public sealed class AppSettings
     public bool DoubleTapClearToCursor { get; set; } = true;
     /// <summary>墨迹回放速度倍率 (0.5x ~ 4.0x)</summary>
     public double InkReplaySpeed { get; set; } = 1.5;
+    /// <summary>是否启用数位板/压感笔输入支持（关闭后屏蔽数位板事件，仅使用鼠标与触控屏）</summary>
+    public bool EnableDrawingTabletSupport { get; set; } = true;
     /// <summary>压感笔尾/粗头倒置时自动切换橡皮擦（仿 Ink Canvas Ultra）</summary>
     public bool EnableStylusInvertedEraser { get; set; } = true;
+    /// <summary>笔迹粗细模式：相对（随屏幕视觉比例）/ 绝对（固定画布逻辑粗细）</summary>
+    public PenThicknessMode PenThicknessMode { get; set; } = PenThicknessMode.RelativeToScreen;
     /// <summary>PPT 放映自动切换批注画笔，退出放映自动切回鼠标穿透</summary>
     public bool PptAutoSwitchPenOnShow { get; set; } = true;
     /// <summary>PPT 放映时显示屏幕左右边缘翻页按钮</summary>

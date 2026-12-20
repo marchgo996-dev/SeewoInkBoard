@@ -557,8 +557,13 @@ public sealed class SeewoInkCanvas : FrameworkElement
     public Color PenColor { get; set; } = Color.FromRgb(239, 68, 68);
     public double PenThickness { get; set; } = 6.5;
 
-    private double GetScreenProportionalThickness()
-        => Math.Max(0.2, PenThickness / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor));
+    private double GetEffectivePenThickness(double minThickness = 0.2)
+    {
+        double raw = Math.Max(minThickness, PenThickness);
+        if (Settings.PenThicknessMode == PenThicknessMode.AbsoluteCanvas)
+            return raw;
+        return Math.Max(minThickness, raw / Math.Clamp(CurrentPage.ZoomFactor, 0.40, MaxZoomFactor));
+    }
 
     public event EventHandler? StateChanged;
     public event EventHandler<bool>? PalmEraserStateChanged;
@@ -1175,7 +1180,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             Color = PenColor,
             HighlighterAlpha = alpha,
             PenStyle = isHighlighter ? PenStyle.Highlighter : PenStyle.Ballpoint,
-            BaseThickness = Math.Max(PenThickness, 2.0) / zoom,
+            BaseThickness = GetEffectivePenThickness(2.0),
             CurveConfig = Settings.Brush.Clone(),
             IsFinalized = commit
         };
@@ -1445,7 +1450,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             var stroke = new InkStrokeData
             {
                 Color = PenColor,
-                BaseThickness = GetScreenProportionalThickness(),
+                BaseThickness = GetEffectivePenThickness(),
                 PenStyle = PenStyle,
                 ShapeMode = ToolMode.Pen,
                 HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
@@ -2090,6 +2095,8 @@ public sealed class SeewoInkCanvas : FrameworkElement
         // 关键：触摸屏事件一律交由 OnTouchDown/Move/Up 按 TouchDevice.Id 独立成笔，防止多指横跳！
         if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
             return;
+        if (!Settings.EnableDrawingTabletSupport)
+            return;
         if (ToolMode == ToolMode.Cursor || _isPalmErasing || _isTwoFingerPanning || _multiTouchStrokes.Count > 0)
             return;
         if (_activeStylusId != null && _activeStylusId != e.StylusDevice?.Id)
@@ -2129,6 +2136,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
         base.OnStylusMove(e);
         if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
             return;
+        if (!Settings.EnableDrawingTabletSupport)
+        {
+            if (_activeStylusId != null)
+            {
+                _activeStylusId = null;
+                ReleaseStylusCapture();
+            }
+            return;
+        }
         if (_activeStylusId != e.StylusDevice?.Id || _isTwoFingerPanning || _multiTouchStrokes.Count > 0)
             return;
 
@@ -2179,6 +2195,15 @@ public sealed class SeewoInkCanvas : FrameworkElement
         base.OnStylusUp(e);
         if (e.StylusDevice?.TabletDevice?.Type == TabletDeviceType.Touch)
             return;
+        if (!Settings.EnableDrawingTabletSupport)
+        {
+            if (_activeStylusId != null)
+            {
+                _activeStylusId = null;
+                ReleaseStylusCapture();
+            }
+            return;
+        }
         if (_activeStylusId != e.StylusDevice?.Id)
             return;
         _activeStylusId = null;
@@ -2691,7 +2716,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             var circle = new InkStrokeData
             {
                 Color = PenColor,
-                BaseThickness = GetScreenProportionalThickness(),
+                BaseThickness = GetEffectivePenThickness(),
                 PenStyle = PenStyle.Ballpoint,
                 ShapeMode = ToolMode.ShapeEllipse,
                 HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),
@@ -2713,7 +2738,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         _activeStroke = new InkStrokeData
         {
             Color = PenColor,
-            BaseThickness = GetScreenProportionalThickness(),
+            BaseThickness = GetEffectivePenThickness(),
             PenStyle = ToolMode == ToolMode.Pen ? PenStyle : PenStyle.Ballpoint,
             ShapeMode = ToolMode,
             HighlighterAlpha = (byte)Math.Clamp(Settings.HighlighterOpacity * 255, 40, 225),

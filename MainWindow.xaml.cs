@@ -2201,6 +2201,17 @@ public partial class MainWindow : Window
         RefreshPenPopoverPreview();
     }
 
+    private void PenThicknessMode_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not ToggleButton btn || btn.Tag is not string tag || !Enum.TryParse<PenThicknessMode>(tag, out var mode))
+            return;
+        _settings.PenThicknessMode = mode;
+        BtnPopThicknessRelative.IsChecked = mode == PenThicknessMode.RelativeToScreen;
+        BtnPopThicknessAbsolute.IsChecked = mode == PenThicknessMode.AbsoluteCanvas;
+        InkCanvas.Settings = _settings;
+        SettingsPersistence.Save(_settings);
+    }
+
     private void SyncPenPopoverFromSettings()
     {
         if (!_isUiReady) return;
@@ -2225,6 +2236,8 @@ public partial class MainWindow : Window
         bool useLegacy = b.UseLegacyStrokeEngine;
         BtnEngineNewKaiti.IsChecked = !useLegacy;
         BtnEngineLegacy.IsChecked = useLegacy;
+        BtnPopThicknessRelative.IsChecked = _settings.PenThicknessMode == PenThicknessMode.RelativeToScreen;
+        BtnPopThicknessAbsolute.IsChecked = _settings.PenThicknessMode == PenThicknessMode.AbsoluteCanvas;
         CalligraphyEngineRow.Visibility = InkCanvas.PenStyle == PenStyle.SeewoCalligraphy
             ? Visibility.Visible
             : Visibility.Collapsed;
