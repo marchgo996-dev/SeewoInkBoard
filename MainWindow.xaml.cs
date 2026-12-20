@@ -987,7 +987,9 @@ public partial class MainWindow : Window
         }
         PptLeftFlipOffset.Y = offsetY;
         PptRightFlipOffset.Y = offsetY;
-        bool showFlip = _isPptActive && _settings.PptShowSideFlipButtons && FloatingBall.Visibility != Visibility.Visible;
+        bool showFlip = _isPptActive && _settings.PptShowSideFlipButtons &&
+                        _settings.DockSnapMode != DockSnapMode.BottomCenter &&
+                        FloatingBall.Visibility != Visibility.Visible;
         Visibility vis = showFlip ? Visibility.Visible : Visibility.Collapsed;
         PptLeftFlipBtn.Visibility = vis;
         PptRightFlipBtn.Visibility = vis;
@@ -1258,6 +1260,7 @@ public partial class MainWindow : Window
     private void SnapDockToEdge(DockSnapMode mode, bool animate)
     {
         ApplyDockSymmetry(mode == DockSnapMode.BottomRight);
+        ApplyPptFlipButtonLayout();
 
         if (mode == DockSnapMode.Manual)
             return;
@@ -1396,6 +1399,12 @@ public partial class MainWindow : Window
     {
         // 强制保持 DockContainer 以 Canvas.Bottom 锚定，防止弹出图形等高面板时将底部工具栏向下推沉
         EnsureDockAnchoredAtBottom();
+        popover.HorizontalAlignment = _settings.DockSnapMode switch
+        {
+            DockSnapMode.BottomLeft => HorizontalAlignment.Left,
+            DockSnapMode.BottomRight => HorizontalAlignment.Right,
+            _ => HorizontalAlignment.Center
+        };
         PopoverDismissBackdrop.Visibility = _settings.EnableOutsideClickClosePopover ? Visibility.Visible : Visibility.Collapsed;
 
         int gen = _popoverAnimGen.TryGetValue(popover, out int prev) ? prev + 1 : 1;
@@ -1404,6 +1413,8 @@ public partial class MainWindow : Window
         popover.BeginAnimation(OpacityProperty, null);
         popover.Visibility = Visibility.Visible;
         popover.Opacity = 0;
+        RealignDockImmediate();
+        RealignDockAfterLayout();
 
         var ease = new QuarticEase { EasingMode = EasingMode.EaseOut };
         var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160))
@@ -1480,6 +1491,7 @@ public partial class MainWindow : Window
             popover.BeginAnimation(OpacityProperty, null);
             popover.Opacity = 1;
             popover.Visibility = Visibility.Collapsed;
+            RealignDockAfterLayout();
             return;
         }
 
@@ -1490,9 +1502,30 @@ public partial class MainWindow : Window
         fade.Completed += (_, _) =>
         {
             if (_popoverAnimGen.TryGetValue(popover, out int cur) && cur == gen)
+            {
                 popover.Visibility = Visibility.Collapsed;
+                RealignDockAfterLayout();
+            }
         };
         popover.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void RealignDockImmediate()
+    {
+        DockContainer.UpdateLayout();
+        if (_settings.DockSnapMode != DockSnapMode.Manual)
+        {
+            SnapDockToEdge(_settings.DockSnapMode, animate: false);
+        }
+        else
+        {
+            double scale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
+            double rawW = DockContainer.ActualWidth > 0 ? DockContainer.ActualWidth : 860;
+            double screenW = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double left = Canvas.GetLeft(DockContainer);
+            if (!double.IsNaN(left))
+                Canvas.SetLeft(DockContainer, ClampDockLeft(left, scale, rawW, screenW));
+        }
     }
 
     #endregion
@@ -3353,7 +3386,8 @@ public partial class MainWindow : Window
                 bool keep = ReferenceEquals(child, DockDragHandle)
                             || ReferenceEquals(child, BtnCursor)
                             || ReferenceEquals(child, BtnPen)
-                            || ReferenceEquals(child, BtnEraser);
+                            || ReferenceEquals(child, BtnEraser)
+                            || (ReferenceEquals(child, PptControlsPanel) && _isPptActive);
                 child.Visibility = keep ? Visibility.Visible : Visibility.Collapsed;
             }
         }
@@ -3361,7 +3395,11 @@ public partial class MainWindow : Window
         {
             DockCapsule2.Visibility = Visibility.Visible;
             foreach (UIElement child in DockCapsule1Panel.Children)
-                child.Visibility = Visibility.Visible;
+            {
+                child.Visibility = ReferenceEquals(child, PptControlsPanel)
+                    ? (_isPptActive ? Visibility.Visible : Visibility.Collapsed)
+                    : Visibility.Visible;
+            }
 
             ApplyToolbarVisibility();
             A4ControlBar.Visibility = (_isWhiteboardMode && _isA4ScrollMode) ? Visibility.Visible : Visibility.Collapsed;

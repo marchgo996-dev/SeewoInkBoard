@@ -864,20 +864,18 @@ public static class SeewoStrokeAlgorithm
         double continuousDebounce = Math.Clamp(stroke.CurveConfig.StabilityPercent, 0.0, 100.0) / 100.0 * 6.0;
         var cleanRaw = SanitizeEndpointNoise(stroke.RawPoints, stroke.BaseThickness);
 
-        // 实时拖动阶段 O(1) 有界抽稀：头部保留起笔、中段均匀采样至 ~85 点、尾部保留最后 24 点全分辨率
+        // 实时拖动阶段 O(1) 有界抽稀：使用固定 2 的幂整数步长，已画出的中段控制点绝不随新点到来而整体偏移抖动
         List<InkSamplePoint> srcRaw = cleanRaw;
         if (!stroke.IsFinalized && cleanRaw.Count > 110)
         {
             int keepTail = 24;
             int bodyEnd = cleanRaw.Count - keepTail;
-            int targetBody = 85;
-            srcRaw = new List<InkSamplePoint>(1 + targetBody + keepTail) { cleanRaw[0] };
-            double step = (double)(bodyEnd - 1) / targetBody;
-            for (int k = 1; k < targetBody; k++)
-            {
-                int idx = Math.Clamp((int)Math.Round(k * step), 1, bodyEnd - 1);
-                srcRaw.Add(cleanRaw[idx]);
-            }
+            int stride = 1;
+            while ((bodyEnd - 1) / stride > 85)
+                stride <<= 1;
+            srcRaw = new List<InkSamplePoint>((bodyEnd / stride) + keepTail + 2) { cleanRaw[0] };
+            for (int i = stride; i < bodyEnd; i += stride)
+                srcRaw.Add(cleanRaw[i]);
             for (int i = bodyEnd; i < cleanRaw.Count; i++)
                 srcRaw.Add(cleanRaw[i]);
         }

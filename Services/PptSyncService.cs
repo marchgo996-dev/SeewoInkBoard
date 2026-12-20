@@ -294,7 +294,7 @@ public sealed class PptSyncService : IDisposable
                 return false;
             }
 
-            // 兼容 WPS 2019 / 教育版 2019 / 教育版 365 的 Qt 或独立放映窗口类名
+            // 兼容 WPS 2019 / 教育版 2019 / 教育版 365 的独立全屏放映窗口，避免将普通最大化编辑窗口误判为放映态
             if (GetWindowRect(hwnd, out RECT rect))
             {
                 int w = rect.Right - rect.Left;
@@ -307,15 +307,19 @@ public sealed class PptSyncService : IDisposable
                     bool isOfficeProc = procName is "wpp" or "wps" or "wpscloudsvr" or "powerpnt";
                     if (isOfficeProc)
                     {
-                        bool looksLikeSlideShow =
+                        bool isBorderlessFull = w >= screenW * 0.98 && h >= screenH * 0.98 && (GetWindowLong(hwnd, GWL_STYLE) & WS_CAPTION) == 0;
+                        bool explicitSlideTitle =
                             title.Contains("幻灯片放映", StringComparison.OrdinalIgnoreCase) ||
                             title.Contains("Slide Show", StringComparison.OrdinalIgnoreCase) ||
-                            title.Contains("WPS 演示", StringComparison.OrdinalIgnoreCase) ||
-                            title.Contains(".ppt", StringComparison.OrdinalIgnoreCase) ||
-                            title.Contains(".dps", StringComparison.OrdinalIgnoreCase) ||
-                            cls.StartsWith("Qt5", StringComparison.Ordinal) ||
-                            cls.StartsWith("Qt6", StringComparison.Ordinal) ||
                             cls.Contains("SlideShow", StringComparison.OrdinalIgnoreCase);
+                        bool looksLikeSlideShow =
+                            explicitSlideTitle ||
+                            (isBorderlessFull && (
+                                title.Contains("WPS 演示", StringComparison.OrdinalIgnoreCase) ||
+                                title.Contains(".ppt", StringComparison.OrdinalIgnoreCase) ||
+                                title.Contains(".dps", StringComparison.OrdinalIgnoreCase) ||
+                                cls.StartsWith("Qt5", StringComparison.Ordinal) ||
+                                cls.StartsWith("Qt6", StringComparison.Ordinal)));
                         if (looksLikeSlideShow)
                         {
                             foundHwnd = hwnd;
@@ -400,6 +404,12 @@ public sealed class PptSyncService : IDisposable
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+    private const int GWL_STYLE = -16;
+    private const int WS_CAPTION = 0x00C00000;
+
+    [DllImport("user32.dll")]
+    private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int nIndex);
