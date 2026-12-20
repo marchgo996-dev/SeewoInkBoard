@@ -3996,7 +3996,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
             AxesOriginRatioY = t / Math.Max(1.0, t + b),
             ShowCircleCenterO = true,
             ShowAxesPositiveDirection = true,
-            AxesTickMode = AxesTickMode.UnitAndKey,
+            AxesTickMode = AxesTickMode.None,
             AxesPxPerUnit = Math.Clamp(Math.Min(l + r, t + b) / 10.0, 24.0, 64.0),
             CurveConfig = Settings.Brush.Clone(),
             IsFinalized = true

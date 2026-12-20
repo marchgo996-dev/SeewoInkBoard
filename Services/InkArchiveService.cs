@@ -311,9 +311,9 @@ public static class InkArchiveService
             catch { }
         }
 
-        // 精准矢量切分擦除后的笔迹片段只有布尔运算后的闭合轮廓、没有 RawPoints；单独保存轮廓路径，
-        // 这样期末复习等场景下擦掉一部分的笔迹在下次打开时也能完整恢复并继续擦除/移动。
-        if ((!st.IsShape || st.IsVectorCarved) && st.RawPoints.Count == 0 && st.CachedGeometry != null)
+        // 精准矢量切分擦除后的笔迹片段及自定义函数曲线没有 RawPoints，单独保存矢量轮廓路径，
+        // 避免重启恢复时被重建成默认直线。
+        if ((!st.IsShape || st.IsVectorCarved || st.ShapeMode == ToolMode.CustomFunction) && st.RawPoints.Count == 0 && st.CachedGeometry != null)
         {
             try
             {
@@ -379,7 +379,7 @@ public static class InkArchiveService
         if (dto.CustomPath != null && dto.CustomPath.Count > 0)
             st.CustomPathPoints = dto.CustomPath.Where(a => a.Length >= 2).Select(a => new Point(a[0], a[1])).ToList();
 
-        if ((!st.IsShape || dto.IsVectorCarved) && !string.IsNullOrWhiteSpace(dto.GeometryPathData))
+        if ((!st.IsShape || dto.IsVectorCarved || st.ShapeMode == ToolMode.CustomFunction) && !string.IsNullOrWhiteSpace(dto.GeometryPathData))
         {
             try
             {
@@ -388,7 +388,10 @@ public static class InkArchiveService
                 {
                     parsed.Freeze();
                     st.CachedGeometry = parsed;
-                    st.Bounds = parsed.Bounds;
+                    var b = parsed.Bounds;
+                    if (st.ShapeMode == ToolMode.CustomFunction)
+                        b.Inflate(st.BaseThickness * 0.5 + 4.0, st.BaseThickness * 0.5 + 4.0);
+                    st.Bounds = b;
                     return st;
                 }
             }

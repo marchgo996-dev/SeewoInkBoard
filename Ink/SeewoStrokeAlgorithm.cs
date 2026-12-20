@@ -1613,8 +1613,41 @@ public static class SeewoStrokeAlgorithm
     {
         stroke.CachedIsAutoStar = null;
         // 自定义函数曲线由 MathExpressionEvaluator 生成并经仿射矩阵缩放，绝不可被默认直线逻辑覆盖
-        if (stroke.ShapeMode == ToolMode.CustomFunction && stroke.CachedGeometry != null)
+        if (stroke.ShapeMode == ToolMode.CustomFunction)
+        {
+            if (stroke.CachedGeometry != null)
+                return;
+            if (!string.IsNullOrWhiteSpace(stroke.FunctionExpression))
+            {
+                try
+                {
+                    var funcRect = new Rect(stroke.ShapeStart, stroke.ShapeEnd);
+                    if (funcRect.Width >= 4.0 && funcRect.Height >= 4.0)
+                    {
+                        var eval = MathExpressionEvaluator.Compile(stroke.FunctionExpression);
+                        Point origin = new(
+                            funcRect.Left + funcRect.Width * Math.Clamp(stroke.AxesOriginRatioX, 0.0, 1.0),
+                            funcRect.Top + funcRect.Height * Math.Clamp(stroke.AxesOriginRatioY, 0.0, 1.0));
+                        double spanX = stroke.AxesXMax > stroke.AxesXMin ? Math.Max(20.0, stroke.AxesXMax - stroke.AxesXMin) : 20.0;
+                        double spanY = stroke.AxesYMax > stroke.AxesYMin ? Math.Max(12.0, stroke.AxesYMax - stroke.AxesYMin) : 12.0;
+                        double ppu = stroke.AxesPxPerUnit > 2.0
+                            ? stroke.AxesPxPerUnit
+                            : Math.Min(funcRect.Width / spanX, funcRect.Height / spanY);
+                        var rebuilt = MathExpressionEvaluator.BuildFunctionGeometryFixedScale(
+                            eval, origin, ppu,
+                            stroke.AxesXMin, stroke.AxesXMax, stroke.AxesYMin, stroke.AxesYMax,
+                            clipRect: null, samples: 900);
+                        stroke.CachedGeometry = rebuilt;
+                        var fb = rebuilt.Bounds;
+                        fb.Inflate(stroke.BaseThickness * 0.5 + 4.0, stroke.BaseThickness * 0.5 + 4.0);
+                        stroke.Bounds = fb;
+                        return;
+                    }
+                }
+                catch { }
+            }
             return;
+        }
 
         Point a = stroke.ShapeStart;
         Point b = stroke.ShapeEnd;
@@ -1650,7 +1683,7 @@ public static class SeewoStrokeAlgorithm
                 new Point(rect.Left, rect.Top + rect.Height * 0.5)
             }),
             ToolMode.ShapeStar => BuildStarGeometry(rect),
-            ToolMode.ShapeAxes => BuildCoordinateAxesGeometry(rect, Math.Max(stroke.BaseThickness * 2.4, 10.0)),
+            ToolMode.ShapeAxes => BuildCoordinateAxesGeometry(rect, Math.Max(stroke.BaseThickness * 2.4, 10.0), stroke.AxesOriginRatioX, stroke.AxesOriginRatioY),
             ToolMode.ShapeCuboid => BuildCuboidGeometry(
                 rect,
                 Math.Max(6.0, stroke.BaseThickness * 1.8),
@@ -1750,13 +1783,13 @@ public static class SeewoStrokeAlgorithm
         return sg;
     }
 
-    private static StreamGeometry BuildCoordinateAxesGeometry(Rect rect, double arrowLen)
+    private static StreamGeometry BuildCoordinateAxesGeometry(Rect rect, double arrowLen, double originRatioX = 0.5, double originRatioY = 0.5)
     {
         var sg = new StreamGeometry();
         using var ctx = sg.Open();
 
-        double cx = rect.Left + rect.Width * 0.5;
-        double cy = rect.Top + rect.Height * 0.5;
+        double cx = rect.Left + rect.Width * Math.Clamp(originRatioX, 0.02, 0.98);
+        double cy = rect.Top + rect.Height * Math.Clamp(originRatioY, 0.02, 0.98);
 
         // X 轴（无刻度极简教学坐标系）
         ctx.BeginFigure(new Point(rect.Left, cy), false, false);
