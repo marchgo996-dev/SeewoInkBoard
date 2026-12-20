@@ -452,6 +452,11 @@ public sealed class PhoneCastServer : IDisposable
 
             if (opcode == 0x1 && payload.Length > 0) // Text signaling frame (WebRTC offer/answer/ice)
             {
+                if (masked)
+                {
+                    for (int i = 0; i < payload.Length; i++)
+                        payload[i] ^= maskKey[i & 3];
+                }
                 string msg = Encoding.UTF8.GetString(payload);
                 List<Stream> relays;
                 lock (_wsGate)
@@ -836,50 +841,82 @@ public sealed class PhoneCastServer : IDisposable
   var hint = document.getElementById('hint');
   var pc = null;
   var ws = null;
+  var pendingIce = [];
+
+  video.onloadeddata = function() { hint.style.display = 'none'; };
+  video.onplaying = function() { hint.style.display = 'none'; };
+
+  function setHint(text) {
+    hint.textContent = text;
+    hint.style.display = 'block';
+  }
 
   function createPc() {
     if (pc) { try { pc.close(); } catch (e) {} }
+    pendingIce = [];
     pc = new RTCPeerConnection({ iceServers: [] });
     pc.ontrack = function(ev) {
-      if (ev.streams && ev.streams[0]) {
-        video.srcObject = ev.streams[0];
-        video.play().catch(function() {});
-        hint.style.display = 'none';
-      }
+      var stream = (ev.streams && ev.streams[0]) ? ev.streams[0] : new MediaStream([ev.track]);
+      video.srcObject = stream;
+      video.play().catch(function() {});
+      hint.style.display = 'none';
     };
     pc.onicecandidate = function(ev) {
       if (ev.candidate && ws && ws.readyState === 1) {
         ws.send(JSON.stringify({ type: 'ice', candidate: ev.candidate }));
       }
     };
-    pc.onconnectionstatechange = function() {
-      if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed' || pc.connectionState === 'closed') {
-        hint.style.display = 'block';
+    pc.oniceconnectionstatechange = function() {
+      var st = pc ? pc.iceConnectionState : '';
+      if (st === 'connected' || st === 'completed') {
+        hint.style.display = 'none';
+      } else if (st === 'failed') {
+        setHint('ICE 连接失败：请确认手机与电脑在同一局域网或热点（ME Frp 仅支持 H.264/JPEG）');
+      } else if (st === 'disconnected' || st === 'closed') {
+        setHint('WebRTC 已断开，等待手机重新连接...');
       }
     };
     return pc;
   }
 
+  async function flushPendingIce() {
+    if (!pc || !pc.remoteDescription) return;
+    while (pendingIce.length > 0) {
+      var cand = pendingIce.shift();
+      try { await pc.addIceCandidate(new RTCIceCandidate(cand)); } catch (e) {}
+    }
+  }
+
   function connect() {
     ws = new WebSocket('ws://' + location.host + '/ws?role=receiver');
     ws.onopen = function() {
+      setHint('信令已连接，等待手机开启摄像头/共享屏幕...');
       ws.send(JSON.stringify({ type: 'rx_ready' }));
     };
     ws.onmessage = async function(ev) {
       try {
         var msg = JSON.parse(ev.data);
         if (msg.type === 'offer' && msg.sdp) {
+          setHint('收到手机画面请求，正在建立极速连接...');
           var peer = createPc();
           await peer.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+          await flushPendingIce();
           var answer = await peer.createAnswer();
           await peer.setLocalDescription(answer);
           ws.send(JSON.stringify({ type: 'answer', sdp: peer.localDescription }));
-        } else if (msg.type === 'ice' && msg.candidate && pc) {
-          await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+        } else if (msg.type === 'ice' && msg.candidate) {
+          if (pc && pc.remoteDescription) {
+            await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+          } else {
+            pendingIce.push(msg.candidate);
+          }
         }
-      } catch (e) {}
+      } catch (e) {
+        setHint('WebRTC 握手异常: ' + (e && e.message ? e.message : e));
+      }
     };
     ws.onclose = function() {
+      setHint('信令已断开，正在重连...');
       setTimeout(connect, 1200);
     };
   }
@@ -1253,9 +1290,15 @@ function ensureWebSocket() {
         } else if (msg.type === 'rx_ready') {
           if (preferredStreamMode === 'webrtc' && activeStream && streaming && !isFrozen) startWebRtcPublish();
         } else if (msg.type === 'answer' && msg.sdp && rtcPc) {
-          rtcPc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(function() {});
-        } else if (msg.type === 'ice' && msg.candidate && rtcPc) {
-          rtcPc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(function() {});
+          rtcPc.setRemoteDescription(new RTCSessionDescription(msg.sdp)).then(function() {
+            flushPendingRtcIce();
+          }).catch(function() {});
+        } else if (msg.type === 'ice' && msg.candidate) {
+          if (rtcPc && rtcPc.remoteDescription) {
+            rtcPc.addIceCandidate(new RTCIceCandidate(msg.candidate)).catch(function() {});
+          } else {
+            pendingRtcIce.push(msg.candidate);
+          }
         }
       } catch (e) {}
     };
@@ -1272,6 +1315,15 @@ var h264CfgKey = '';
 var h264FrameIdx = 0;
 var h264Disabled = false;
 var rtcPc = null;
+var pendingRtcIce = [];
+
+function flushPendingRtcIce() {
+  if (!rtcPc || !rtcPc.remoteDescription) return;
+  while (pendingRtcIce.length > 0) {
+    var cand = pendingRtcIce.shift();
+    try { rtcPc.addIceCandidate(new RTCIceCandidate(cand)).catch(function() {}); } catch (e) {}
+  }
+}
 
 function stopH264Encoder() {
   if (h264Encoder) {
@@ -1282,6 +1334,7 @@ function stopH264Encoder() {
 }
 
 function stopWebRtcPublish() {
+  pendingRtcIce = [];
   if (rtcPc) {
     try { rtcPc.close(); } catch (e) {}
     rtcPc = null;
