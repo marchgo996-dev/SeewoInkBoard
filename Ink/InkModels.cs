@@ -420,7 +420,7 @@ public sealed class AppSettings
     public bool EnablePenEndpointSnap { get; set; } = false;
     /// <summary>激光笔停顿图形识别（默认关闭）</summary>
     public bool EnableLaserHoldShapeRecognition { get; set; } = false;
-    /// <summary>画笔模式下画圈包住笔迹并长按停顿，动画转为套索选中（默认开启）</summary>
+    /// <summary>画笔模式下画圈松手后，再次长按该圆圈笔迹，平滑动画转为套索选中（默认开启）</summary>
     public bool EnableCircleHoldLasso { get; set; } = true;
     public double EndpointSnapDistancePx { get; set; } = 12.0;
     /// <summary>画布笔迹较多时点击清屏弹窗二次确认防误触</summary>

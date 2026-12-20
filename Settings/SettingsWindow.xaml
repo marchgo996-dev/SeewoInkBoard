@@ -596,7 +596,7 @@
                                         <CheckBox x:Name="ChkCircleHoldLasso" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="ShapeConfig_Changed" Unchecked="ShapeConfig_Changed"/>
                                         <StackPanel>
                                             <TextBlock Text="画圈长按转套索" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13.5" FontWeight="SemiBold"/>
-                                            <TextBlock Text="画笔模式下画圈包住笔迹并原地停顿，平滑动画转为套索选中状态" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
+                                            <TextBlock Text="画笔模式下画圈松手后，再次长按该圆圈笔迹，平滑动画转为套索选中状态" Foreground="{DynamicResource TextMutedBrush}" FontSize="11.5" Margin="0,3,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                     <Rectangle Height="1" Fill="{DynamicResource CardBorderBrush}" Margin="0,0,0,10"/>
