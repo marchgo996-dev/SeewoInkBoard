@@ -275,7 +275,8 @@ public sealed class ChmlFrpService
         string? frpcPathOverride,
         Action<string>? onStatus = null,
         string? frpToken = null,
-        string? proxyId = null)
+        string? proxyId = null,
+        int? overrideLocalPort = null)
     {
         StopTunnel(key);
 
@@ -294,11 +295,14 @@ public sealed class ChmlFrpService
         string args;
         if (hasConfig)
         {
-            bool isToml = configText.Contains("serverAddr", StringComparison.OrdinalIgnoreCase) ||
-                          configText.Contains("[[proxies]]", StringComparison.OrdinalIgnoreCase);
+            string effectiveConfig = overrideLocalPort is >= 1 and <= 65535
+                ? RewriteLocalEndpoint(configText, overrideLocalPort.Value)
+                : configText;
+            bool isToml = effectiveConfig.Contains("serverAddr", StringComparison.OrdinalIgnoreCase) ||
+                          effectiveConfig.Contains("[[proxies]]", StringComparison.OrdinalIgnoreCase);
             string ext = isToml ? "toml" : "ini";
             string cfgPath = Path.Combine(runDir, $"mefrp_{key}.{ext}");
-            AppDataPaths.WriteAllTextAtomic(cfgPath, configText);
+            AppDataPaths.WriteAllTextAtomic(cfgPath, effectiveConfig);
             args = $"-c \"{cfgPath}\"";
         }
         else
@@ -326,29 +330,32 @@ public sealed class ChmlFrpService
         {
             var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
             var readyTcs = new TaskCompletionSource<(bool Ok, string Msg)>(TaskCreationOptions.RunContinuationsAsynchronously);
+            bool proxyStarted = false;
 
-            void HandleLine(string? line)
+            void HandleLine(string? rawLine)
             {
+                if (string.IsNullOrWhiteSpace(rawLine)) return;
+                string line = CleanFrpcLogLine(rawLine);
                 if (string.IsNullOrWhiteSpace(line)) return;
                 string lower = line.ToLowerInvariant();
                 if (lower.Contains("start proxy success") || lower.Contains("代理启动成功"))
                 {
+                    proxyStarted = true;
                     onStatus?.Invoke("ME Frp 公网穿透已连通 ✓");
                     readyTcs.TrySetResult((true, "ME Frp 公网穿透已连通 ✓"));
                 }
                 else if (lower.Contains("login to server success") || lower.Contains("登录服务器成功"))
                 {
-                    onStatus?.Invoke("已登录 ME Frp 节点，正在启动隧道...");
+                    if (!proxyStarted)
+                        onStatus?.Invoke("已登录 ME Frp 节点，正在启动隧道...");
                 }
-                else if (lower.Contains("login to server failed") || lower.Contains("start error") ||
-                         lower.Contains("port already used") || lower.Contains("token") || lower.Contains("fail") || lower.Contains("error"))
+                else if (!proxyStarted &&
+                         (lower.Contains("login to server failed") || lower.Contains("start error") ||
+                          lower.Contains("port already used") || lower.Contains("fail") || lower.Contains("error")))
                 {
-                    if (lower.Contains("fail") || lower.Contains("error") || lower.Contains("already used"))
-                    {
-                        string shortMsg = line.Length > 100 ? line[..100] : line;
-                        onStatus?.Invoke($"穿透异常：{shortMsg}");
-                        readyTcs.TrySetResult((false, shortMsg));
-                    }
+                    string shortMsg = line.Length > 90 ? line[..90] : line;
+                    onStatus?.Invoke($"穿透异常：{shortMsg}");
+                    readyTcs.TrySetResult((false, shortMsg));
                 }
             }
 
@@ -431,6 +438,35 @@ public sealed class ChmlFrpService
                 p.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// 自动将客户端侧 localIP / localPort 映射到 InkFlow 实际监听端口（ME Frp 仅校验服务端隧道元信息，不影响认证）。
+    /// </summary>
+    private static string RewriteLocalEndpoint(string configText, int localPort)
+    {
+        string result = Regex.Replace(
+            configText,
+            @"(?mi)^(\s*(?:localIP|local_ip)\s*=\s*)(['""]?)[^'""\r\n#\s]+(\2)",
+            m =>
+            {
+                string quote = m.Groups[2].Value;
+                return $"{m.Groups[1].Value}{quote}127.0.0.1{quote}";
+            });
+
+        result = Regex.Replace(
+            result,
+            @"(?mi)^(\s*(?:localPort|local_port)\s*=\s*)['""]?\d+['""]?",
+            $"${{1}}{localPort}");
+
+        return result;
+    }
+
+    private static string CleanFrpcLogLine(string rawLine)
+    {
+        string noAnsi = Regex.Replace(rawLine, @"\x1b\[[0-9;]*m", "");
+        noAnsi = Regex.Replace(noAnsi, @"^\s*\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}(?:\.\d+)?\s+\[[A-Z]\]\s+(?:\[[^\]]+\]\s*)+", "");
+        return noAnsi.Trim();
     }
 
     private static string ReadString(JsonElement obj, params string[] props)

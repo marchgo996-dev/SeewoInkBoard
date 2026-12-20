@@ -72,7 +72,11 @@ public partial class PhoneCastWindow : Window
     private void Protocol_Changed(object sender, RoutedEventArgs e)
     {
         if (!_usePublicTunnel)
+        {
             RegenerateQr();
+            return;
+        }
+        _ = ActivatePublicTunnelAsync();
     }
 
     private async void ModeToggle_Click(object sender, RoutedEventArgs e)
@@ -124,11 +128,17 @@ public partial class PhoneCastWindow : Window
         FrpStatusBanner.Visibility = Visibility.Visible;
         FrpHintText.Text = "正在启动 ME Frp 手机同传隧道...";
 
+        bool useHttp = ChkHttpFallback?.IsChecked == true;
+        int localPort = useHttp ? PhoneCastServer.HttpPort : PhoneCastServer.HttpsPort;
         string pubUrl = string.IsNullOrWhiteSpace(cfg.PhoneCastPublicUrl)
-            ? ChmlFrpService.TryInferPublicUrl(cfg.PhoneCastTunnelIni, preferHttps: ChkHttpFallback?.IsChecked != true)
+            ? ChmlFrpService.TryInferPublicUrl(cfg.PhoneCastTunnelIni, preferHttps: !useHttp)
             : cfg.PhoneCastPublicUrl.Trim();
         if (!string.IsNullOrEmpty(pubUrl))
         {
+            if (useHttp && pubUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                pubUrl = "http://" + pubUrl[8..];
+            else if (!useHttp && pubUrl.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+                pubUrl = "https://" + pubUrl[7..];
             _currentUrl = pubUrl;
             UrlText.Text = _currentUrl;
             RenderQrBitmap(_currentUrl);
@@ -144,7 +154,8 @@ public partial class PhoneCastWindow : Window
                 StatusText.Text = $"状态：{status}";
             }),
             cfg.FrpToken,
-            cfg.PhoneCastProxyId);
+            cfg.PhoneCastProxyId,
+            overrideLocalPort: localPort);
 
         FrpHintText.Text = msg;
         if (!ok)

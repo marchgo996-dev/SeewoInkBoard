@@ -131,7 +131,8 @@ public partial class BoardShareWindow : Window
             cfg.FrpcExePath,
             status => Dispatcher.Invoke(() => FrpHintText.Text = status),
             cfg.FrpToken,
-            cfg.BoardShareProxyId);
+            cfg.BoardShareProxyId,
+            overrideLocalPort: _server.Port);
 
         FrpHintText.Text = msg;
         if (!ok)
