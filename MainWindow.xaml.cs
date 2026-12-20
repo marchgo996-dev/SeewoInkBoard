@@ -264,6 +264,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        DetachPopoversToOverlayCanvas();
         InitializeTrayIcon();
         StateChanged += (_, _) =>
         {
@@ -1408,31 +1409,140 @@ public partial class MainWindow : Window
             panel.Children.Add(items[i]);
     }
 
+    private void DetachPopoversToOverlayCanvas()
+    {
+        Border[] popovers =
+        [
+            EraserPopover,
+            PenPopover,
+            ShapePopover,
+            BgPopover,
+            ToolsPopover,
+            StickerPopover,
+            AddPageTemplatePopover
+        ];
+
+        foreach (var popover in popovers)
+        {
+            if (popover.Parent is Panel parent && !ReferenceEquals(parent, UiOverlayCanvas))
+            {
+                parent.Children.Remove(popover);
+                popover.Margin = new Thickness(0);
+                popover.HorizontalAlignment = HorizontalAlignment.Left;
+                popover.VerticalAlignment = VerticalAlignment.Bottom;
+                Panel.SetZIndex(popover, 50);
+                UiOverlayCanvas.Children.Add(popover);
+            }
+        }
+    }
+
+    private FrameworkElement? ResolvePopoverAnchor(Border popover)
+    {
+        if (ReferenceEquals(popover, PenPopover)) return BtnPen;
+        if (ReferenceEquals(popover, EraserPopover)) return BtnEraser;
+        if (ReferenceEquals(popover, ShapePopover)) return BtnShape;
+        if (ReferenceEquals(popover, BgPopover)) return BtnBackgroundPanel;
+        if (ReferenceEquals(popover, ToolsPopover)) return BtnTools;
+        if (ReferenceEquals(popover, StickerPopover)) return BtnStickersDock;
+        return MainDock;
+    }
+
+    private void PositionPopoverAboveAnchor(Border popover, FrameworkElement? anchor, out double originXRatio)
+    {
+        double dockScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
+        double canvasW = UiOverlayCanvas.ActualWidth > 0 ? UiOverlayCanvas.ActualWidth : (ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth);
+        double canvasH = UiOverlayCanvas.ActualHeight > 0 ? UiOverlayCanvas.ActualHeight : (ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight);
+
+        popover.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        double rawW = popover.DesiredSize.Width > 1.0 ? popover.DesiredSize.Width : (popover.ActualWidth > 1.0 ? popover.ActualWidth : 360.0);
+        double rawH = popover.DesiredSize.Height > 1.0 ? popover.DesiredSize.Height : (popover.ActualHeight > 1.0 ? popover.ActualHeight : 240.0);
+
+        FrameworkElement targetAnchor = (anchor != null && anchor.IsVisible && anchor.ActualWidth > 1.0)
+            ? anchor
+            : MainDock;
+
+        double anchorCenterX = canvasW * 0.5;
+        double dockTopY = canvasH - 86.0;
+
+        try
+        {
+            if (targetAnchor.IsVisible && targetAnchor.ActualWidth > 1.0)
+            {
+                Point pt = targetAnchor.TransformToAncestor(UiOverlayCanvas).Transform(new Point(targetAnchor.ActualWidth * 0.5, 0));
+                anchorCenterX = pt.X;
+            }
+            if (MainDock.IsVisible && MainDock.ActualHeight > 1.0)
+            {
+                Point dockPt = MainDock.TransformToAncestor(UiOverlayCanvas).Transform(new Point(0, 0));
+                dockTopY = dockPt.Y;
+            }
+        }
+        catch { }
+
+        double visualW = rawW * dockScale;
+        double maxVisualLeft = Math.Max(10.0, canvasW - visualW - 10.0);
+        double clampedVisualLeft = Math.Clamp(anchorCenterX - visualW * 0.5, 10.0, maxVisualLeft);
+        originXRatio = Math.Clamp((anchorCenterX - clampedVisualLeft) / Math.Max(1.0, visualW), 0.12, 0.88);
+
+        double canvasLeft = clampedVisualLeft - rawW * originXRatio * (1.0 - dockScale);
+        double bottom = Math.Clamp(canvasH - dockTopY + 10.0, 10.0, Math.Max(10.0, canvasH - rawH * dockScale - 10.0));
+
+        Canvas.SetTop(popover, double.NaN);
+        Canvas.SetLeft(popover, canvasLeft);
+        Canvas.SetBottom(popover, bottom);
+    }
+
     private void ShowPopoverAnimated(Border popover)
     {
-        // 强制保持 DockContainer 以 Canvas.Bottom 锚定，防止弹出图形等高面板时将底部工具栏向下推沉
+        // 强制保持 DockContainer 以 Canvas.Bottom 锚定，且二级菜单独立挂载于 UiOverlayCanvas，彻底杜绝主栏下沉或位移
         EnsureDockAnchoredAtBottom();
-        popover.HorizontalAlignment = _settings.DockSnapMode switch
-        {
-            DockSnapMode.BottomLeft => HorizontalAlignment.Left,
-            DockSnapMode.BottomRight => HorizontalAlignment.Right,
-            _ => HorizontalAlignment.Center
-        };
         PopoverDismissBackdrop.Visibility = _settings.EnableOutsideClickClosePopover ? Visibility.Visible : Visibility.Collapsed;
 
         int gen = _popoverAnimGen.TryGetValue(popover, out int prev) ? prev + 1 : 1;
         _popoverAnimGen[popover] = gen;
 
+        double dockScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         popover.BeginAnimation(OpacityProperty, null);
-        popover.RenderTransformOrigin = new Point(0.5, 1.0);
+        bool needsPostLayout = popover.ActualWidth < 1.0;
         popover.Visibility = Visibility.Visible;
+        PositionPopoverAboveAnchor(popover, ResolvePopoverAnchor(popover), out double originXRatio);
+        popover.RenderTransformOrigin = new Point(originXRatio, 1.0);
         popover.Opacity = 0;
-        RealignDockImmediate();
-        RealignDockAfterLayout();
 
-        var backEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.32 };
+        if (needsPostLayout)
+        {
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+            {
+                if (_popoverAnimGen.TryGetValue(popover, out int cur) && cur == gen && popover.Visibility == Visibility.Visible)
+                {
+                    PositionPopoverAboveAnchor(popover, ResolvePopoverAnchor(popover), out double updatedOriginX);
+                    popover.RenderTransformOrigin = new Point(updatedOriginX, 1.0);
+                }
+            });
+        }
+
+        if (popover.RenderTransform is not TransformGroup tg || tg.Children.Count < 2 ||
+            tg.Children[0] is not ScaleTransform || tg.Children[1] is not TranslateTransform)
+        {
+            tg = new TransformGroup();
+            tg.Children.Add(new ScaleTransform(dockScale, dockScale));
+            tg.Children.Add(new TranslateTransform(0, 0));
+            popover.RenderTransform = tg;
+        }
+
+        var st = (ScaleTransform)tg.Children[0];
+        var tt = (TranslateTransform)tg.Children[1];
+        st.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        st.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        tt.BeginAnimation(TranslateTransform.YProperty, null);
+        st.ScaleX = dockScale;
+        st.ScaleY = dockScale;
+        tt.Y = 0;
+
+        var extendEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.35 };
         var fadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
-        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(165))
+
+        var fade = new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(130))
         {
             EasingFunction = fadeEase,
             FillBehavior = FillBehavior.Stop
@@ -1440,45 +1550,28 @@ public partial class MainWindow : Window
         fade.Completed += (_, _) =>
         {
             if (_popoverAnimGen.TryGetValue(popover, out int cur) && cur == gen)
-                popover.Opacity = 1;
+                popover.Opacity = 1.0;
         };
         popover.BeginAnimation(OpacityProperty, fade);
 
-        if (popover.RenderTransform is not TransformGroup tg || tg.Children.Count < 2)
+        var scaleXAnim = new DoubleAnimation(dockScale * 0.76, dockScale, TimeSpan.FromMilliseconds(270))
         {
-            tg = new TransformGroup();
-            tg.Children.Add(new ScaleTransform(1.0, 1.0));
-            tg.Children.Add(new TranslateTransform(0, 0));
-            popover.RenderTransform = tg;
-        }
-
-        if (tg.Children[0] is ScaleTransform st)
+            EasingFunction = extendEase,
+            FillBehavior = FillBehavior.Stop
+        };
+        var scaleYAnim = new DoubleAnimation(dockScale * 0.14, dockScale, TimeSpan.FromMilliseconds(270))
         {
-            st.ScaleX = 1.0;
-            st.ScaleY = 1.0;
-            var scaleXAnim = new DoubleAnimation(0.90, 1.0, TimeSpan.FromMilliseconds(240))
-            {
-                EasingFunction = backEase,
-                FillBehavior = FillBehavior.Stop
-            };
-            var scaleYAnim = new DoubleAnimation(0.84, 1.0, TimeSpan.FromMilliseconds(240))
-            {
-                EasingFunction = backEase,
-                FillBehavior = FillBehavior.Stop
-            };
-            st.BeginAnimation(ScaleTransform.ScaleXProperty, scaleXAnim);
-            st.BeginAnimation(ScaleTransform.ScaleYProperty, scaleYAnim);
-        }
-        if (tg.Children[1] is TranslateTransform tt)
+            EasingFunction = extendEase,
+            FillBehavior = FillBehavior.Stop
+        };
+        var slideAnim = new DoubleAnimation(24.0, 0.0, TimeSpan.FromMilliseconds(270))
         {
-            tt.Y = 0;
-            var slide = new DoubleAnimation(18, 0, TimeSpan.FromMilliseconds(240))
-            {
-                EasingFunction = backEase,
-                FillBehavior = FillBehavior.Stop
-            };
-            tt.BeginAnimation(TranslateTransform.YProperty, slide);
-        }
+            EasingFunction = extendEase,
+            FillBehavior = FillBehavior.Stop
+        };
+        st.BeginAnimation(ScaleTransform.ScaleXProperty, scaleXAnim);
+        st.BeginAnimation(ScaleTransform.ScaleYProperty, scaleYAnim);
+        tt.BeginAnimation(TranslateTransform.YProperty, slideAnim);
     }
 
     private void EnsureDockAnchoredAtBottom()
@@ -1511,15 +1604,16 @@ public partial class MainWindow : Window
             popover.BeginAnimation(OpacityProperty, null);
             popover.Opacity = 1;
             popover.Visibility = Visibility.Collapsed;
-            RealignDockAfterLayout();
             return;
         }
 
-        popover.RenderTransformOrigin = new Point(0.5, 1.0);
+        double dockScale = Math.Clamp(_settings.DockScaleFactor, 0.75, 1.45);
         var retractEase = new CubicEase { EasingMode = EasingMode.EaseIn };
-        var fade = new DoubleAnimation(popover.Opacity, 0, TimeSpan.FromMilliseconds(145))
+        var fadeEase = new QuadraticEase { EasingMode = EasingMode.EaseIn };
+        var fade = new DoubleAnimation(popover.Opacity, 0, TimeSpan.FromMilliseconds(175))
         {
-            EasingFunction = retractEase,
+            BeginTime = TimeSpan.FromMilliseconds(20),
+            EasingFunction = fadeEase,
             FillBehavior = FillBehavior.Stop
         };
         fade.Completed += (_, _) =>
@@ -1528,22 +1622,16 @@ public partial class MainWindow : Window
             {
                 popover.Opacity = 1;
                 popover.Visibility = Visibility.Collapsed;
-                RealignDockAfterLayout();
             }
         };
         popover.BeginAnimation(OpacityProperty, fade);
 
-        if (popover.RenderTransform is TransformGroup tg && tg.Children.Count >= 2)
+        if (popover.RenderTransform is TransformGroup tg && tg.Children.Count >= 2 &&
+            tg.Children[0] is ScaleTransform st && tg.Children[1] is TranslateTransform tt)
         {
-            if (tg.Children[0] is ScaleTransform st)
-            {
-                st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(1.0, 0.92, TimeSpan.FromMilliseconds(145)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
-                st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(1.0, 0.84, TimeSpan.FromMilliseconds(145)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
-            }
-            if (tg.Children[1] is TranslateTransform tt)
-            {
-                tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 16, TimeSpan.FromMilliseconds(145)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
-            }
+            st.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(dockScale, dockScale * 0.78, TimeSpan.FromMilliseconds(190)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
+            st.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(dockScale, dockScale * 0.12, TimeSpan.FromMilliseconds(190)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
+            tt.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(0, 22, TimeSpan.FromMilliseconds(190)) { EasingFunction = retractEase, FillBehavior = FillBehavior.Stop });
         }
     }
 
