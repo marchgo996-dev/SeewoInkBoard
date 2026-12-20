@@ -368,13 +368,54 @@ public static class SeewoStrokeAlgorithm
         return fitted;
     }
 
-    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, InkStrokeData stroke, bool forceBlunt)
+    private enum ShortStrokeKind
+    {
+        None,
+        Dot,
+        ShortHorizontal,
+        ShortVertical
+    }
+
+    /// <summary>
+    /// 识别点画、短横、短竖，使其按各自书写规律独立塑形与收笔。
+    /// </summary>
+    private static ShortStrokeKind ClassifyShortStroke(List<InkSamplePoint> fitted, double baseThickness)
+    {
+        int n = fitted.Count;
+        if (n < 2)
+            return ShortStrokeKind.None;
+
+        double totalLen = 0.0;
+        for (int i = 1; i < n; i++)
+            totalLen += Distance(fitted[i - 1].Position, fitted[i].Position);
+
+        Vector chord = fitted[^1].Position - fitted[0].Position;
+        double chordLen = chord.Length;
+        if (chordLen < 0.35)
+            return ShortStrokeKind.Dot;
+
+        double straightness = chordLen / Math.Max(totalLen, 1e-4);
+        double absAngleDeg = Math.Abs(Math.Atan2(chord.Y, chord.X) * 180.0 / Math.PI);
+        bool isHorizontal = absAngleDeg <= 22.0 || absAngleDeg >= 158.0;
+        bool isVertical = Math.Abs(absAngleDeg - 90.0) <= 20.0;
+
+        if (!isHorizontal && !isVertical && totalLen <= Math.Max(baseThickness * 2.8, 12.0) && straightness >= 0.68)
+            return ShortStrokeKind.Dot;
+        if (isHorizontal && totalLen <= Math.Max(baseThickness * 5.0, 22.0) && straightness >= 0.82)
+            return ShortStrokeKind.ShortHorizontal;
+        if (isVertical && totalLen <= Math.Max(baseThickness * 4.6, 20.0) && straightness >= 0.82)
+            return ShortStrokeKind.ShortVertical;
+
+        return ShortStrokeKind.None;
+    }
+
+    private static List<InkSamplePoint> ApplyTailTaper(List<InkSamplePoint> fitted, InkStrokeData stroke, bool forceBlunt, ShortStrokeKind shortKind = ShortStrokeKind.None)
     {
         int n = fitted.Count;
         var cfg = stroke.CurveConfig;
         double baseThickness = stroke.BaseThickness;
 
-        if (forceBlunt || n < 3)
+        if (forceBlunt || shortKind == ShortStrokeKind.Dot || n < 3)
         {
             stroke.SmoothedTailTaper = 0.0;
             return fitted;
@@ -393,11 +434,15 @@ public static class SeewoStrokeAlgorithm
             return fitted;
         }
 
-        // 1. 速度驱动平头 ↔ 笔锋（慢速稳稳平头，正常行笔轻松顺滑出锋）
+        // 1. 速度驱动平头 ↔ 笔锋（按短横/短竖/长笔分级阈值，短横稳、短竖挺、长笔顺滑出锋）
         double sens = Math.Clamp(cfg.VelocitySensitivity, 0.40, 2.50);
         double effVel = stroke.FilteredVelocity * Math.Sqrt(sens);
-        const double vLow = 0.14;
-        const double vHigh = 0.52;
+        (double vLow, double vHigh) = shortKind switch
+        {
+            ShortStrokeKind.ShortHorizontal => (0.55, 1.15),
+            ShortStrokeKind.ShortVertical => (0.36, 0.85),
+            _ => (0.14, 0.52)
+        };
         double vt = Math.Clamp((effVel - vLow) / (vHigh - vLow), 0.0, 1.0);
         double speedTaper = vt * vt * (3.0 - 2.0 * vt);
 
@@ -503,6 +548,9 @@ public static class SeewoStrokeAlgorithm
         var cleanRaw = SanitizeEndpointNoise(stroke.RawPoints, stroke.BaseThickness);
         var fitted = CatmullRomFit(cleanRaw, continuousDebounce, stroke.BaseThickness);
         bool useNewKaiti = stroke.PenStyle == PenStyle.SeewoCalligraphy && !stroke.CurveConfig.UseLegacyStrokeEngine;
+        ShortStrokeKind shortKind = useNewKaiti && fitted.Count >= 2
+            ? ClassifyShortStroke(fitted, stroke.BaseThickness)
+            : ShortStrokeKind.None;
         if (useNewKaiti && fitted.Count >= 2)
         {
             fitted = ApplySeewoCalligraphyPauseDynamics(
@@ -512,7 +560,8 @@ public static class SeewoStrokeAlgorithm
                 stroke.EndDwellMs,
                 stroke.EnableDwellTaperShorten,
                 stroke.DwellTaperSensitivity,
-                isFinalized: stroke.IsFinalized);
+                isFinalized: stroke.IsFinalized,
+                shortKind: shortKind);
         }
         else if (stroke.PenStyle == PenStyle.Laser && fitted.Count >= 4)
         {
@@ -534,14 +583,14 @@ public static class SeewoStrokeAlgorithm
         }
         // 收笔短急折连笔/回勾裁除：直接收为平头，防止内折产生凹陷缺口
         bool trimmedTailHook = false;
-        if (stroke.PenStyle == PenStyle.SeewoCalligraphy && fitted.Count >= 6)
+        if (stroke.PenStyle == PenStyle.SeewoCalligraphy && shortKind != ShortStrokeKind.Dot && fitted.Count >= 6)
         {
             fitted = TrimTailHookIfConcave(fitted, stroke.BaseThickness, out trimmedTailHook);
         }
         // 实时绘制笔锋（慢速平头、快速出锋，平滑过渡不抽动）
         if (applyTailTaper && (stroke.PenStyle == PenStyle.SeewoCalligraphy || stroke.PenStyle == PenStyle.Laser) && fitted.Count >= 3)
         {
-            fitted = ApplyTailTaper(fitted, stroke, forceBlunt: trimmedTailHook);
+            fitted = ApplyTailTaper(fitted, stroke, forceBlunt: trimmedTailHook, shortKind: shortKind);
         }
 
         stroke.SmoothedPoints = fitted;
@@ -558,7 +607,8 @@ public static class SeewoStrokeAlgorithm
         double endDwellMs,
         bool enableDwellShorten,
         double dwellSensitivity,
-        bool isFinalized = true)
+        bool isFinalized = true,
+        ShortStrokeKind shortKind = ShortStrokeKind.None)
     {
         int n = fitted.Count;
         if (n < 2)
@@ -569,6 +619,43 @@ public static class SeewoStrokeAlgorithm
             cumLen[i] = cumLen[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
 
         double totalLen = cumLen[n - 1];
+
+        // 点画 / 短横 / 短竖专属饱满塑形
+        if (shortKind != ShortStrokeKind.None)
+        {
+            double baseR = baseThickness * 0.5;
+            double shortMinFloor = Math.Max(0.14, baseThickness * 0.08);
+            for (int i = 0; i < n; i++)
+            {
+                double u = totalLen > 1e-4 ? Math.Clamp(cumLen[i] / totalLen, 0.0, 1.0) : (shortKind == ShortStrokeKind.Dot ? 1.0 : 0.5);
+                double env;
+                double blend;
+                if (shortKind == ShortStrokeKind.Dot)
+                {
+                    // 点画：轻入重收，饱满水滴形
+                    env = 0.44 + 0.62 * Math.Pow(u, 0.68);
+                    blend = 0.75;
+                }
+                else if (shortKind == ShortStrokeKind.ShortHorizontal)
+                {
+                    // 短横：稳重干练，微轻入微重收
+                    env = 0.94 + 0.10 * (u * u * (3.0 - 2.0 * u));
+                    blend = 0.65;
+                }
+                else
+                {
+                    // 短竖：利落起笔，挺拔均匀，饱满收尾
+                    double startLift = 0.07 * Math.Pow(1.0 - Math.Clamp(u / 0.35, 0.0, 1.0), 2.0);
+                    double endSettle = 0.04 * Math.Pow(Math.Clamp((u - 0.65) / 0.35, 0.0, 1.0), 2.0);
+                    env = 0.97 + startLift + endSettle;
+                    blend = 0.65;
+                }
+                double targetR = Math.Max(shortMinFloor, baseR * env);
+                fitted[i] = fitted[i] with { Radius = fitted[i].Radius * (1.0 - blend) + targetR * blend };
+            }
+            return fitted;
+        }
+
         var mul = new double[n];
         Array.Fill(mul, 1.0);
 
@@ -917,14 +1004,46 @@ public static class SeewoStrokeAlgorithm
         double bodyRefRVal = Math.Max(smoothR[Math.Max(0, n - 6)] * radiusScale, minRadiusFloor);
         double maxEndR = Math.Max(startRVal, endRVal);
 
-        // 短粗起笔/轻点防自交：弧长小于半径时直接绘制凸包双端圆润胶囊，彻底杜绝内部白缝与边缘毛刺
-        if (totalArcLen < maxEndR * 0.95)
+        // 短粗起笔/轻点防自交：弧长小于半径时，点画生成顺向水滴，短横/竖生成双端圆润胶囊
+        if (totalArcLen < maxEndR * 0.85)
         {
             Point p0 = points[0].Position;
             Point p1 = points[n - 1].Position;
             double cdx = p1.X - p0.X;
             double cdy = p1.Y - p0.Y;
             double cLen = Math.Sqrt(cdx * cdx + cdy * cdy);
+            double chordAngDeg = cLen >= 0.05 ? Math.Abs(Math.Atan2(cdy, cdx) * 180.0 / Math.PI) : 42.0;
+            bool isChordH = chordAngDeg <= 22.0 || chordAngDeg >= 158.0;
+            bool isChordV = Math.Abs(chordAngDeg - 90.0) <= 20.0;
+            if (seewoFountainCaps && (cLen < maxEndR * 0.40 || (!isChordH && !isChordV)))
+            {
+                double cosA = cLen >= 0.05 ? cdx / cLen : 0.743144825; // cos 42°
+                double sinA = cLen >= 0.05 ? cdy / cLen : 0.669130606; // sin 42°
+                double halfLen = Math.Max(maxEndR * 1.25, cLen * 0.5 + maxEndR * 0.85);
+                double halfW = Math.Max(minRadiusFloor * 0.85, maxEndR * 0.90);
+                Point center = new((p0.X + p1.X) * 0.5, (p0.Y + p1.Y) * 0.5);
+                const int dotSteps = 20;
+                var dotPoly = new Point[dotSteps];
+                for (int i = 0; i < dotSteps; i++)
+                {
+                    double a = (2.0 * Math.PI * i) / dotSteps;
+                    double lx = Math.Cos(a) * halfLen;
+                    double u = (Math.Cos(a) + 1.0) * 0.5;
+                    double widthEnv = 0.22 + 0.88 * Math.Pow(u, 0.72) * (1.0 - 0.10 * u);
+                    double ly = Math.Sin(a) * halfW * widthEnv - halfW * 0.14 * (1.0 - 4.0 * (u - 0.5) * (u - 0.5));
+                    dotPoly[i] = new Point(center.X + lx * cosA - ly * sinA, center.Y + lx * sinA + ly * cosA);
+                }
+                var dotGeo = new StreamGeometry { FillRule = FillRule.Nonzero };
+                using (var ctx = dotGeo.Open())
+                {
+                    Point firstMid = Midpoint(dotPoly[dotSteps - 1], dotPoly[0]);
+                    ctx.BeginFigure(firstMid, isFilled: true, isClosed: true);
+                    for (int i = 0; i < dotSteps; i++)
+                        ctx.QuadraticBezierTo(dotPoly[i], Midpoint(dotPoly[i], dotPoly[(i + 1) % dotSteps]), true, true);
+                }
+                dotGeo.Freeze();
+                return dotGeo;
+            }
             if (cLen < 0.05)
             {
                 var ell = new EllipseGeometry(p0, maxEndR, maxEndR);
