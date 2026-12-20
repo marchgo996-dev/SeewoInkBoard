@@ -685,7 +685,13 @@ public static class AxisSmartAnnotationEngine
     {
         if (!IsFinite(value)) return "?";
         if (Math.Abs(value) < 5e-7) return "0";
-        // π 的简单有理倍数（π/6、π/4、π/3、π/2、2π/3、3π/4、π…）
+
+        // 1. 精确整数
+        double nearestInt = Math.Round(value);
+        if (Math.Abs(value - nearestInt) <= 1e-5 * (1.0 + Math.Abs(value)))
+            return ((long)nearestInt).ToString(CultureInfo.InvariantCulture);
+
+        // 2. π 的简单有理倍数（π/6、π/4、π/3、π/2、2π/3、3π/4、π…）
         double ratio = value / Math.PI;
         foreach (int q in new[] { 1, 2, 3, 4, 6, 8 })
         {
@@ -702,19 +708,65 @@ public static class AxisSmartAnnotationEngine
                 return den == 1 ? sign + numPart : $"{sign}{numPart}/{den}";
             }
         }
-        double rounded = Math.Round(value, 3);
-        if (Math.Abs(value - rounded) <= 1.2e-4 * (1 + Math.Abs(value)))
-            return rounded.ToString("0.###", CultureInfo.InvariantCulture);
-        // 无限循环小数用最接近的简单分数表达（如 1/3、2/3）
+
+        // 3. 常见根号形式（±k*sqrt(n)/d，如 sqrt(2)、sqrt(2)/2、-sqrt(3)/2、sqrt(3)/3、2sqrt(2)）
+        double absVal = Math.Abs(value);
+        string absSign = value < 0 ? "-" : "";
+        int[] rads = [2, 3, 5, 6, 7, 10];
+        int[] dens = [1, 2, 3, 4, 6];
+        double radTol = 1.5e-4 * (1.0 + absVal);
+        foreach (int n in rads)
+        {
+            double sq = Math.Sqrt(n);
+            foreach (int d in dens)
+            {
+                for (int k = 1; k <= 6; k++)
+                {
+                    if (Gcd(k, d) != 1) continue;
+                    double cand = k * sq / d;
+                    if (Math.Abs(absVal - cand) <= radTol)
+                    {
+                        string numExpr = k == 1 ? $"\\sqrt{{{n}}}" : $"{k}\\sqrt{{{n}}}";
+                        return d == 1 ? $"{absSign}{numExpr}" : $"{absSign}\\frac{{{numExpr}}}{{{d}}}";
+                    }
+                }
+            }
+        }
+
+        // 4. 简单有理分数（如 1/2、-3/4、1/3、2/3、5/2）
         for (int q = 2; q <= 12; q++)
         {
             long p = (long)Math.Round(value * q);
             if (Math.Abs(value - (double)p / q) <= 1.5e-4 * (1 + Math.Abs(value)))
             {
                 long g = Gcd(Math.Abs(p), q);
-                return $"{p / g}/{q / g}";
+                long num = p / g;
+                long den = q / g;
+                if (den == 1)
+                    return num.ToString(CultureInfo.InvariantCulture);
+                string fSign = num < 0 ? "-" : "";
+                return $"{fSign}\\frac{{{Math.Abs(num)}}}{{{den}}}";
             }
         }
+
+        // 5. 常见自然常数 e 形式
+        (double Val, string Expr)[] eForms =
+        [
+            (Math.E, "e"),
+            (1.0 / Math.E, "\\frac{1}{e}"),
+            (Math.E * 0.5, "\\frac{e}{2}"),
+            (Math.E * 2.0, "2e")
+        ];
+        foreach (var (ev, expr) in eForms)
+        {
+            if (Math.Abs(absVal - ev) <= 1.5e-4 * (1.0 + absVal))
+                return absSign + expr;
+        }
+
+        // 6. 干净小数兜底
+        double rounded = Math.Round(value, 3);
+        if (Math.Abs(value - rounded) <= 1.2e-4 * (1 + Math.Abs(value)))
+            return rounded.ToString("0.###", CultureInfo.InvariantCulture);
         return value.ToString("0.####", CultureInfo.InvariantCulture);
     }
 
@@ -833,8 +885,8 @@ public static class AxisSmartAnnotationEngine
                     continue;
             }
 
-            FormattedText ft = CreateTickText(c.Text, Brushes.Black, tickFont);
-            double w = ft.Width, h = ft.Height;
+            MathFormulaMetrics fm = MathFormulaEngine.Measure(c.Text, tickFont);
+            double w = fm.Width, h = fm.Height;
             Rect bounds = c.Axis == AxisSmartAxis.X
                 ? new Rect(coord - w * 0.5, origin.Y + 6.0, w, h)
                 : new Rect(origin.X - w - 7.0, coord - h * 0.5, w, h);

@@ -450,8 +450,9 @@ internal static class PdfVectorInkRenderer
         };
         foreach (var label in labels)
         {
-            var ft = MeasureMathText(label.Text, tickFont);
-            DrawMathText(gfx, map, label.Text, label.Bounds.X, label.Bounds.Y, tickFont, color, ft);
+            Geometry formulaGeo = MathFormulaEngine.BuildGeometry(label.Text, label.Bounds.TopLeft, tickFont);
+            if (!formulaGeo.IsEmpty())
+                FillOutline(gfx, formulaGeo, map, color);
             // +1 的刻度线已在坐标轴几何中，避免重复描深。
             if (Math.Abs(label.Value - 1.0) < 1e-7)
                 continue;

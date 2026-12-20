@@ -3294,8 +3294,9 @@ public static class SeewoStrokeAlgorithm
                 const double tickHalf = 5.0;
                 foreach (var label in smartTickLabels)
                 {
-                    var ft = MakeFt(label.Text, typeface, tickFont);
-                    group.Children.Add(ft.BuildGeometry(label.Bounds.TopLeft));
+                    var formulaGeo = MathFormulaEngine.BuildGeometry(label.Text, label.Bounds.TopLeft, tickFont);
+                    if (formulaGeo != null && !formulaGeo.IsEmpty())
+                        group.Children.Add(formulaGeo);
                     if (Math.Abs(label.Value - 1.0) >= 1e-7)
                     {
                         LineGeometry tickLine = label.Axis == AxisSmartAxis.X

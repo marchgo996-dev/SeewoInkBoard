@@ -64,11 +64,18 @@ public partial class FunctionPlotWindow : Window
         int caret = Math.Clamp(ExprInput.CaretIndex, 0, ExprInput.Text.Length);
         string text = ExprInput.Text;
         ExprInput.Text = text[..caret] + token + text[caret..];
-        int offset = token.EndsWith("()", StringComparison.Ordinal) || token.EndsWith("(,)", StringComparison.Ordinal)
-            ? token.Length - 1
-            : token.EndsWith("(2,)", StringComparison.Ordinal)
-                ? token.Length - 1
-                : token.Length;
+        int offset = token switch
+        {
+            "\\frac{}{}" => 6,
+            "\\sqrt{}" => 6,
+            "\\sqrt[]{}" => 6,
+            "^{}" => 2,
+            "\\log_{}()" => 6,
+            _ when token.EndsWith("()", StringComparison.Ordinal) ||
+                   token.EndsWith("(,)", StringComparison.Ordinal) ||
+                   token.EndsWith("(2,)", StringComparison.Ordinal) => token.Length - 1,
+            _ => token.Length
+        };
         ExprInput.CaretIndex = caret + offset;
         ExprInput.Focus();
     }
@@ -118,6 +125,12 @@ public partial class FunctionPlotWindow : Window
 
     private void UpdatePreview()
     {
+        if (FormulaPreview != null)
+        {
+            string rawExpr = ExprInput.Text.Trim();
+            FormulaPreview.Formula = string.IsNullOrWhiteSpace(rawExpr) ? "y = ?" : $"y = {rawExpr}";
+        }
+
         if (!double.TryParse(XMinBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double xMin) ||
             !double.TryParse(XMaxBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double xMax) ||
             !double.TryParse(YMinBox.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out double yMin) ||

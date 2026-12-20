@@ -5990,8 +5990,7 @@ public sealed class SeewoInkCanvas : FrameworkElement
         Brush textBrush = axisPen.Brush ?? Brushes.Black;
         foreach (var label in labels)
         {
-            var ft = GetCachedFormattedText(label.Text, textBrush, tickFont);
-            dc.DrawText(ft, label.Bounds.TopLeft);
+            MathFormulaEngine.Draw(dc, label.Text, label.Bounds.TopLeft, textBrush, tickFont);
             // +1 的刻度线已经由坐标轴几何本身画出，避免重复描一遍变深。
             if (Math.Abs(label.Value - 1.0) < 1e-7)
                 continue;

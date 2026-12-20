@@ -34,6 +34,9 @@ public sealed class MathExpressionEvaluator
         else if (s.StartsWith("f(x)=") || s.StartsWith("f(x) ="))
             s = s[(s.IndexOf('=') + 1)..].Trim();
 
+        // 预处理 LaTeX 公式语法（\frac{a}{b}、\sqrt{x}、\sqrt[n]{x}、\log_{b}(x)、^{exp} 等），保留 1 参数 frac(x) 小数部分函数
+        s = PreprocessLatexFormula(s);
+
         // 替换常见全角符号、Unicode 上标与中文函数名别名
         s = s.Replace(" ", "")
              .Replace("　", "")
@@ -109,6 +112,143 @@ public sealed class MathExpressionEvaluator
         var eval = new MathExpressionEvaluator(s);
         eval.Evaluate(0.7);
         return eval;
+    }
+
+    private static string PreprocessLatexFormula(string s)
+    {
+        if (!s.Contains('\\') && !s.Contains('{'))
+            return s;
+
+        s = s.Replace("\\left(", "(")
+             .Replace("\\right)", ")")
+             .Replace("\\left[", "(")
+             .Replace("\\right]", ")")
+             .Replace("\\left|", "|")
+             .Replace("\\right|", "|")
+             .Replace("\\cdot", "*")
+             .Replace("\\times", "*")
+             .Replace("\\div", "/")
+             .Replace("\\pi", "pi")
+             .Replace("\\phi", "phi")
+             .Replace("\\tau", "tau")
+             .Replace("\\sin", "sin")
+             .Replace("\\cos", "cos")
+             .Replace("\\tan", "tan")
+             .Replace("\\cot", "cot")
+             .Replace("\\sec", "sec")
+             .Replace("\\csc", "csc")
+             .Replace("\\asin", "asin")
+             .Replace("\\acos", "acos")
+             .Replace("\\atan", "atan")
+             .Replace("\\arcsin", "asin")
+             .Replace("\\arccos", "acos")
+             .Replace("\\arctan", "atan")
+             .Replace("\\sinh", "sinh")
+             .Replace("\\cosh", "cosh")
+             .Replace("\\tanh", "tanh")
+             .Replace("\\ln", "ln")
+             .Replace("\\lg", "lg")
+             .Replace("\\abs", "abs")
+             .Replace("\\dfrac", "\\frac")
+             .Replace("\\tfrac", "\\frac");
+
+        // 递归展开 \frac{a}{b} -> ((a)/(b))
+        for (int pass = 0; pass < 16; pass++)
+        {
+            int idx = s.IndexOf("\\frac", StringComparison.Ordinal);
+            if (idx < 0) break;
+            int p = idx + 5;
+            while (p < s.Length && char.IsWhiteSpace(s[p])) p++;
+            if (!TryExtractBalancedGroup(s, p, '{', '}', out string num, out int afterNum)) break;
+            p = afterNum;
+            while (p < s.Length && char.IsWhiteSpace(s[p])) p++;
+            if (!TryExtractBalancedGroup(s, p, '{', '}', out string den, out int afterDen)) break;
+            s = s[..idx] + $"(({num})/({den}))" + s[afterDen..];
+        }
+
+        // 递归展开 \sqrt[n]{x} -> nroot((x),(n)) 以及 \sqrt{x} -> sqrt((x))
+        for (int pass = 0; pass < 16; pass++)
+        {
+            int idx = s.IndexOf("\\sqrt", StringComparison.Ordinal);
+            if (idx < 0) break;
+            int p = idx + 5;
+            while (p < s.Length && char.IsWhiteSpace(s[p])) p++;
+            string? rootIdx = null;
+            if (p < s.Length && s[p] == '[' && TryExtractBalancedGroup(s, p, '[', ']', out string rIdx, out int afterIdx))
+            {
+                rootIdx = rIdx;
+                p = afterIdx;
+                while (p < s.Length && char.IsWhiteSpace(s[p])) p++;
+            }
+            if (!TryExtractBalancedGroup(s, p, '{', '}', out string rad, out int afterRad)) break;
+            string replacement = rootIdx != null ? $"nroot(({rad}),({rootIdx}))" : $"sqrt(({rad}))";
+            s = s[..idx] + replacement + s[afterRad..];
+        }
+
+        // 递归展开 \log_{b}(x) 或 \log_{b}{x} -> log((b),(x))
+        for (int pass = 0; pass < 16; pass++)
+        {
+            int idx = s.IndexOf("\\log_{", StringComparison.Ordinal);
+            if (idx < 0) break;
+            if (!TryExtractBalancedGroup(s, idx + 5, '{', '}', out string b, out int afterB)) break;
+            int p = afterB;
+            while (p < s.Length && char.IsWhiteSpace(s[p])) p++;
+            string arg;
+            int afterArg;
+            if (p < s.Length && s[p] == '(' && TryExtractBalancedGroup(s, p, '(', ')', out arg, out afterArg))
+            {
+                s = s[..idx] + $"log(({b}),({arg}))" + s[afterArg..];
+            }
+            else if (p < s.Length && s[p] == '{' && TryExtractBalancedGroup(s, p, '{', '}', out arg, out afterArg))
+            {
+                s = s[..idx] + $"log(({b}),({arg}))" + s[afterArg..];
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        s = s.Replace("\\log", "log");
+
+        // 展开 ^{exp} -> ^(exp)
+        for (int pass = 0; pass < 16; pass++)
+        {
+            int idx = s.IndexOf("^{", StringComparison.Ordinal);
+            if (idx < 0) break;
+            if (!TryExtractBalancedGroup(s, idx + 1, '{', '}', out string exp, out int afterExp)) break;
+            s = s[..idx] + $"^({exp})" + s[afterExp..];
+        }
+
+        // 其余单独花括号分组转化为圆括号
+        s = s.Replace('{', '(').Replace('}', ')');
+        return s;
+    }
+
+    private static bool TryExtractBalancedGroup(string s, int start, char open, char close, out string content, out int endIndex)
+    {
+        content = string.Empty;
+        endIndex = start;
+        if (start >= s.Length || s[start] != open)
+            return false;
+
+        int depth = 0;
+        for (int i = start; i < s.Length; i++)
+        {
+            char c = s[i];
+            if (c == open) depth++;
+            else if (c == close)
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    content = s[(start + 1)..i];
+                    endIndex = i + 1;
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public double Evaluate(double x)
