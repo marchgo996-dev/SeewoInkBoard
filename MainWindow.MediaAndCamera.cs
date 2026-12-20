@@ -106,22 +106,70 @@ public partial class MainWindow
             else
             {
                 GridOverlay.Children.Clear();
+                GridOverlay.Background = null;
+                _activeGridTileBrush = null;
+                _crossAxisXLine = null;
+                _crossAxisYLine = null;
             }
             SyncBgPopoverGridButtons();
+        }
+    }
+
+    private DrawingBrush? _activeGridTileBrush;
+    private readonly MatrixTransform _gridBrushTransform = new();
+    private System.Windows.Shapes.Line? _crossAxisXLine;
+    private System.Windows.Shapes.Line? _crossAxisYLine;
+
+    private void UpdateGridViewportTransform()
+    {
+        if (GridOverlay.Visibility != Visibility.Visible)
+            return;
+
+        double z = Math.Clamp(InkCanvas.CurrentPage.ZoomFactor, 0.40, SeewoInkCanvas.MaxZoomFactor);
+        Vector offset = InkCanvas.CurrentPage.PanOffset;
+        Matrix m = Matrix.Identity;
+        m.Scale(z, z);
+        m.Translate(offset.X, offset.Y);
+        _gridBrushTransform.Matrix = m;
+
+        if (_settings.WhiteboardGridStyle == WhiteboardGridStyle.Cross &&
+            _crossAxisXLine != null && _crossAxisYLine != null)
+        {
+            double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
+            double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
+            double cx = w * 0.5 * z + offset.X;
+            double cy = h * 0.5 * z + offset.Y;
+            _crossAxisXLine.X1 = 0;
+            _crossAxisXLine.X2 = w;
+            _crossAxisXLine.Y1 = cy;
+            _crossAxisXLine.Y2 = cy;
+            _crossAxisYLine.X1 = cx;
+            _crossAxisYLine.X2 = cx;
+            _crossAxisYLine.Y1 = 0;
+            _crossAxisYLine.Y2 = h;
         }
     }
 
     private void RedrawTeachingGrid()
     {
         GridOverlay.Children.Clear();
+        GridOverlay.Background = null;
+        _activeGridTileBrush = null;
+        _crossAxisXLine = null;
+        _crossAxisYLine = null;
+
+        // GridOverlay 始终保持 1:1 全屏覆盖，缩放与平移全部交由无限平铺 DrawingBrush.Transform 处理
+        GridScaleTransform.ScaleX = 1.0;
+        GridScaleTransform.ScaleY = 1.0;
+        GridPanTransform.X = 0.0;
+        GridPanTransform.Y = 0.0;
+
         if (_settings.WhiteboardGridStyle == WhiteboardGridStyle.None)
             return;
 
         double w = ActualWidth > 0 ? ActualWidth : SystemParameters.PrimaryScreenWidth;
         double h = ActualHeight > 0 ? ActualHeight : SystemParameters.PrimaryScreenHeight;
         double step = Math.Clamp(_settings.WhiteboardGridSpacing, 24.0, 96.0);
-        double pad = Math.Max(w, h) * 1.15;
-        double dotPad = Math.Max(w, h) * 0.55;
         byte alpha = (byte)Math.Clamp(_settings.WhiteboardGridOpacity * 255, 18, 175);
 
         Color bg = SolidBgBorder.Background is SolidColorBrush sb ? sb.Color : Color.FromRgb(29, 60, 52);
@@ -131,243 +179,152 @@ public partial class MainWindow
         var lineBrush = new SolidColorBrush(ink);
         lineBrush.Freeze();
 
-        static void AddSeg(StreamGeometryContext ctx, Point a, Point b)
-        {
-            ctx.BeginFigure(a, false, false);
-            ctx.LineTo(b, true, false);
-        }
+        var tileDrawing = new DrawingGroup();
+        double tileW = step;
+        double tileH = step;
 
-        void AddStrokePath(StreamGeometry geo, Brush brush, double thickness, DashStyle? dash = null)
+        using (var dc = tileDrawing.Open())
         {
-            geo.Freeze();
-            var path = new System.Windows.Shapes.Path
+            switch (_settings.WhiteboardGridStyle)
             {
-                Data = geo,
-                Stroke = brush,
-                StrokeThickness = thickness
-            };
-            if (dash != null)
-                path.StrokeDashArray = dash.Dashes;
-            GridOverlay.Children.Add(path);
-        }
-
-        switch (_settings.WhiteboardGridStyle)
-        {
-            case WhiteboardGridStyle.Grid:
-            {
-                var geo = new StreamGeometry();
-                double xStart = -Math.Ceiling(pad / step) * step;
-                double yStart = -Math.Ceiling(pad / step) * step;
-                using (var ctx = geo.Open())
+                case WhiteboardGridStyle.Grid:
                 {
-                    for (double x = xStart; x <= w + pad; x += step)
-                        AddSeg(ctx, new Point(x, -pad), new Point(x, h + pad));
-                    for (double y = yStart; y <= h + pad; y += step)
-                        AddSeg(ctx, new Point(-pad, y), new Point(w + pad, y));
+                    var pen = new Pen(lineBrush, 1.0);
+                    pen.Freeze();
+                    dc.DrawLine(pen, new Point(0, 0), new Point(step, 0));
+                    dc.DrawLine(pen, new Point(0, 0), new Point(0, step));
+                    break;
                 }
-                AddStrokePath(geo, lineBrush, 1.0);
-                break;
-            }
 
-            case WhiteboardGridStyle.Ruled:
-            {
-                var geo = new StreamGeometry();
-                double yStart = -Math.Ceiling(pad / step) * step;
-                using (var ctx = geo.Open())
+                case WhiteboardGridStyle.Ruled:
                 {
-                    for (double y = yStart; y <= h + pad; y += step)
-                        AddSeg(ctx, new Point(-pad, y), new Point(w + pad, y));
+                    var pen = new Pen(lineBrush, 1.0);
+                    pen.Freeze();
+                    dc.DrawLine(pen, new Point(0, 0), new Point(step, 0));
+                    break;
                 }
-                AddStrokePath(geo, lineBrush, 1.0);
-                break;
-            }
 
-            case WhiteboardGridStyle.Dot:
-            {
-                var dotGeo = new StreamGeometry();
-                double xStart = -Math.Ceiling(dotPad / step) * step;
-                double yStart = -Math.Ceiling(dotPad / step) * step;
-                using (var ctx = dotGeo.Open())
+                case WhiteboardGridStyle.Dot:
                 {
-                    for (double x = xStart; x <= w + dotPad; x += step)
+                    double c = step * 0.5;
+                    dc.DrawEllipse(lineBrush, null, new Point(c, c), 1.45, 1.45);
+                    break;
+                }
+
+                case WhiteboardGridStyle.Cross:
+                {
+                    var minorPen = new Pen(lineBrush, 0.85);
+                    minorPen.Freeze();
+                    dc.DrawLine(minorPen, new Point(0, 0), new Point(step, 0));
+                    dc.DrawLine(minorPen, new Point(0, 0), new Point(0, step));
+
+                    var axisBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(230, alpha + 75), ink.R, ink.G, ink.B));
+                    axisBrush.Freeze();
+                    _crossAxisXLine = new System.Windows.Shapes.Line { Stroke = axisBrush, StrokeThickness = 1.9 };
+                    _crossAxisYLine = new System.Windows.Shapes.Line { Stroke = axisBrush, StrokeThickness = 1.9 };
+                    GridOverlay.Children.Add(_crossAxisXLine);
+                    GridOverlay.Children.Add(_crossAxisYLine);
+                    break;
+                }
+
+                case WhiteboardGridStyle.TianZiGe:
+                case WhiteboardGridStyle.MiZiGe:
+                {
+                    bool isMiZi = _settings.WhiteboardGridStyle == WhiteboardGridStyle.MiZiGe;
+                    double cell = Math.Clamp(step * 2.25, 76.0, 176.0);
+                    tileW = cell;
+                    tileH = cell;
+
+                    var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(225, alpha + 45), ink.R, ink.G, ink.B));
+                    outerBrush.Freeze();
+                    var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Max(20, (int)(alpha * 0.72)), ink.R, ink.G, ink.B));
+                    innerBrush.Freeze();
+
+                    var outerPen = new Pen(outerBrush, 1.45);
+                    outerPen.Freeze();
+                    var innerPen = new Pen(innerBrush, 0.95)
                     {
-                        for (double y = yStart; y <= h + dotPad; y += step)
-                        {
-                            ctx.BeginFigure(new Point(x - 1.4, y), true, true);
-                            ctx.ArcTo(new Point(x + 1.4, y), new Size(1.4, 1.4), 0, false, SweepDirection.Clockwise, false, false);
-                            ctx.ArcTo(new Point(x - 1.4, y), new Size(1.4, 1.4), 0, false, SweepDirection.Clockwise, false, false);
-                        }
-                    }
-                }
-                dotGeo.Freeze();
-                GridOverlay.Children.Add(new System.Windows.Shapes.Path { Data = dotGeo, Fill = lineBrush });
-                break;
-            }
+                        DashStyle = new DashStyle([5.0, 4.0], 0)
+                    };
+                    innerPen.Freeze();
 
-            case WhiteboardGridStyle.Cross:
-            {
-                double cx = w * 0.5;
-                double cy = h * 0.5;
-                var axisBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(230, alpha + 75), ink.R, ink.G, ink.B));
-                axisBrush.Freeze();
-
-                var minorGeo = new StreamGeometry();
-                double xStart = cx - Math.Ceiling((cx + pad) / step) * step;
-                double yStart = cy - Math.Ceiling((cy + pad) / step) * step;
-                using (var ctx = minorGeo.Open())
-                {
-                    for (double x = xStart; x <= w + pad; x += step)
-                        AddSeg(ctx, new Point(x, -pad), new Point(x, h + pad));
-                    for (double y = yStart; y <= h + pad; y += step)
-                        AddSeg(ctx, new Point(-pad, y), new Point(w + pad, y));
-                }
-                AddStrokePath(minorGeo, lineBrush, 0.8);
-
-                var axisGeo = new StreamGeometry();
-                using (var ctx = axisGeo.Open())
-                {
-                    AddSeg(ctx, new Point(-pad, cy), new Point(w + pad, cy));
-                    AddSeg(ctx, new Point(w - 11, cy - 5.5), new Point(w - 2, cy));
-                    AddSeg(ctx, new Point(w - 11, cy + 5.5), new Point(w - 2, cy));
-
-                    AddSeg(ctx, new Point(cx, -pad), new Point(cx, h + pad));
-                    AddSeg(ctx, new Point(cx - 5.5, 11), new Point(cx, 2));
-                    AddSeg(ctx, new Point(cx + 5.5, 11), new Point(cx, 2));
-                }
-                AddStrokePath(axisGeo, axisBrush, 1.9);
-                break;
-            }
-
-            case WhiteboardGridStyle.TianZiGe:
-            case WhiteboardGridStyle.MiZiGe:
-            {
-                bool isMiZi = _settings.WhiteboardGridStyle == WhiteboardGridStyle.MiZiGe;
-                double cell = Math.Clamp(step * 2.25, 76.0, 176.0);
-                double startX = -Math.Ceiling(pad / cell) * cell;
-                double startY = -Math.Ceiling(pad / cell) * cell;
-                double endX = w + pad;
-                double endY = h + pad;
-
-                var outerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Min(225, alpha + 45), ink.R, ink.G, ink.B));
-                outerBrush.Freeze();
-                var innerBrush = new SolidColorBrush(Color.FromArgb((byte)Math.Max(20, (int)(alpha * 0.72)), ink.R, ink.G, ink.B));
-                innerBrush.Freeze();
-
-                var outerGeo = new StreamGeometry();
-                var innerGeo = new StreamGeometry();
-
-                using (var octx = outerGeo.Open())
-                using (var ictx = innerGeo.Open())
-                {
-                    for (double x = startX; x <= endX; x += cell)
-                        AddSeg(octx, new Point(x, startY), new Point(x, endY));
-                    for (double y = startY; y <= endY; y += cell)
-                        AddSeg(octx, new Point(startX, y), new Point(endX, y));
-
-                    for (double x = startX; x < endX; x += cell)
-                        AddSeg(ictx, new Point(x + cell * 0.5, startY), new Point(x + cell * 0.5, endY));
-                    for (double y = startY; y < endY; y += cell)
-                        AddSeg(ictx, new Point(startX, y + cell * 0.5), new Point(endX, y + cell * 0.5));
-
+                    dc.DrawLine(outerPen, new Point(0, 0), new Point(cell, 0));
+                    dc.DrawLine(outerPen, new Point(0, 0), new Point(0, cell));
+                    dc.DrawLine(innerPen, new Point(cell * 0.5, 0), new Point(cell * 0.5, cell));
+                    dc.DrawLine(innerPen, new Point(0, cell * 0.5), new Point(cell, cell * 0.5));
                     if (isMiZi)
                     {
-                        for (double y = startY; y < endY; y += cell)
-                        {
-                            for (double x = startX; x < endX; x += cell)
-                            {
-                                AddSeg(ictx, new Point(x, y), new Point(x + cell, y + cell));
-                                AddSeg(ictx, new Point(x + cell, y), new Point(x, y + cell));
-                            }
-                        }
+                        dc.DrawLine(innerPen, new Point(0, 0), new Point(cell, cell));
+                        dc.DrawLine(innerPen, new Point(cell, 0), new Point(0, cell));
                     }
+                    break;
                 }
 
-                AddStrokePath(outerGeo, outerBrush, 1.45);
-                AddStrokePath(innerGeo, innerBrush, 0.95, new DashStyle(new[] { 5.0, 4.0 }, 0));
-                break;
-            }
-
-            case WhiteboardGridStyle.FourLineThreeGrid:
-            {
-                double band = Math.Clamp(step * 0.42, 14.0, 32.0);
-                double staffH = band * 3.0;
-                double staffPitch = staffH + Math.Clamp(band * 1.6, 22.0, 56.0);
-                double left = -pad;
-                double right = w + pad;
-                double startY = -Math.Ceiling(pad / staffPitch) * staffPitch;
-
-                var baseLineBrush = new SolidColorBrush(Color.FromArgb(
-                    (byte)Math.Min(230, alpha + 55),
-                    isLight ? (byte)220 : (byte)251,
-                    isLight ? (byte)38 : (byte)113,
-                    isLight ? (byte)38 : (byte)133));
-                baseLineBrush.Freeze();
-
-                var middleFill = new SolidColorBrush(Color.FromArgb(
-                    (byte)Math.Max(10, (int)(alpha * 0.16)),
-                    ink.R, ink.G, ink.B));
-                middleFill.Freeze();
-
-                var bandGeo = new StreamGeometry();
-                var mainGeo = new StreamGeometry();
-                var thirdGeo = new StreamGeometry();
-
-                using (var bctx = bandGeo.Open())
-                using (var mctx = mainGeo.Open())
-                using (var tctx = thirdGeo.Open())
+                case WhiteboardGridStyle.FourLineThreeGrid:
                 {
-                    for (double y = startY; y <= h + pad; y += staffPitch)
-                    {
-                        bctx.BeginFigure(new Point(left, y + band), true, true);
-                        bctx.LineTo(new Point(right, y + band), true, false);
-                        bctx.LineTo(new Point(right, y + band * 2.0), true, false);
-                        bctx.LineTo(new Point(left, y + band * 2.0), true, false);
+                    double band = Math.Clamp(step * 0.42, 14.0, 32.0);
+                    double staffH = band * 3.0;
+                    double staffPitch = staffH + Math.Clamp(band * 1.6, 22.0, 56.0);
+                    tileW = step;
+                    tileH = staffPitch;
 
-                        AddSeg(mctx, new Point(left, y), new Point(right, y));
-                        AddSeg(mctx, new Point(left, y + band), new Point(right, y + band));
-                        AddSeg(tctx, new Point(left, y + band * 2.0), new Point(right, y + band * 2.0));
-                        AddSeg(mctx, new Point(left, y + band * 3.0), new Point(right, y + band * 3.0));
-                    }
+                    var baseLineBrush = new SolidColorBrush(Color.FromArgb(
+                        (byte)Math.Min(230, alpha + 55),
+                        isLight ? (byte)220 : (byte)251,
+                        isLight ? (byte)38 : (byte)113,
+                        isLight ? (byte)38 : (byte)133));
+                    baseLineBrush.Freeze();
+                    var middleFill = new SolidColorBrush(Color.FromArgb((byte)Math.Max(10, (int)(alpha * 0.16)), ink.R, ink.G, ink.B));
+                    middleFill.Freeze();
+
+                    var mainPen = new Pen(lineBrush, 1.05);
+                    mainPen.Freeze();
+                    var thirdPen = new Pen(baseLineBrush, 1.45);
+                    thirdPen.Freeze();
+
+                    dc.DrawRectangle(middleFill, null, new Rect(0, band, tileW, band));
+                    dc.DrawLine(mainPen, new Point(0, 0), new Point(tileW, 0));
+                    dc.DrawLine(mainPen, new Point(0, band), new Point(tileW, band));
+                    dc.DrawLine(thirdPen, new Point(0, band * 2.0), new Point(tileW, band * 2.0));
+                    dc.DrawLine(mainPen, new Point(0, band * 3.0), new Point(tileW, band * 3.0));
+                    break;
                 }
 
-                bandGeo.Freeze();
-                GridOverlay.Children.Add(new System.Windows.Shapes.Path { Data = bandGeo, Fill = middleFill });
-                AddStrokePath(mainGeo, lineBrush, 1.05);
-                AddStrokePath(thirdGeo, baseLineBrush, 1.45);
-                break;
-            }
-
-            case WhiteboardGridStyle.MusicStaff:
-            {
-                double lineGap = Math.Clamp(step * 0.25, 8.0, 18.0);
-                double staffH = lineGap * 4.0;
-                double staffPitch = staffH + Math.Clamp(lineGap * 5.2, 46.0, 96.0);
-                double left = -pad;
-                double right = w + pad;
-                double startY = -Math.Ceiling(pad / staffPitch) * staffPitch;
-                double barSpan = Math.Max(180.0, w / 4.0);
-                double barStart = -Math.Ceiling(pad / barSpan) * barSpan;
-
-                var geo = new StreamGeometry();
-                using (var ctx = geo.Open())
+                case WhiteboardGridStyle.MusicStaff:
                 {
-                    for (double y = startY; y <= h + pad; y += staffPitch)
+                    double lineGap = Math.Clamp(step * 0.25, 8.0, 18.0);
+                    double staffH = lineGap * 4.0;
+                    double staffPitch = staffH + Math.Clamp(lineGap * 5.2, 46.0, 96.0);
+                    double barSpan = Math.Max(180.0, w / 4.0);
+                    tileW = barSpan;
+                    tileH = staffPitch;
+
+                    var pen = new Pen(lineBrush, 1.15);
+                    pen.Freeze();
+                    for (int i = 0; i < 5; i++)
                     {
-                        for (int i = 0; i < 5; i++)
-                        {
-                            double ly = y + i * lineGap;
-                            AddSeg(ctx, new Point(left, ly), new Point(right, ly));
-                        }
-                        for (double mx = barStart; mx <= right; mx += barSpan)
-                        {
-                            AddSeg(ctx, new Point(mx, y), new Point(mx, y + staffH));
-                        }
+                        double ly = i * lineGap;
+                        dc.DrawLine(pen, new Point(0, ly), new Point(tileW, ly));
                     }
+                    dc.DrawLine(pen, new Point(0, 0), new Point(0, staffH));
+                    break;
                 }
-                AddStrokePath(geo, lineBrush, 1.15);
-                break;
             }
         }
+
+        tileDrawing.ClipGeometry = new RectangleGeometry(new Rect(0, 0, tileW, tileH));
+        tileDrawing.Freeze();
+
+        _activeGridTileBrush = new DrawingBrush(tileDrawing)
+        {
+            TileMode = TileMode.Tile,
+            ViewportUnits = BrushMappingMode.Absolute,
+            Viewport = new Rect(0, 0, tileW, tileH),
+            Stretch = Stretch.None,
+            Transform = _gridBrushTransform
+        };
+        GridOverlay.Background = _activeGridTileBrush;
+        UpdateGridViewportTransform();
     }
 
     private void BtnLoadVideo_Click(object sender, RoutedEventArgs e)
@@ -607,7 +564,7 @@ public partial class MainWindow
         MultiPhotoGrid.Columns = cols;
         MultiPhotoGrid.Rows = rows;
 
-        Stretch stretch = (!_hasPhoneCastActive && _settings.MediaFitMode == MediaFitMode.UniformToFill)
+        Stretch stretch = _settings.MediaFitMode == MediaFitMode.UniformToFill
             ? Stretch.UniformToFill
             : Stretch.Uniform;
 
@@ -860,6 +817,9 @@ public partial class MainWindow
         _cameraZoom = 1.0;
         ApplyMediaFitMode();
         ApplyCameraTransform();
+        if (_isMultiPhotoGridMode)
+            ShowCurrentPhonePhoto();
+        InkCanvas.AnimateViewportReset();
         SettingsPersistence.Save(_settings);
         ShowToast(_settings.MediaFitMode == MediaFitMode.Uniform ? "画面已设为自适应完整显示" : "画面已设为铺满全屏");
     }

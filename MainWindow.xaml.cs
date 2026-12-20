@@ -393,10 +393,7 @@ public partial class MainWindow : Window
             BgImagePanTransform.X = offset.X;
             BgImagePanTransform.Y = offset.Y;
 
-            GridScaleTransform.ScaleX = z;
-            GridScaleTransform.ScaleY = z;
-            GridPanTransform.X = offset.X;
-            GridPanTransform.Y = offset.Y;
+            UpdateGridViewportTransform();
 
             if (_hasPhoneCastActive || _hasCameraActive)
             {
@@ -743,7 +740,7 @@ public partial class MainWindow : Window
         SizeChanged += (_, _) =>
         {
             if (_isGridVisible)
-                RedrawTeachingGrid();
+                UpdateGridViewportTransform();
             if (FloatingBall.Visibility == Visibility.Visible)
                 PositionFloatingBallOnEdge();
         };
@@ -1013,11 +1010,10 @@ public partial class MainWindow : Window
         Stretch stretch = _settings.MediaFitMode == MediaFitMode.UniformToFill
             ? Stretch.UniformToFill
             : Stretch.Uniform;
-        // 手机无线投屏/拍照统一保持 4:3 完整无裁切显示
-        Stretch camStretch = _hasPhoneCastActive ? Stretch.Uniform : stretch;
-        CameraFeedImage.Stretch = camStretch;
+        CameraFeedImage.Stretch = stretch;
         BgImage.Stretch = stretch;
-        string fitTxt = camStretch == Stretch.Uniform ? "自适应" : "铺满";
+        BgVideo.Stretch = stretch;
+        string fitTxt = stretch == Stretch.Uniform ? "自适应" : "铺满";
         CameraFitLabel.Text = fitTxt;
         CameraFitLabelRight.Text = fitTxt;
     }
