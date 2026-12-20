@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ME Frp 内网穿透配置"
         Width="540"
-        Height="740"
+        Height="660"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -36,46 +36,27 @@
 
             <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Padding="0,0,4,0">
                 <StackPanel>
-                    <!-- mefrpc/frpc 路径 -->
-                    <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
-                        <StackPanel>
-                            <DockPanel Margin="0,0,0,4">
-                                <TextBlock Text="mefrpc.exe / frpc.exe 路径（可留空自动查找软件目录）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                <Button Content="打开 ME Frp 官网 ↗" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="8,2" FontSize="10.5" Click="BtnOpenPanel_Click"/>
-                            </DockPanel>
-                            <DockPanel>
-                                <Button Content="浏览..." DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="10,4" FontSize="11" Margin="6,0,0,0" Click="BtnBrowseFrpc_Click"/>
-                                <TextBox x:Name="FrpcPathBox" Height="30" Padding="8,2" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
-                            </DockPanel>
-                        </StackPanel>
-                    </Border>
-
-                    <!-- 快捷说明 -->
-                    <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="10" Padding="10,6" Margin="0,0,0,10">
-                        <TextBlock Text="直接粘贴 ME Frp 面板生成的 TOML/INI 配置，或填 frpToken + 隧道 ID + 公网地址，保存即可一键穿透" Foreground="{DynamicResource AccentBrush}" FontSize="11" TextWrapping="Wrap"/>
-                    </Border>
-
-                    <!-- mefrpc 快捷启动密钥 -->
-                    <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
-                        <StackPanel>
-                            <TextBlock Text="快捷启动密钥 frpToken（个人中心查看，用于 mefrpc -t 密钥 -p 隧道ID）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                            <PasswordBox x:Name="FrpTokenBox" Height="30" Padding="8,4" FontSize="12" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
-                        </StackPanel>
+                    <!-- 内置核心状态横幅 -->
+                    <Border Background="{DynamicResource InputBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
+                        <DockPanel>
+                            <Button Content="打开 ME Frp 官网 ↗" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="8,3" FontSize="10.5" Margin="8,0,0,0" VerticalAlignment="Center" Click="BtnOpenPanel_Click"/>
+                            <TextBlock x:Name="CoreStatusText"
+                                       Text="✅ 已内置 frpc 核心（v0.72.1），无需下载外部客户端！只需在 ME Frp 面板复制隧道 TOML/INI 配置粘贴即可。"
+                                       Foreground="{DynamicResource AccentBrush}"
+                                       FontSize="11.5"
+                                       FontWeight="Medium"
+                                       TextWrapping="Wrap"
+                                       VerticalAlignment="Center"/>
+                        </DockPanel>
                     </Border>
 
                     <!-- 手机同传隧道配置 -->
                     <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
                         <StackPanel>
-                            <DockPanel Margin="0,0,0,4">
-                                <TextBlock Text="📱 手机扫码同传（8443 HTTPS / 8080 HTTP）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <TextBlock Text="隧道ID:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                                    <TextBox x:Name="PhoneCastProxyIdBox" Width="64" Height="24" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}"/>
-                                </StackPanel>
-                            </DockPanel>
-                            <TextBlock Text="隧道配置（粘贴 ME Frp 生成的 frpc.toml / frpc.ini，或留空使用上方 frpToken + 隧道ID）：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,0,0,3"/>
-                            <TextBox x:Name="PhoneCastIniBox" Height="78" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="11" Padding="6,4" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" TextChanged="PhoneCastIni_Changed"/>
-                            <TextBlock Text="公网访问地址（自动识别，也可手动修改）：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,5,0,2"/>
+                            <TextBlock Text="📱 手机扫码同传（本地端口：8443 HTTPS / 8080 HTTP）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBlock Text="粘贴 ME Frp 面板「隧道管理 → 配置文件」生成的 TOML / INI 内容：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,0,0,3"/>
+                            <TextBox x:Name="PhoneCastIniBox" Height="110" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="11" Padding="6,4" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" TextChanged="PhoneCastIni_Changed"/>
+                            <TextBlock Text="公网访问地址（粘贴配置后自动识别，也可手动修改）：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,5,0,2"/>
                             <TextBox x:Name="PhoneCastUrlBox" Height="28" FontFamily="Consolas" FontSize="11.5" Padding="6,2" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
                         </StackPanel>
                     </Border>
@@ -84,42 +65,70 @@
                     <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,10">
                         <StackPanel>
                             <DockPanel Margin="0,0,0,4">
-                                <TextBlock Text="📤 板书扫码带走（固定本地端口）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                <TextBlock Text="📤 板书扫码带走（固定本地端口 HTTP）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <TextBlock Text="端口:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,3,0"/>
-                                    <TextBox x:Name="BoardSharePortBox" Width="50" Height="24" Text="8081" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}"/>
-                                    <TextBlock Text="ID:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="6,0,3,0"/>
-                                    <TextBox x:Name="BoardShareProxyIdBox" Width="58" Height="24" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}"/>
+                                    <TextBlock Text="本地端口:" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                                    <TextBox x:Name="BoardSharePortBox" Width="56" Height="24" Text="8081" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}"/>
                                 </StackPanel>
                             </DockPanel>
-                            <TextBlock Text="隧道配置（粘贴 ME Frp 生成的 frpc.toml / frpc.ini，或留空使用上方 frpToken + 隧道ID）：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,0,0,3"/>
-                            <TextBox x:Name="BoardShareIniBox" Height="78" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="11" Padding="6,4" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" TextChanged="BoardShareIni_Changed"/>
-                            <TextBlock Text="公网访问地址（自动识别，也可手动修改）：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,5,0,2"/>
+                            <TextBlock Text="粘贴 ME Frp 面板「隧道管理 → 配置文件」生成的 TOML / INI 内容：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,0,0,3"/>
+                            <TextBox x:Name="BoardShareIniBox" Height="110" AcceptsReturn="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="11" Padding="6,4" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" TextChanged="BoardShareIni_Changed"/>
+                            <TextBlock Text="公网访问地址（粘贴配置后自动识别，也可手动修改）：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,5,0,2"/>
                             <TextBox x:Name="BoardShareUrlBox" Height="28" FontFamily="Consolas" FontSize="11.5" Padding="6,2" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource AccentBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
                         </StackPanel>
                     </Border>
 
-                    <!-- 高级：ME Frp API Bearer Token 一键拉取（可选，默认折叠） -->
-                    <Expander Header="高级：使用登录 Bearer Token 拉取隧道（可选）"
+                    <!-- 高级选项：外部 mefrpc.exe / 快捷参数 / Bearer Token -->
+                    <Expander Header="高级：自定义外部 mefrpc.exe / API Token（可选）"
                               IsExpanded="False"
                               Foreground="{DynamicResource TextMutedBrush}"
                               FontSize="11.5"
                               Margin="0,0,0,4">
-                        <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,6,0,0">
-                            <StackPanel>
-                                <TextBlock Text="注意：此处需要的是登录后的 API Bearer Token（不是个人中心的 frpToken 启动密钥）。" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                                <DockPanel Margin="0,0,0,6">
-                                    <Button x:Name="BtnFetchTunnels" Content="拉取我的隧道" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="10,4" FontSize="11" Margin="6,0,0,0" Click="BtnFetchTunnels_Click"/>
-                                    <PasswordBox x:Name="TokenBox" Height="30" Padding="8,4" FontSize="12" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
-                                </DockPanel>
-                                <ComboBox x:Name="TunnelComboBox" Height="30" FontSize="11.5" VerticalContentAlignment="Center" Margin="0,0,0,6"/>
-                                <UniformGrid Columns="2">
-                                    <Button Content="↓ 填入手机同传配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="0,0,3,0" Click="BtnApplyToPhoneCast_Click"/>
-                                    <Button Content="↓ 填入板书分享配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="3,0,0,0" Click="BtnApplyToBoardShare_Click"/>
-                                </UniformGrid>
-                                <TextBlock x:Name="ApiStatusText" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="2,4,0,0" TextWrapping="Wrap"/>
-                            </StackPanel>
-                        </Border>
+                        <StackPanel Margin="0,6,0,0">
+                            <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="自定义外部 mefrpc.exe / frpc.exe 路径（留空则使用内置 frpc 核心）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <DockPanel>
+                                        <Button Content="浏览..." DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Padding="10,4" FontSize="11" Margin="6,0,0,0" Click="BtnBrowseFrpc_Click"/>
+                                        <TextBox x:Name="FrpcPathBox" Height="28" Padding="8,2" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center" TextChanged="FrpcPath_Changed"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8" Margin="0,0,0,8">
+                                <StackPanel>
+                                    <TextBlock Text="mefrpc 快捷启动参数（仅使用外部 mefrpc.exe 时有效）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                                    <TextBlock Text="frpToken 启动密钥：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,0,0,2"/>
+                                    <PasswordBox x:Name="FrpTokenBox" Height="28" Padding="8,3" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center" Margin="0,0,0,6"/>
+                                    <UniformGrid Columns="2">
+                                        <StackPanel Margin="0,0,4,0">
+                                            <TextBlock Text="手机同传隧道 ID：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="PhoneCastProxyIdBox" Height="26" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="4,0,0,0">
+                                            <TextBlock Text="板书分享隧道 ID：" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,0,0,2"/>
+                                            <TextBox x:Name="BoardShareProxyIdBox" Height="26" TextAlignment="Center" VerticalContentAlignment="Center" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Background="{DynamicResource CardBgBrush}" BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1" CornerRadius="12" Padding="10,8">
+                                <StackPanel>
+                                    <TextBlock Text="使用登录 Bearer Token 拉取隧道（非 frpToken 启动密钥）" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <Button x:Name="BtnFetchTunnels" Content="拉取我的隧道" DockPanel.Dock="Right" Style="{StaticResource PillButtonStyle}" Background="{DynamicResource AccentGradientBrush}" Foreground="White" Padding="10,4" FontSize="11" Margin="6,0,0,0" Click="BtnFetchTunnels_Click"/>
+                                        <PasswordBox x:Name="TokenBox" Height="28" Padding="8,3" FontSize="11.5" Background="{DynamicResource InputBgBrush}" Foreground="{DynamicResource TextPrimaryBrush}" BorderBrush="{DynamicResource DockBorderBrush}" VerticalContentAlignment="Center"/>
+                                    </DockPanel>
+                                    <ComboBox x:Name="TunnelComboBox" Height="28" FontSize="11.5" VerticalContentAlignment="Center" Margin="0,0,0,6"/>
+                                    <UniformGrid Columns="2">
+                                        <Button Content="↓ 填入手机同传配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="0,0,3,0" Click="BtnApplyToPhoneCast_Click"/>
+                                        <Button Content="↓ 填入板书分享配置" Style="{StaticResource PillButtonStyle}" Padding="6,4" FontSize="11" Margin="3,0,0,0" Click="BtnApplyToBoardShare_Click"/>
+                                    </UniformGrid>
+                                    <TextBlock x:Name="ApiStatusText" Text="" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="2,4,0,0" TextWrapping="Wrap"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                     </Expander>
                 </StackPanel>
             </ScrollViewer>

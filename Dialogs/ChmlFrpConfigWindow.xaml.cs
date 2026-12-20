@@ -30,6 +30,31 @@ public partial class ChmlFrpConfigWindow : Window
         BoardShareProxyIdBox.Text = cfg.BoardShareProxyId;
         BoardShareIniBox.Text = cfg.BoardShareTunnelIni;
         BoardShareUrlBox.Text = cfg.BoardSharePublicUrl;
+        UpdateCoreStatusBanner();
+    }
+
+    private void UpdateCoreStatusBanner()
+    {
+        if (CoreStatusText == null)
+            return;
+        string? resolved = ChmlFrpService.ResolveFrpcExePath(FrpcPathBox?.Text);
+        if (resolved == null)
+        {
+            CoreStatusText.Text = "⚠ 未检测到内置或自定义 frpc 核心，请在下方高级设置中指定路径。";
+        }
+        else if (System.IO.Path.GetFileName(resolved).Contains("mefrpc", StringComparison.OrdinalIgnoreCase))
+        {
+            CoreStatusText.Text = $"✅ 正在使用自定义 ME Frp 核心：{resolved}";
+        }
+        else
+        {
+            CoreStatusText.Text = "✅ 已内置 frpc 核心（v0.72.1），无需下载外部客户端！只需在 ME Frp 面板复制隧道 TOML/INI 配置粘贴即可。";
+        }
+    }
+
+    private void FrpcPath_Changed(object sender, TextChangedEventArgs e)
+    {
+        UpdateCoreStatusBanner();
     }
 
     private void Header_MouseDown(object sender, MouseButtonEventArgs e)

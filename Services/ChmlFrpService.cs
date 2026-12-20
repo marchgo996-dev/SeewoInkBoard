@@ -303,6 +303,9 @@ public sealed class ChmlFrpService
         }
         else
         {
+            string exeName = Path.GetFileName(exePath);
+            if (!exeName.Contains("mefrpc", StringComparison.OrdinalIgnoreCase))
+                return (false, "当前使用内置开源 frpc 核心，请直接从 ME Frp 面板复制隧道的 TOML/INI 配置文件粘贴到配置框即可（无需下载外部客户端）");
             args = $"-t \"{frpToken!.Trim()}\" -p \"{proxyId!.Trim()}\"";
         }
 

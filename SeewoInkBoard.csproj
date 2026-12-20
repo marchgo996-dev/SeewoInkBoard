@@ -41,6 +41,10 @@
       <Link>memreduct.exe</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <None Include="Tools\frpc.exe" Condition="Exists('Tools\frpc.exe')">
+      <Link>Tools\frpc.exe</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
   </ItemGroup>
 
 </Project>
