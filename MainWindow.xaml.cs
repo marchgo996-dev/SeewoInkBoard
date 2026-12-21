@@ -1952,6 +1952,7 @@ public partial class MainWindow : Window
         HidePopoverAnimated(ToolsPopover, immediate);
         HidePopoverAnimated(StickerPopover, immediate);
         HidePopoverAnimated(AddPageTemplatePopover, immediate);
+        HidePopoverAnimated(CameraFormatPopover, immediate);
         BtnBackgroundPanel.IsChecked = false;
         BtnStickersDock.IsChecked = false;
         BtnTools.IsChecked = false;

@@ -494,6 +494,8 @@ public partial class MainWindow
                         CameraNameTextRight.Text = "⚡ WebRTC 直连";
                         BtnCameraSwitch.Visibility = Visibility.Collapsed;
                         BtnCameraSwitchRight.Visibility = Visibility.Collapsed;
+                        BtnCameraFormat.Visibility = Visibility.Collapsed;
+                        BtnCameraFormatRight.Visibility = Visibility.Collapsed;
                         BtnPhoneQrReopen.Visibility = Visibility.Visible;
                         BtnPhoneQrReopenRight.Visibility = Visibility.Visible;
                         UpdateMediaSplitLayout();
@@ -787,6 +789,8 @@ public partial class MainWindow
         BtnPhoneQrReopenRight.Visibility = Visibility.Collapsed;
         BtnCameraSwitch.Visibility = Visibility.Visible;
         BtnCameraSwitchRight.Visibility = Visibility.Visible;
+        BtnCameraFormat.Visibility = Visibility.Visible;
+        BtnCameraFormatRight.Visibility = Visibility.Visible;
         if (!_hasCameraActive)
             ResetLiveFreezeUi();
         if (_phoneCastWindow != null)
@@ -797,7 +801,7 @@ public partial class MainWindow
         UpdateStatusBadge();
     }
 
-    private async Task StartCameraAsync(int deviceIndex)
+    private async Task StartCameraAsync(int deviceIndex, FlashCap.VideoCharacteristics? explicitFormat = null)
     {
         try
         {
@@ -819,7 +823,11 @@ public partial class MainWindow
             PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
 
             _cameraService.PreferHighResolution = _settings.PreferHighResVisualizer;
-            bool ok = await _cameraService.StartAsync(deviceIndex);
+            bool ok = await _cameraService.StartAsync(
+                deviceIndex,
+                explicitFormat,
+                _settings.VisualizerPreferredWidth,
+                _settings.VisualizerPreferredHeight);
             if (!ok)
             {
                 ThemedMessageBox.Show(this, "未检测到可用的摄像头或实物展台设备，请检查连接与系统摄像头权限。", "实物展台", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -841,6 +849,9 @@ public partial class MainWindow
             UpdateMediaSplitLayout();
             BtnCameraSwitch.Visibility = Visibility.Visible;
             BtnCameraSwitchRight.Visibility = Visibility.Visible;
+            BtnCameraFormat.Visibility = Visibility.Visible;
+            BtnCameraFormatRight.Visibility = Visibility.Visible;
+            UpdateCameraFormatBadge();
             BtnPhoneQrReopen.Visibility = Visibility.Collapsed;
             BtnPhoneQrReopenRight.Visibility = Visibility.Collapsed;
             CameraNameText.Text = _cameraService.ActiveCameraName;
@@ -855,6 +866,172 @@ public partial class MainWindow
         {
             ThemedMessageBox.Show(this, $"无法启动摄像头：{ex.Message}", "实物展台错误", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private void UpdateCameraFormatBadge()
+    {
+        var active = _cameraService.ActiveCharacteristics;
+        if (active == null)
+        {
+            CameraFormatLabel.Text = "分辨率";
+            CameraFormatLabelRight.Text = "分辨率";
+            CameraFormatCurrentText.Text = "当前：自动";
+            return;
+        }
+
+        string shortBadge = active.Width >= 3200 ? "4K"
+            : active.Width >= 2400 ? "2K+"
+            : active.Width >= 1900 ? "1080P"
+            : active.Width >= 1200 ? "720P"
+            : $"{active.Height}P";
+        CameraFormatLabel.Text = shortBadge;
+        CameraFormatLabelRight.Text = shortBadge;
+        CameraFormatCurrentText.Text = $"当前：{active.Width} × {active.Height} · {FormatAspectRatio(active.Width, active.Height)} · {active.FramesPerSecond.PrettyPrint}fps";
+    }
+
+    private static string FormatAspectRatio(int w, int h)
+    {
+        double r = (double)w / Math.Max(1, h);
+        if (Math.Abs(r - 4.0 / 3.0) < 0.08) return "4:3";
+        if (Math.Abs(r - 16.0 / 9.0) < 0.08) return "16:9";
+        if (Math.Abs(r - 16.0 / 10.0) < 0.08) return "16:10";
+        if (Math.Abs(r - 3.0 / 2.0) < 0.08) return "3:2";
+        if (Math.Abs(r - 5.0 / 4.0) < 0.08) return "5:4";
+        return $"{r:0.0}:1";
+    }
+
+    private void BtnCameraFormat_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_hasCameraActive)
+        {
+            ShowToast("请先打开实物展台");
+            return;
+        }
+
+        bool show = CameraFormatPopover.Visibility != Visibility.Visible;
+        CloseAllPopovers(immediate: show);
+        if (!show) return;
+
+        PopulateCameraFormatPopover();
+        ShowPopoverAnimated(CameraFormatPopover);
+    }
+
+    private void PopulateCameraFormatPopover()
+    {
+        BtnCamQualityHd.IsChecked = _settings.PreferHighResVisualizer;
+        BtnCamQualitySmooth.IsChecked = !_settings.PreferHighResVisualizer;
+        BtnCamFitUniform.IsChecked = _settings.MediaFitMode == MediaFitMode.Uniform;
+        BtnCamFitFill.IsChecked = _settings.MediaFitMode == MediaFitMode.UniformToFill;
+        UpdateCameraFormatBadge();
+
+        CameraFormatListPanel.Children.Clear();
+        var formats = _cameraService.GetAvailableFormats(_cameraDeviceIndex);
+        var active = _cameraService.ActiveCharacteristics;
+        if (formats.Count == 0)
+        {
+            CameraFormatListPanel.Children.Add(new TextBlock
+            {
+                Text = "未获取到可选分辨率",
+                Foreground = (Brush)FindResource("TextMutedBrush"),
+                FontSize = 11.5,
+                Margin = new Thickness(4, 8, 4, 8),
+                HorizontalAlignment = HorizontalAlignment.Center
+            });
+            return;
+        }
+
+        foreach (var fmt in formats)
+        {
+            bool isCurrent = active != null && active.Width == fmt.Width && active.Height == fmt.Height;
+            var btn = new Button
+            {
+                Style = (Style)FindResource("PillButtonStyle"),
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 0, 0, 4)
+            };
+            if (isCurrent)
+            {
+                btn.Background = (Brush)FindResource("IcaActiveBgBrush");
+                btn.BorderBrush = (Brush)FindResource("AccentBrush");
+                btn.BorderThickness = new Thickness(1.2);
+            }
+
+            var dp = new DockPanel();
+            var rightTxt = new TextBlock
+            {
+                Text = $"{FormatAspectRatio(fmt.Width, fmt.Height)} · {fmt.FramesPerSecond.PrettyPrint}fps",
+                Foreground = isCurrent ? (Brush)FindResource("AccentBrush") : (Brush)FindResource("TextMutedBrush"),
+                FontSize = 10.5,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            DockPanel.SetDock(rightTxt, Dock.Right);
+            dp.Children.Add(rightTxt);
+
+            var leftTxt = new TextBlock
+            {
+                Text = isCurrent ? $"✓ {fmt.Width} × {fmt.Height}" : $"{fmt.Width} × {fmt.Height}",
+                Foreground = isCurrent ? (Brush)FindResource("AccentBrush") : (Brush)FindResource("TextPrimaryBrush"),
+                FontSize = 12,
+                FontWeight = isCurrent ? FontWeights.SemiBold : FontWeights.Normal,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            dp.Children.Add(leftTxt);
+            btn.Content = dp;
+
+            var captured = fmt;
+            btn.Click += async (_, _) =>
+            {
+                _settings.VisualizerPreferredWidth = captured.Width;
+                _settings.VisualizerPreferredHeight = captured.Height;
+                ScheduleSettingsSave();
+                CloseAllPopovers();
+                await StartCameraAsync(_cameraDeviceIndex, captured);
+            };
+            CameraFormatListPanel.Children.Add(btn);
+        }
+    }
+
+    private async void BtnCamQualityHd_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.PreferHighResVisualizer = true;
+        _settings.VisualizerPreferredWidth = 0;
+        _settings.VisualizerPreferredHeight = 0;
+        _cameraService.PreferHighResolution = true;
+        ScheduleSettingsSave();
+        CloseAllPopovers();
+        await StartCameraAsync(_cameraDeviceIndex);
+    }
+
+    private async void BtnCamQualitySmooth_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.PreferHighResVisualizer = false;
+        _settings.VisualizerPreferredWidth = 0;
+        _settings.VisualizerPreferredHeight = 0;
+        _cameraService.PreferHighResolution = false;
+        ScheduleSettingsSave();
+        CloseAllPopovers();
+        await StartCameraAsync(_cameraDeviceIndex);
+    }
+
+    private void BtnCamFitUniform_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.MediaFitMode = MediaFitMode.Uniform;
+        ScheduleSettingsSave();
+        ApplyMediaFitMode();
+        BtnCamFitUniform.IsChecked = true;
+        BtnCamFitFill.IsChecked = false;
+        ShowToast("画面已设为自适应完整显示（不裁切）");
+    }
+
+    private void BtnCamFitFill_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.MediaFitMode = MediaFitMode.UniformToFill;
+        ScheduleSettingsSave();
+        ApplyMediaFitMode();
+        BtnCamFitUniform.IsChecked = false;
+        BtnCamFitFill.IsChecked = true;
+        ShowToast("画面已设为铺满全屏");
     }
 
     private async Task StopCameraAsync()

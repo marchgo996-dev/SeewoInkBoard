@@ -530,6 +530,8 @@ public sealed class AppSettings
     public double MaxZoomLimit { get; set; } = 7.0;
     /// <summary>电脑展台与手机投屏优先开启高清/最高分辨率</summary>
     public bool PreferHighResVisualizer { get; set; } = true;
+    public int VisualizerPreferredWidth { get; set; } = 0;
+    public int VisualizerPreferredHeight { get; set; } = 0;
     /// <summary>手机无线传屏传输模式：H.264 硬编 / WebRTC 极速直连 / 20fps JPEG</summary>
     public PhoneCastStreamMode PhoneCastStreamMode { get; set; } = PhoneCastStreamMode.H264WebCodecs;
     /// <summary>PPT 放映翻页按钮置于屏幕左下角/右下角（关闭则居中边缘）</summary>

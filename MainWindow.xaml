@@ -2201,6 +2201,13 @@
                             </StackPanel>
                         </Button>
 
+                        <Button x:Name="BtnCameraFormat" Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraFormat_Click" ToolTip="调节展台分辨率、画面比例与清晰度">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="Options" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraFormatLabel" Text="分辨率" FontSize="9.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+
                         <Button x:Name="BtnPhoneQrReopen" Visibility="Collapsed" Style="{StaticResource IcaDockButtonStyle}" Click="BtnOpenPhoneCast_Click" ToolTip="重新打开手机扫码连接窗口">
                             <StackPanel>
                                 <ic:SymbolIcon Symbol="QrCode" FontSize="17" HorizontalAlignment="Center"/>
@@ -2333,6 +2340,12 @@
                             <StackPanel>
                                 <ic:SymbolIcon Symbol="CameraSwitch" FontSize="17" HorizontalAlignment="Center"/>
                                 <TextBlock Text="镜头" FontSize="10" HorizontalAlignment="Center" Margin="0,2,0,0"/>
+                            </StackPanel>
+                        </Button>
+                        <Button x:Name="BtnCameraFormatRight" Style="{StaticResource IcaDockButtonStyle}" Click="BtnCameraFormat_Click" ToolTip="调节展台分辨率、画面比例与清晰度">
+                            <StackPanel>
+                                <ic:SymbolIcon Symbol="Options" FontSize="17" HorizontalAlignment="Center"/>
+                                <TextBlock x:Name="CameraFormatLabelRight" Text="分辨率" FontSize="9.5" HorizontalAlignment="Center" Margin="0,2,0,0"/>
                             </StackPanel>
                         </Button>
                         <Button x:Name="BtnPhoneQrReopenRight" Visibility="Collapsed" Style="{StaticResource IcaDockButtonStyle}" Click="BtnOpenPhoneCast_Click" ToolTip="重新打开手机扫码连接窗口">
@@ -2828,6 +2841,45 @@
                         </StackPanel>
                     </StackPanel>
                 </Grid>
+            </Border>
+
+            <!-- 展台分辨率、比例与清晰度调节面板 -->
+            <Border x:Name="CameraFormatPopover"
+                    Visibility="Collapsed"
+                    Canvas.Left="74"
+                    Canvas.Top="110"
+                    Width="292"
+                    Background="{DynamicResource IcaDockBgBrush}"
+                    BorderBrush="{DynamicResource IcaDockBorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="12">
+                <Border.Effect>
+                    <DropShadowEffect Color="#0F172A" BlurRadius="26" ShadowDepth="6" RenderingBias="Performance" Opacity="{DynamicResource AmbientShadowOpacity}"/>
+                </Border.Effect>
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,8">
+                        <Button DockPanel.Dock="Right" Width="26" Height="26" Padding="0" Style="{StaticResource ToolButtonStyle}" Click="BtnClosePopovers_Click" ToolTip="关闭">
+                            <ic:SymbolIcon Symbol="Dismiss" FontSize="14"/>
+                        </Button>
+                        <StackPanel>
+                            <TextBlock Text="展台分辨率与画面" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                            <TextBlock x:Name="CameraFormatCurrentText" Text="当前：自动" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" Margin="0,1,0,0"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <UniformGrid Columns="2" Margin="0,0,0,6">
+                        <ToggleButton x:Name="BtnCamQualityHd" Content="高清原图" Style="{StaticResource ToolToggleStyle}" Margin="0,0,3,0" Click="BtnCamQualityHd_Click"/>
+                        <ToggleButton x:Name="BtnCamQualitySmooth" Content="流畅优先" Style="{StaticResource ToolToggleStyle}" Margin="3,0,0,0" Click="BtnCamQualitySmooth_Click"/>
+                    </UniformGrid>
+                    <UniformGrid Columns="2" Margin="0,0,0,8">
+                        <ToggleButton x:Name="BtnCamFitUniform" Content="自适应（不裁切）" Style="{StaticResource ToolToggleStyle}" Margin="0,0,3,0" Click="BtnCamFitUniform_Click"/>
+                        <ToggleButton x:Name="BtnCamFitFill" Content="铺满全屏" Style="{StaticResource ToolToggleStyle}" Margin="3,0,0,0" Click="BtnCamFitFill_Click"/>
+                    </UniformGrid>
+                    <TextBlock Text="手动选择采集分辨率" Foreground="{DynamicResource TextMutedBrush}" FontSize="10.5" FontWeight="SemiBold" Margin="2,0,0,4"/>
+                    <ScrollViewer MaxHeight="260" VerticalScrollBarVisibility="Auto" PanningMode="VerticalOnly">
+                        <StackPanel x:Name="CameraFormatListPanel"/>
+                    </ScrollViewer>
+                </StackPanel>
             </Border>
 
             <!-- 化学实验室悬浮快捷条（开启化学实验室时显示在右上角，支持一键切换操作/批注/自由实验/退出） -->

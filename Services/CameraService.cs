@@ -22,6 +22,8 @@ public sealed class CameraService : IAsyncDisposable
     public bool IsRunning { get; private set; }
     public bool IsFrozen { get; set; }
     public bool PreferHighResolution { get; set; } = true;
+    public int ActiveDeviceIndex { get; private set; }
+    public VideoCharacteristics? ActiveCharacteristics { get; private set; }
     public string ActiveCameraName { get; private set; } = string.Empty;
     public string ActiveFormatSummary { get; private set; } = string.Empty;
 
@@ -38,16 +40,48 @@ public sealed class CameraService : IAsyncDisposable
             .Where(d => d.Characteristics.Length > 0)
             .GroupBy(d => (d.Name ?? string.Empty).Trim(), StringComparer.OrdinalIgnoreCase)
             .Select(g => g
-                .OrderByDescending(d => d.DeviceType == DeviceTypes.MediaFoundation ||
+                .OrderByDescending(d => !d.GetType().Name.Contains("VideoForWindows", StringComparison.OrdinalIgnoreCase))
+                .ThenByDescending(d => d.Characteristics.Any(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
+                    ? d.Characteristics.Where(c => c.PixelFormat == FlashCap.PixelFormats.JPEG).Max(c => (long)c.Width * c.Height)
+                    : d.Characteristics.Max(c => (long)c.Width * c.Height))
+                .ThenByDescending(d => d.DeviceType == DeviceTypes.MediaFoundation ||
                                         d.GetType().Name.Contains("MediaFoundation", StringComparison.OrdinalIgnoreCase))
-                .ThenByDescending(d => !d.GetType().Name.Contains("VideoForWindows", StringComparison.OrdinalIgnoreCase))
                 .ThenByDescending(d => d.Characteristics.Any(c => c.PixelFormat == FlashCap.PixelFormats.JPEG && c.FramesPerSecond >= 24))
                 .ThenByDescending(d => d.Characteristics.Length)
                 .First())
             .ToList();
     }
 
-    public async Task<bool> StartAsync(int deviceIndex)
+    public List<VideoCharacteristics> GetAvailableFormats(int deviceIndex)
+    {
+        var list = GetAvailableCameras();
+        if (list.Count == 0)
+            return [];
+
+        int safeIdx = ((deviceIndex % list.Count) + list.Count) % list.Count;
+        var descriptor = list[safeIdx];
+        var valid = descriptor.Characteristics
+            .Where(c => c.PixelFormat != FlashCap.PixelFormats.Unknown && c.Width >= 320 && c.Height >= 240)
+            .ToList();
+        if (valid.Count == 0)
+            valid = descriptor.Characteristics.ToList();
+
+        return valid
+            .GroupBy(c => (c.Width, c.Height))
+            .Select(g => g
+                .OrderByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
+                .ThenByDescending(c => c.FramesPerSecond)
+                .First())
+            .OrderByDescending(c => (long)c.Width * c.Height)
+            .ThenByDescending(c => c.FramesPerSecond)
+            .ToList();
+    }
+
+    public async Task<bool> StartAsync(
+        int deviceIndex,
+        VideoCharacteristics? explicitFormat = null,
+        int preferredWidth = 0,
+        int preferredHeight = 0)
     {
         await StopAsync();
 
@@ -58,15 +92,24 @@ public sealed class CameraService : IAsyncDisposable
         int safeIdx = ((deviceIndex % list.Count) + list.Count) % list.Count;
         var descriptor = list[safeIdx];
 
-        // 优先保证流畅 FPS (>=24fps) 与硬件 MJPEG 直通，再选 4:3 与适度高清上限，彻底避免 15fps 4K 或 YUYV 软转码卡顿
         var validChars = descriptor.Characteristics
             .Where(c => c.PixelFormat != FlashCap.PixelFormats.Unknown && c.Width >= 320 && c.Height >= 240)
             .ToList();
         if (validChars.Count == 0)
             validChars = descriptor.Characteristics.ToList();
 
+        VideoCharacteristics? chosen = explicitFormat;
+        if (chosen == null && preferredWidth > 0 && preferredHeight > 0)
+        {
+            chosen = validChars
+                .Where(c => c.Width == preferredWidth && c.Height == preferredHeight)
+                .OrderByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
+                .ThenByDescending(c => c.FramesPerSecond)
+                .FirstOrDefault();
+        }
+
         // 高清模式：优先 MJPEG + 原生 4:3 全视野高清（最高 8MP，不因 FPS<24 或 >1280px 误降级成裁切 16:9 或 640x480）
-        var chosen = PreferHighResolution
+        chosen ??= PreferHighResolution
             ? (validChars
                 .OrderByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
                 .ThenByDescending(c => c.FramesPerSecond >= 15)
@@ -86,9 +129,13 @@ public sealed class CameraService : IAsyncDisposable
                 .ThenByDescending(c => c.FramesPerSecond)
                 .FirstOrDefault() ?? descriptor.Characteristics[0]);
 
+        ActiveDeviceIndex = safeIdx;
+        ActiveCharacteristics = chosen;
         ActiveCameraName = descriptor.Name;
-        int capW = MaxLiveDecodeWidth;
-        _chosenDecodeWidthCap = chosen.Width > capW ? capW : 0;
+        // 高清或手动指定分辨率时 100% 原生像素解码，不再降采样
+        _chosenDecodeWidthCap = (PreferHighResolution || explicitFormat != null)
+            ? 0
+            : (chosen.Width > 1600 ? 1600 : 0);
         ActiveFormatSummary = $"{chosen.Width}x{chosen.Height} {chosen.FramesPerSecond.PrettyPrint}fps {chosen.PixelFormat}";
 
         try
