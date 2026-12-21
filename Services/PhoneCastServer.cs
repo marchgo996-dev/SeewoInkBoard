@@ -1993,15 +1993,15 @@ function refreshVideoDevices() {
 }
 
 function openCameraStream(preferExactDeviceId, reqGen) {
-  // 快速渐进式请求 4:3 全传感器流，若部分机型仅输出 16:9 则在裁剪管线居中裁切为 4:3，避免长串 exact 试探导致按钮无响应
+  // 直接请求最高分辨率未裁切原始传感器画面（不强制 4:3 aspectRatio，防止手机或浏览器裁切视野/降级低清）
   var tries = [];
   if (preferExactDeviceId) {
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 2560 }, height: { ideal: 1920 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { deviceId: { exact: preferExactDeviceId }, width: { ideal: 1920 }, height: { ideal: 1080 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -2015,15 +2015,11 @@ function openCameraStream(preferExactDeviceId, reqGen) {
     tries.push({ video: true, audio: false });
   } else {
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { exact: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 2560 }, height: { ideal: 1920 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
-      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1440 }, aspectRatio: { ideal: 4 / 3 }, resizeMode: 'none', frameRate: { ideal: 30 } },
-      audio: false
-    });
-    tries.push({
-      video: { facingMode: { exact: facingMode }, aspectRatio: { ideal: 4 / 3 } },
+      video: { facingMode: { exact: facingMode }, width: { ideal: 1920 }, height: { ideal: 1080 }, resizeMode: 'none', frameRate: { ideal: 30 } },
       audio: false
     });
     tries.push({
@@ -2399,17 +2395,11 @@ function toggleQuality() {
 }
 
 function compute43SourceCrop(vw, vh, digitalZoom) {
+  // 完整保留原始传感器画幅，绝不强行裁切成 4:3
   var baseW = vw;
   var baseH = vh;
-  if (currentMode === 'camera' && vw > 0 && vh > 0) {
-    if (vw >= vh && vw / vh > 1.38) {
-      baseW = Math.round(vh * 4 / 3);
-    } else if (vh > vw && vh / vw > 1.38) {
-      baseH = Math.round(vw * 4 / 3);
-    }
-  }
-  var baseX = (vw - baseW) * 0.5;
-  var baseY = (vh - baseH) * 0.5;
+  var baseX = 0;
+  var baseY = 0;
   if (digitalZoom > 1.02) {
     var sw = baseW / digitalZoom;
     var sh = baseH / digitalZoom;
