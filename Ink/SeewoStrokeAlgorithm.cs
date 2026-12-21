@@ -26,6 +26,22 @@ public static class SeewoStrokeAlgorithm
             return Math.Max(baseSize * 1.4, 10.0);
         if (style == PenStyle.Ballpoint)
             return Math.Max(floorR, baseR);
+        // 流光灵动（钢笔模式）：最粗处严格锁死为 baseR，行笔主体微幅稳重变化，不发飘、不忽粗忽细
+        if (style == PenStyle.SeewoCalligraphy && cfg.StrokeEngine == CalligraphyStrokeEngine.LaserFluid)
+        {
+            double lfMinR = Math.Max(floorR, baseR * 0.88);
+            double lfMaxR = Math.Max(lfMinR + 0.02, baseR);
+            if (Math.Abs(hardwarePressure - 0.5) > 0.02 && hardwarePressure > 0)
+            {
+                double p = Math.Clamp(hardwarePressure, 0.05, 1.0);
+                return lfMinR + (lfMaxR - lfMinR) * Math.Pow(p, cfg.CurveGamma);
+            }
+            if (!cfg.EnableVelocityPressure)
+                return Math.Max(floorR, baseR);
+
+            double lfVNorm = Math.Clamp(velocity * cfg.VelocitySensitivity, 0.0, 2.8) / 2.8;
+            return lfMinR + (lfMaxR - lfMinR) * Math.Pow(1.0 - lfVNorm, cfg.CurveGamma);
+        }
         // SeewoCalligraphy 与 Laser 支持速度/压感调制，实现自然粗细变化与笔锋收尖
         // 细笔（<3px）适当增强粗细反差，让极细笔触依然能看出清晰笔锋变化
         double effectiveMaxRatio = baseSize < 3.0 ? Math.Max(cfg.MaxWidthRatio, 1.38) : cfg.MaxWidthRatio;
@@ -59,7 +75,10 @@ public static class SeewoStrokeAlgorithm
         if (raw.Count == 0)
         {
             stroke.FilteredVelocity = 0.25;
-            double r0 = ComputeRadius(stroke.FilteredVelocity, hardwarePressure, stroke.BaseThickness, stroke.PenStyle, cfg);
+            bool isLaserFluidPen = stroke.PenStyle == PenStyle.SeewoCalligraphy && cfg.StrokeEngine == CalligraphyStrokeEngine.LaserFluid;
+            double r0 = isLaserFluidPen
+                ? Math.Max(0.02, stroke.BaseThickness * 0.5)
+                : ComputeRadius(stroke.FilteredVelocity, hardwarePressure, stroke.BaseThickness, stroke.PenStyle, cfg);
             raw.Add(new InkSamplePoint(position, timestampMs, hardwarePressure, r0));
             return true;
         }
@@ -472,7 +491,12 @@ public static class SeewoStrokeAlgorithm
             alignFactor = rawAlign * rawAlign * (3.0 - 2.0 * rawAlign);
         }
 
+        bool isLaserFluidPen = stroke.PenStyle == PenStyle.SeewoCalligraphy && cfg.StrokeEngine == CalligraphyStrokeEngine.LaserFluid;
         double targetTaper = speedTaper * dwellDecay * alignFactor;
+        if (isLaserFluidPen && !stroke.IsFinalized)
+        {
+            targetTaper = Math.Clamp(targetTaper, 0.45, 0.85) * dwellDecay * alignFactor;
+        }
 
         // 4. EMA 平滑避免实时书写笔锋抽动，同时保持跟手灵敏度
         if (stroke.SmoothedTailTaper < 0.0)
@@ -481,7 +505,7 @@ public static class SeewoStrokeAlgorithm
         }
         else if (!stroke.IsFinalized)
         {
-            double alpha = targetTaper >= stroke.SmoothedTailTaper ? 0.30 : 0.22;
+            double alpha = isLaserFluidPen ? 0.14 : (targetTaper >= stroke.SmoothedTailTaper ? 0.30 : 0.22);
             stroke.SmoothedTailTaper += (targetTaper - stroke.SmoothedTailTaper) * alpha;
         }
         else
@@ -494,25 +518,45 @@ public static class SeewoStrokeAlgorithm
         if (effectiveTaperStrength <= 0.015)
             return fitted;
 
-        double maxTaperLen = (baseThickness * 2.1 + stroke.FilteredVelocity * 4.2 * cfg.VelocitySensitivity) * taperBlend;
-        double taperLen = Math.Min(
-            totalLen * Math.Clamp(cfg.EndTaperLengthRatio * 0.65, 0.06, 0.18) * (0.35 + 0.65 * taperBlend),
-            Math.Max(Math.Min(10.0, baseThickness * 2.5) * taperBlend, maxTaperLen));
-        if (taperLen < Math.Min(3.0, Math.Max(0.5, baseThickness * 0.6)))
-            return fitted;
+        double taperLen;
+        double minFactor;
+        double tipFloor;
+        double tailExp;
+        if (isLaserFluidPen)
+        {
+            // 流光灵动：笔锋段长度固定且显著长于起笔段（约 2.6×），起笔增粗更快、收笔变细更舒缓，且末尾保持饱满不发细针
+            double entryGuard = Math.Max(baseThickness * 1.15, 3.2);
+            double maxAvail = Math.Max(0.0, totalLen - entryGuard);
+            double targetTailLen = Math.Max(baseThickness * 2.9, 8.0) * (0.55 + 0.45 * taperBlend);
+            taperLen = Math.Min(maxAvail, targetTailLen);
+            if (taperLen < Math.Min(2.4, Math.Max(0.5, baseThickness * 0.55)))
+                return fitted;
+            minFactor = Math.Clamp(1.0 - effectiveTaperStrength * 0.72, 0.28, 1.0);
+            tipFloor = Math.Max(0.22, baseThickness * 0.14);
+            tailExp = 1.18;
+        }
+        else
+        {
+            double maxTaperLen = (baseThickness * 2.1 + stroke.FilteredVelocity * 4.2 * cfg.VelocitySensitivity) * taperBlend;
+            taperLen = Math.Min(
+                totalLen * Math.Clamp(cfg.EndTaperLengthRatio * 0.65, 0.06, 0.18) * (0.35 + 0.65 * taperBlend),
+                Math.Max(Math.Min(10.0, baseThickness * 2.5) * taperBlend, maxTaperLen));
+            if (taperLen < Math.Min(3.0, Math.Max(0.5, baseThickness * 0.6)))
+                return fitted;
+            minFactor = Math.Clamp(1.0 - effectiveTaperStrength * 0.985, 0.015, 1.0);
+            tipFloor = Math.Clamp(baseThickness * 0.012, 0.04, 0.14);
+            tailExp = 0.72;
+        }
         double startTaperAt = totalLen - taperLen;
 
-        double minFactor = Math.Clamp(1.0 - effectiveTaperStrength * 0.985, 0.015, 1.0);
-        double tipFloor = Math.Clamp(baseThickness * 0.012, 0.04, 0.14);
         for (int i = n - 1; i >= 0; i--)
         {
             if (cumLen[i] <= startTaperAt)
                 break;
 
             double u = Math.Clamp((totalLen - cumLen[i]) / taperLen, 0.0, 1.0); // 0(笔尾) -> 1(过渡起点)
-            // 利落饱满出锋：前段有肉，末尾干净收尖，绝不残留小圆头
-            double sharpU = Math.Pow(u, 0.72);
-            double factor = minFactor + (1.0 - minFactor) * sharpU;
+            double shapeU = Math.Pow(u, tailExp);
+            double factor = minFactor + (1.0 - minFactor) * shapeU;
             fitted[i] = fitted[i] with { Radius = Math.Max(tipFloor, fitted[i].Radius * factor) };
         }
 
@@ -549,7 +593,8 @@ public static class SeewoStrokeAlgorithm
         var fitted = CatmullRomFit(cleanRaw, continuousDebounce, stroke.BaseThickness);
         var engine = stroke.CurveConfig.StrokeEngine;
         bool useNewKaiti = stroke.PenStyle == PenStyle.SeewoCalligraphy && engine == CalligraphyStrokeEngine.NewKaiti;
-        bool useLaserFluid = stroke.PenStyle == PenStyle.Laser || (stroke.PenStyle == PenStyle.SeewoCalligraphy && engine == CalligraphyStrokeEngine.LaserFluid);
+        bool isLaserFluidPen = stroke.PenStyle == PenStyle.SeewoCalligraphy && engine == CalligraphyStrokeEngine.LaserFluid;
+        bool isLaserPointer = stroke.PenStyle == PenStyle.Laser;
         ShortStrokeKind shortKind = useNewKaiti && fitted.Count >= 2
             ? ClassifyShortStroke(fitted, stroke.BaseThickness)
             : ShortStrokeKind.None;
@@ -565,7 +610,25 @@ public static class SeewoStrokeAlgorithm
                 isFinalized: stroke.IsFinalized,
                 shortKind: shortKind);
         }
-        else if (useLaserFluid && fitted.Count >= 4)
+        else if (isLaserFluidPen && fitted.Count >= 3)
+        {
+            // 流光灵动：固定弧长起笔段（绝不随 totalLen 伸缩，彻底消除书写时前段“在动”的感觉）
+            // 饱满起笔（0.58）+ 快升 ease-out 曲线，让笔尖粗度增加明显快于笔锋收细
+            var cum = new double[fitted.Count];
+            for (int i = 1; i < fitted.Count; i++)
+                cum[i] = cum[i - 1] + Distance(fitted[i - 1].Position, fitted[i].Position);
+            double entryLen = Math.Max(stroke.BaseThickness * 1.15, 3.2);
+            double entryFloor = 0.58;
+            double minR = Math.Max(0.22, stroke.BaseThickness * 0.14);
+            for (int i = 0; i < fitted.Count && cum[i] < entryLen; i++)
+            {
+                double u = Math.Clamp(cum[i] / entryLen, 0.0, 1.0);
+                double ramp = 1.0 - Math.Pow(1.0 - u, 2.3);
+                double factor = entryFloor + (1.0 - entryFloor) * ramp;
+                fitted[i] = fitted[i] with { Radius = Math.Max(minR, fitted[i].Radius * factor) };
+            }
+        }
+        else if (isLaserPointer && fitted.Count >= 4)
         {
             var cum = new double[fitted.Count];
             for (int i = 1; i < fitted.Count; i++)
