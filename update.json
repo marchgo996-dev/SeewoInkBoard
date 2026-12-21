@@ -1,7 +1,7 @@
 {
-  "version": "1.2.4",
-  "publishedAt": "2026-12-20",
-  "notes": "• 自动更新升级为多节点并行测速，自动选择最快下载链接并实时显示下载速率\n• 扩展国内加速镜像池并支持检查更新并行竞速\n• 包含交互式「元素 · 化学实验室」与 WebRTC 极速直连优化",
-  "downloadUrl": "https://ghfast.top/https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.4/InkFlow-v1.2.4-win-x64-Portable.zip",
-  "fallbackUrl": "https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.4/InkFlow-v1.2.4-win-x64-Portable.zip"
+  "version": "1.2.5",
+  "publishedAt": "2026-12-21",
+  "notes": "• 修复触控下工具栏二级菜单与设置开关异常（解决捕获泄漏与 ToggleButton 不触发 Click）\n• 优化「流光灵动」笔锋：最粗处一致、落笔增粗更快、收尾更饱满且无动态抖动\n• 化学自由实验台达到 MnO₂ 制氧标准，新增 8 种失败动画与快捷操控栏（修复空白画布）\n• 新增启动默认鼠标/批注双选与希沃自动接管/查杀总开关\n• 展台与扫码传屏移除强制 4:3 裁切，解锁原生最高分辨率并新增同款分辨率/比例/快捷变焦面板",
+  "downloadUrl": "https://ghfast.top/https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.5/InkFlow-v1.2.5-win-x64-Portable.zip",
+  "fallbackUrl": "https://github.com/marchgo996-dev/SeewoInkBoard/releases/download/v1.2.5/InkFlow-v1.2.5-win-x64-Portable.zip"
 }

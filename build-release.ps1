@@ -1,7 +1,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $dist = Join-Path $root "dist"
-$version = "v1.2.4"
+$version = "v1.2.5"
 
 Write-Host "[1/5] Stopping running InkFlow / SeewoInkBoard instances..."
 Get-Process InkFlow*,SeewoInkBoard* -ErrorAction SilentlyContinue | Stop-Process -Force
