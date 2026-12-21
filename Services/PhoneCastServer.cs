@@ -2382,13 +2382,13 @@ function toggleQuality() {
   isHdMode = !isHdMode;
   btnQuality.textContent = isHdMode ? '高清' : '流畅';
   btnQuality.className = isHdMode ? 'mini on' : 'mini';
-  tipText.textContent = isHdMode ? '高清模式 (1920×1440 · 高码率细节优先)' : '流畅模式 (960×720 · 省带宽高帧率)';
+  tipText.textContent = isHdMode ? '超清模式 (2560×1920 · 高码率细节优先)' : '流畅模式 (960×720 · 省带宽高帧率)';
   if (activeStream && currentMode === 'camera' && activeStream.getVideoTracks) {
     var ts = activeStream.getVideoTracks();
     if (ts && ts.length > 0 && typeof ts[0].applyConstraints === 'function') {
       ts[0].applyConstraints({
-        width: { ideal: isHdMode ? 1920 : 960 },
-        height: { ideal: isHdMode ? 1440 : 720 }
+        width: { ideal: isHdMode ? 2560 : 960 },
+        height: { ideal: isHdMode ? 1920 : 720 }
       }).catch(function() {});
     }
   }
@@ -2595,7 +2595,7 @@ function pumpNextFrame() {
     var digitalZoom = currentZoom / Math.max(0.1, hwZoomConfirmed);
     var crop = compute43SourceCrop(vw, vh, digitalZoom);
     var isSlowLink = adaptiveQualityOffset < -0.10;
-    var maxSide = currentMode === 'screen' ? (isSlowLink ? 1280 : 1600) : (isHdMode ? (isSlowLink ? 1440 : 1920) : 800);
+    var maxSide = currentMode === 'screen' ? (isSlowLink ? 1280 : 1600) : (isHdMode ? (isSlowLink ? 1920 : 2560) : 800);
     var longest = Math.max(crop.sw, crop.sh);
     var scale = longest > maxSide ? (maxSide / longest) : 1;
     var w = Math.max(2, Math.round(crop.sw * scale) & ~1);
@@ -2652,8 +2652,8 @@ function pumpNextFrame() {
       }
     }
 
-    var baseQ = currentMode === 'screen' ? 0.72 : (isHdMode ? 0.80 : 0.52);
-    var q = Math.max(0.38, Math.min(0.75, baseQ + adaptiveQualityOffset));
+    var baseQ = currentMode === 'screen' ? 0.72 : (isHdMode ? 0.86 : 0.52);
+    var q = Math.max(0.38, Math.min(isHdMode ? 0.88 : 0.75, baseQ + adaptiveQualityOffset));
     var t0 = Date.now();
     canvasToJpegBlob(q, function(blob) {
       if (!blob || !streaming || isFrozen) return;

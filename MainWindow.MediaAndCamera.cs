@@ -960,9 +960,9 @@ public partial class MainWindow
             var dp = new DockPanel();
             var rightTxt = new TextBlock
             {
-                Text = $"{FormatAspectRatio(fmt.Width, fmt.Height)} · {fmt.FramesPerSecond.PrettyPrint}fps",
+                Text = $"{FormatAspectRatio(fmt.Width, fmt.Height)} · {fmt.FramesPerSecond.PrettyPrint}fps · {fmt.PixelFormat}",
                 Foreground = isCurrent ? (Brush)FindResource("AccentBrush") : (Brush)FindResource("TextMutedBrush"),
-                FontSize = 10.5,
+                FontSize = 10,
                 VerticalAlignment = VerticalAlignment.Center
             };
             DockPanel.SetDock(rightTxt, Dock.Right);
@@ -1032,6 +1032,20 @@ public partial class MainWindow
         BtnCamFitUniform.IsChecked = false;
         BtnCamFitFill.IsChecked = true;
         ShowToast("画面已设为铺满全屏");
+    }
+
+    private void BtnCamZoomPreset_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button btn && btn.Tag is string tag &&
+            double.TryParse(tag, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double zoom))
+        {
+            _cameraZoom = zoom;
+            InkCanvas.SetZoom(zoom);
+            if (Math.Abs(zoom - 1.0) < 0.01)
+                InkCanvas.ResetPanOffset();
+            ApplyCameraTransform();
+            ShowToast($"展台缩放：{zoom:0.#}x");
+        }
     }
 
     private async Task StopCameraAsync()

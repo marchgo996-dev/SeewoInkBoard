@@ -108,15 +108,12 @@ public sealed class CameraService : IAsyncDisposable
                 .FirstOrDefault();
         }
 
-        // 高清模式：优先 MJPEG + 原生 4:3 全视野高清（最高 8MP，不因 FPS<24 或 >1280px 误降级成裁切 16:9 或 640x480）
+        // 超清模式：优先 MJPEG + 原生 4:3 全视野最高像素（移除 8.6MP 上限，直取 4K/8MP/12MP/13MP 原生档位）
         chosen ??= PreferHighResolution
             ? (validChars
                 .OrderByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
-                .ThenByDescending(c => c.FramesPerSecond >= 15)
-                .ThenByDescending(c => c.Width >= 1600)
-                .ThenByDescending(c => (long)c.Width * c.Height <= 8_600_000L)
-                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.12)
-                .ThenByDescending(c => c.FramesPerSecond >= 20)
+                .ThenByDescending(c => c.FramesPerSecond >= 10)
+                .ThenByDescending(c => c.Width >= 1600 && Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.12)
                 .ThenByDescending(c => (long)c.Width * c.Height)
                 .ThenByDescending(c => c.FramesPerSecond)
                 .FirstOrDefault() ?? descriptor.Characteristics[0])
