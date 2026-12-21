@@ -1941,7 +1941,7 @@ function pulse(kind,old){
 }
 function use(kind,index=selected){
  if(kind==='cup'){
- if(vessels.length>=6)return toast('台面最多并排放置三只烧杯，可先移走一只。')
+ if(vessels.length>=10)return toast('台面最多并排放置十件容器，可先移走一只。')
  remember();vessels.push(make());selected=vessels.length-1;arrange();scale=1;running=false;sync();pulse('cup');return
  }
  if(!vessels[index])return toast('请先添加一只烧杯。')
@@ -3450,11 +3450,19 @@ sync=function(){
   if(shakeAmp>0.2){
    const elapsed=(now-shakeT0)/1000
    const decay=Math.exp(-elapsed*6.5)
-   if(decay<0.02)shakeAmp=0
-   else{sx=sin(now*0.09)*shakeAmp*decay;sy=cos(now*0.13)*shakeAmp*decay*0.75}
+   if(decay<0.02){shakeAmp=0;desk.style.transform=''}
+   else{sx=sin(now*0.09)*shakeAmp*decay;sy=cos(now*0.13)*shakeAmp*decay*0.75;desk.style.transform='translate('+sx.toFixed(1)+'px,'+sy.toFixed(1)+'px)';invalid=true}
+  }else if(desk.style.transform){desk.style.transform=''}
+
+  // 漏气或未液封时接收瓶无法有效集气
+  for(const b of vessels){
+   if(b.target!==undefined&&vessels[b.target]&&getGeneratorSealIssue(b)){
+    vessels[b.target].collected=0
+   }
   }
-  ctx.save();ctx.translate(sx,sy)
+
   prevArtwork(now,dt)
+  if(!ctx)return
 
   for(let i=failAnims.length-1;i>=0;i--){
    const a=failAnims[i],p=clamp((now-a.t0)/a.dur)
@@ -3569,8 +3577,6 @@ sync=function(){
     }
    }
   }
-
-  ctx.restore()
  }
 
  // 拖拽直接倒液（拖一个有液体的容器到另一个容器上松手）
