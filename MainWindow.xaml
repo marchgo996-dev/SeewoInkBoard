@@ -58,7 +58,7 @@
                                HorizontalAlignment="Stretch"
                                VerticalAlignment="Stretch"
                                Visibility="Collapsed"
-                               RenderOptions.BitmapScalingMode="Linear">
+                               RenderOptions.BitmapScalingMode="HighQuality">
                             <Image.LayoutTransform>
                                 <TransformGroup>
                                     <ScaleTransform x:Name="CameraMirrorTransform" ScaleX="1" ScaleY="1"/>

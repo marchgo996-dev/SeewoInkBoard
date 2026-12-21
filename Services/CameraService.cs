@@ -28,7 +28,7 @@ public sealed class CameraService : IAsyncDisposable
     /// <summary>UI 背压门控回调（返回 false 时立即释放原生帧缓冲且跳过解码）</summary>
     public Func<bool>? ShouldAcceptFrame { get; set; }
 
-    public int MaxLiveDecodeWidth => PreferHighResolution ? 1920 : 1280;
+    public int MaxLiveDecodeWidth => PreferHighResolution ? 2560 : 1600;
 
     public event EventHandler<BitmapSource>? FrameArrived;
 
@@ -65,26 +65,29 @@ public sealed class CameraService : IAsyncDisposable
         if (validChars.Count == 0)
             validChars = descriptor.Characteristics.ToList();
 
+        // 高清模式：优先 MJPEG + 原生 4:3 全视野高清（最高 8MP，不因 FPS<24 或 >1280px 误降级成裁切 16:9 或 640x480）
         var chosen = PreferHighResolution
             ? (validChars
-                .OrderByDescending(c => c.FramesPerSecond >= 24)
-                .ThenByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
-                .ThenByDescending(c => (long)c.Width * c.Height <= 5_200_000L)
-                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08)
+                .OrderByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
+                .ThenByDescending(c => c.FramesPerSecond >= 15)
+                .ThenByDescending(c => c.Width >= 1600)
+                .ThenByDescending(c => (long)c.Width * c.Height <= 8_600_000L)
+                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.12)
+                .ThenByDescending(c => c.FramesPerSecond >= 20)
                 .ThenByDescending(c => (long)c.Width * c.Height)
                 .ThenByDescending(c => c.FramesPerSecond)
                 .FirstOrDefault() ?? descriptor.Characteristics[0])
             : (validChars
-                .OrderByDescending(c => c.FramesPerSecond >= 24)
-                .ThenByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
-                .ThenByDescending(c => c.Width >= 800 && c.Width <= 1600 && c.Height <= 1200)
-                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.08)
+                .OrderByDescending(c => c.PixelFormat == FlashCap.PixelFormats.JPEG)
+                .ThenByDescending(c => c.FramesPerSecond >= 20)
+                .ThenByDescending(c => c.Width >= 1280 && c.Width <= 2048)
+                .ThenByDescending(c => Math.Abs((double)c.Width / Math.Max(1, c.Height) - 4.0 / 3.0) < 0.12)
                 .ThenByDescending(c => (long)c.Width * c.Height)
                 .ThenByDescending(c => c.FramesPerSecond)
                 .FirstOrDefault() ?? descriptor.Characteristics[0]);
 
         ActiveCameraName = descriptor.Name;
-        int capW = PreferHighResolution ? Math.Min(MaxLiveDecodeWidth, 1280) : Math.Min(MaxLiveDecodeWidth, 960);
+        int capW = MaxLiveDecodeWidth;
         _chosenDecodeWidthCap = chosen.Width > capW ? capW : 0;
         ActiveFormatSummary = $"{chosen.Width}x{chosen.Height} {chosen.FramesPerSecond.PrettyPrint}fps {chosen.PixelFormat}";
 

@@ -818,6 +818,7 @@ public partial class MainWindow
             MultiPhotoGrid.Visibility = Visibility.Collapsed;
             PhonePhotoNavPanel.Visibility = Visibility.Collapsed;
 
+            _cameraService.PreferHighResolution = _settings.PreferHighResVisualizer;
             bool ok = await _cameraService.StartAsync(deviceIndex);
             if (!ok)
             {
@@ -833,6 +834,7 @@ public partial class MainWindow
             InkCanvas.SetZoom(1.0);
             InkCanvas.ResetPanOffset();
             BtnVisualizerDock.IsChecked = true;
+            _settings.MediaFitMode = MediaFitMode.Uniform;
             ApplyMediaFitMode();
             CameraFeedImage.Visibility = Visibility.Visible;
             MediaBackdropBorder.Visibility = _settings.DarkBackdropForMedia ? Visibility.Visible : Visibility.Collapsed;
@@ -847,7 +849,7 @@ public partial class MainWindow
             ResetLiveFreezeUi();
             ApplyCameraTransform();
             SetWhiteboardMode(true);
-            ShowToast($"实物展台已开启：{_cameraService.ActiveCameraName}");
+            ShowToast($"实物展台已开启：{_cameraService.ActiveCameraName}（{_cameraService.ActiveFormatSummary}）");
         }
         catch (Exception ex)
         {
