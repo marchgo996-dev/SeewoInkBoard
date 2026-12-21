@@ -44,12 +44,23 @@ public static class TouchNumericDrag
         public required ButtonBase Button;
         public Point DownScreenPos;
         public long DownTick;
+        public ScrollViewer? ScrollViewer;
+        public double StartVerticalOffset;
+        public double StartHorizontalOffset;
     }
 
     private static readonly ConditionalWeakTable<Window, Dictionary<int, TouchTapState>> WindowTouchTapStates = new();
+    private static readonly ConditionalWeakTable<Window, StrongBox<long>> WindowLastTouchTapTicks = new();
     private static readonly ConditionalWeakTable<ButtonBase, StrongBox<long>> ButtonTouchDedupTicks = new();
     private static readonly ConditionalWeakTable<ButtonBase, Func<int>> TouchLongPressDelays = new();
     private static readonly ConditionalWeakTable<Slider, object> BoundSwipeSliders = new();
+
+    public static bool IsRecentDirectTouchTap(Window window, int windowMs = 240)
+    {
+        if (!WindowLastTouchTapTicks.TryGetValue(window, out var box))
+            return false;
+        return Environment.TickCount64 - box.Value <= windowMs;
+    }
 
     public static void SetTouchLongPressDelay(ButtonBase button, Func<int> delayProvider)
     {
@@ -82,11 +93,15 @@ public static class TouchNumericDrag
             if (btn == null || !btn.IsEnabled || !btn.IsVisible)
                 return;
 
+            var sv = FindAncestorScrollViewer(btn);
             tracked[e.TouchDevice.Id] = new TouchTapState
             {
                 Button = btn,
                 DownScreenPos = e.GetTouchPoint(window).Position,
-                DownTick = Environment.TickCount64
+                DownTick = Environment.TickCount64,
+                ScrollViewer = sv,
+                StartVerticalOffset = sv?.VerticalOffset ?? 0,
+                StartHorizontalOffset = sv?.HorizontalOffset ?? 0
             };
         };
 
@@ -108,9 +123,14 @@ public static class TouchNumericDrag
             if (!btn.IsEnabled || !btn.IsVisible)
                 return;
 
+            if (state.ScrollViewer != null &&
+                (Math.Abs(state.ScrollViewer.VerticalOffset - state.StartVerticalOffset) > 2.5 ||
+                 Math.Abs(state.ScrollViewer.HorizontalOffset - state.StartHorizontalOffset) > 2.5))
+                return;
+
             Point upWin = e.GetTouchPoint(window).Position;
             Vector move = upWin - state.DownScreenPos;
-            double maxMove = IsInsideScrollViewer(btn) ? 12.0 : 28.0;
+            double maxMove = state.ScrollViewer != null ? 24.0 : 32.0;
             if (move.Length > maxMove)
                 return;
 
@@ -119,8 +139,12 @@ public static class TouchNumericDrag
             if (!hitRect.Contains(ptInBtn))
                 return;
 
+            if (Mouse.Captured is DependencyObject cap && (ReferenceEquals(cap, btn) || IsDescendantOf(cap, btn)))
+                Mouse.Capture(null);
+
             // 标记刚刚通过触控直接触发，屏蔽 WPF 随后延迟补发的合成鼠标事件（杜绝双触发/吞点击）
             MarkButtonTouchInvoked(btn);
+            WindowLastTouchTapTicks.GetOrCreateValue(window).Value = Environment.TickCount64;
             e.Handled = true;
             InvokeButtonDirect(btn);
         };
@@ -132,8 +156,12 @@ public static class TouchNumericDrag
             if (e.StylusDevice != null && e.OriginalSource is DependencyObject src)
             {
                 var btn = FindTapTargetButton(src);
-                if (btn != null && IsWithinTouchDedupWindow(btn))
+                if ((btn != null && IsWithinTouchDedupWindow(btn)) || IsRecentDirectTouchTap(window, 450))
+                {
+                    if (Mouse.Captured is DependencyObject cap && (cap is ButtonBase || FindTapTargetButton(cap) != null))
+                        Mouse.Capture(null);
                     e.Handled = true;
+                }
             }
         };
 
@@ -142,41 +170,60 @@ public static class TouchNumericDrag
             if (e.StylusDevice != null && e.OriginalSource is DependencyObject src)
             {
                 var btn = FindTapTargetButton(src);
-                if (btn != null && IsWithinTouchDedupWindow(btn))
+                if ((btn != null && IsWithinTouchDedupWindow(btn)) || IsRecentDirectTouchTap(window, 450))
+                {
+                    if (Mouse.Captured is DependencyObject cap && (cap is ButtonBase || FindTapTargetButton(cap) != null))
+                        Mouse.Capture(null);
                     e.Handled = true;
+                }
             }
         };
     }
 
-    private static bool IsInsideScrollViewer(DependencyObject? current)
+    private static ScrollViewer? FindAncestorScrollViewer(DependencyObject? current)
     {
         while (current != null)
         {
-            if (current is ScrollViewer)
-                return true;
+            if (current is ScrollViewer sv)
+                return sv;
             current = current is Visual or System.Windows.Media.Media3D.Visual3D
                 ? VisualTreeHelper.GetParent(current)
                 : LogicalTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    private static bool IsDescendantOf(DependencyObject? node, DependencyObject ancestor)
+    {
+        var current = node;
+        while (current != null)
+        {
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+            if (ReferenceEquals(current, ancestor))
+                return true;
         }
         return false;
     }
 
     private static ButtonBase? FindTapTargetButton(DependencyObject? current)
     {
+        ButtonBase? found = null;
         while (current != null)
         {
             if (current is Slider || current is ScrollBar || current is TextBoxBase ||
                 current is Thumb || current is RepeatButton || current is ComboBox)
                 return null;
 
-            if (current is ButtonBase btn)
-                return btn;
+            if (found == null && current is ButtonBase btn)
+                found = btn;
 
             current = current is Visual or System.Windows.Media.Media3D.Visual3D
                 ? VisualTreeHelper.GetParent(current)
                 : LogicalTreeHelper.GetParent(current);
         }
-        return null;
+        return found;
     }
 
     private static void MarkButtonTouchInvoked(ButtonBase btn)
@@ -189,7 +236,7 @@ public static class TouchNumericDrag
     {
         if (!ButtonTouchDedupTicks.TryGetValue(btn, out var box))
             return false;
-        return Environment.TickCount64 - box.Value <= 180;
+        return Environment.TickCount64 - box.Value <= 500;
     }
 
     private static void InvokeButtonDirect(ButtonBase btn)

@@ -1961,6 +1961,11 @@ public partial class MainWindow : Window
 
     private void PopoverDismissBackdrop_Down(object sender, InputEventArgs e)
     {
+        if (e is MouseEventArgs me && me.StylusDevice != null && TouchNumericDrag.IsRecentDirectTouchTap(this, 240))
+        {
+            e.Handled = true;
+            return;
+        }
         CloseAllPopovers();
         e.Handled = true;
     }

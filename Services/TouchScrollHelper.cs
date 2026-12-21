@@ -61,7 +61,6 @@ public static class TouchScrollHelper
     {
         sv.PanningMode = PanningMode.VerticalOnly;
         sv.IsDeferredScrollingEnabled = false;
-        sv.IsManipulationEnabled = true;
 
         if ((bool)sv.GetValue(IsAttachedProperty))
             return;
