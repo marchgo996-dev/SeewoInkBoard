@@ -320,6 +320,32 @@
 
                             <Border Style="{StaticResource IccSettingsCardStyle}">
                                 <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <ToggleButton x:Name="HomeStartupToolCursorBtn" Content="默认鼠标" Style="{StaticResource ToolToggleStyle}" Padding="12,5" Margin="0,0,6,0" Tag="Cursor" Click="StartupTool_Click"/>
+                                        <ToggleButton x:Name="HomeStartupToolPenBtn" Content="默认批注" Style="{StaticResource ToolToggleStyle}" Padding="12,5" Tag="Pen" Click="StartupTool_Click"/>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="启动默认工具（鼠标 / 批注）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="选择打开软件后默认进入鼠标穿透桌面，还是直接进入画笔批注" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Content="单项设置" Style="{StaticResource PillButtonStyle}" Padding="10,5" FontSize="11" Margin="0,0,10,0" Tag="Automation" Click="QuickJump_Click"/>
+                                        <CheckBox x:Name="HomeChkSeewoTakeover" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeSeewoTakeover_Changed" Unchecked="HomeSeewoTakeover_Changed"/>
+                                    </StackPanel>
+                                    <StackPanel>
+                                        <TextBlock Text="希沃自动接管与查杀（品课 / 白板 / 展台）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
+                                        <TextBlock Text="总开关：关闭后不再自动接管批注、查杀品课进程或替换希沃白板/展台" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                </DockPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource IccSettingsCardStyle}">
+                                <DockPanel>
                                     <CheckBox x:Name="HomeChkShapeRecog" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="HomeQuickToggle_Changed" Unchecked="HomeQuickToggle_Changed"/>
                                     <StackPanel>
                                         <TextBlock Text="画完停顿自动图形识别" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="13" FontWeight="SemiBold"/>
@@ -1007,10 +1033,13 @@
                                         <ToggleButton x:Name="StartupCursorBtn" Content="鼠标穿透" Style="{StaticResource ToolToggleStyle}" Tag="ScreenCursor" Click="StartupMode_Click"/>
                                     </UniformGrid>
                                     <DockPanel>
-                                        <CheckBox x:Name="ChkDefaultOpenPen" DockPanel.Dock="Right" Style="{StaticResource FluentToggleSwitchStyle}" Checked="Interaction_Changed" Unchecked="Interaction_Changed"/>
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <ToggleButton x:Name="BtnStartupToolCursor" Content="默认鼠标" Style="{StaticResource ToolToggleStyle}" Padding="12,5" Margin="0,0,6,0" Tag="Cursor" Click="StartupTool_Click"/>
+                                            <ToggleButton x:Name="BtnStartupToolPen" Content="默认批注" Style="{StaticResource ToolToggleStyle}" Padding="12,5" Tag="Pen" Click="StartupTool_Click"/>
+                                        </StackPanel>
                                         <StackPanel>
-                                            <TextBlock Text="启动软件时默认直接打开画笔" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
-                                            <TextBlock Text="开启后每次启动自动激活画笔批注状态，打开就能直接写" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
+                                            <TextBlock Text="启动默认工具（鼠标 / 批注）" Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5" FontWeight="Medium"/>
+                                            <TextBlock Text="选择软件启动后的默认工具：鼠标（穿透操作桌面）或批注（直接画笔书写）" Foreground="{DynamicResource TextMutedBrush}" FontSize="11" Margin="0,2,0,0"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </StackPanel>

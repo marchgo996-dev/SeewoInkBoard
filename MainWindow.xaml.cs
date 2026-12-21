@@ -830,9 +830,7 @@ public partial class MainWindow : Window
         SetWhiteboardMode(openWhiteboard);
         if (openWhiteboard)
             RefreshCurrentBoardPageVisual();
-        ApplyToolMode(_settings.DefaultOpenPenOnStartup
-            ? ToolMode.Pen
-            : (_settings.StartupMode == StartupMode.ScreenCursor ? ToolMode.Cursor : ToolMode.Pen));
+        ApplyToolMode(_settings.DefaultOpenPenOnStartup ? ToolMode.Pen : ToolMode.Cursor);
 
         UpdateToolbarState();
         PlayDockEntranceAnimation();

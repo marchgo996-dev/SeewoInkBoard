@@ -116,7 +116,7 @@ public partial class SettingsWindow : Window
 
         // Interaction & Appearance
         SyncStartupModeButtons();
-        ChkDefaultOpenPen.IsChecked = _settings.DefaultOpenPenOnStartup;
+        SyncStartupToolButtons();
         ChkOutsideClickClosePopover.IsChecked = _settings.EnableOutsideClickClosePopover;
         SyncThemeButtons();
         SyncIconPackButtons();
@@ -181,6 +181,35 @@ public partial class SettingsWindow : Window
         HomeChkPalm.IsChecked = _settings.EnablePalmEraser;
         HomeChkMultiUser.IsChecked = _settings.EnableMultiUserInk;
         HomeChkPpt.IsChecked = _settings.EnablePptSync;
+        SyncStartupToolButtons();
+        SyncHomeSeewoTakeover();
+    }
+
+    private void SyncHomeSeewoTakeover()
+    {
+        if (HomeChkSeewoTakeover == null) return;
+        bool anyOn = _settings.AutoCloseSeewoPincoAnnotation
+            || _settings.AutoKillSeewoPincoProcess
+            || _settings.AutoReplaceSeewoWhiteboard
+            || _settings.AutoReplaceSeewoCamera;
+        HomeChkSeewoTakeover.IsChecked = anyOn;
+    }
+
+    private void HomeSeewoTakeover_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        _isReady = false;
+        bool enable = HomeChkSeewoTakeover.IsChecked == true;
+        _settings.AutoCloseSeewoPincoAnnotation = enable;
+        _settings.AutoKillSeewoPincoProcess = enable;
+        _settings.AutoReplaceSeewoWhiteboard = enable;
+        _settings.AutoReplaceSeewoCamera = enable;
+        ChkAutoClosePinco.IsChecked = enable;
+        ChkAutoKillPinco.IsChecked = enable;
+        ChkAutoReplaceSeewoWb.IsChecked = enable;
+        ChkAutoReplaceSeewoCam.IsChecked = enable;
+        _isReady = true;
+        NotifyChanged();
     }
 
     private void UpdateAllLabels()
@@ -741,12 +770,43 @@ public partial class SettingsWindow : Window
         StartupCursorBtn.IsChecked = _settings.StartupMode == StartupMode.ScreenCursor;
     }
 
+    private void SyncStartupToolButtons()
+    {
+        bool openPen = _settings.DefaultOpenPenOnStartup;
+        if (HomeStartupToolCursorBtn != null) HomeStartupToolCursorBtn.IsChecked = !openPen;
+        if (HomeStartupToolPenBtn != null) HomeStartupToolPenBtn.IsChecked = openPen;
+        if (BtnStartupToolCursor != null) BtnStartupToolCursor.IsChecked = !openPen;
+        if (BtnStartupToolPen != null) BtnStartupToolPen.IsChecked = openPen;
+    }
+
+    private void StartupTool_Click(object sender, RoutedEventArgs e)
+    {
+        if (!_isReady) return;
+        if (sender is ToggleButton btn && btn.Tag is string tag)
+        {
+            bool openPen = string.Equals(tag, "Pen", StringComparison.OrdinalIgnoreCase);
+            _settings.DefaultOpenPenOnStartup = openPen;
+            if (!openPen && _settings.StartupMode == StartupMode.ScreenAnnotation)
+                _settings.StartupMode = StartupMode.ScreenCursor;
+            else if (openPen && _settings.StartupMode == StartupMode.ScreenCursor)
+                _settings.StartupMode = StartupMode.ScreenAnnotation;
+            SyncStartupModeButtons();
+            SyncStartupToolButtons();
+            NotifyChanged();
+        }
+    }
+
     private void StartupMode_Click(object sender, RoutedEventArgs e)
     {
         if (sender is ToggleButton btn && btn.Tag is string tag && Enum.TryParse<StartupMode>(tag, out var mode))
         {
             _settings.StartupMode = mode;
+            if (mode == StartupMode.ScreenCursor)
+                _settings.DefaultOpenPenOnStartup = false;
+            else if (mode == StartupMode.ScreenAnnotation)
+                _settings.DefaultOpenPenOnStartup = true;
             SyncStartupModeButtons();
+            SyncStartupToolButtons();
             NotifyChanged();
         }
     }
@@ -856,13 +916,13 @@ public partial class SettingsWindow : Window
         _settings.EnablePalmGroupDetection = ChkPalmGroupDetection.IsChecked == true;
         _settings.EnableMultiUserInk = ChkMultiUserInk.IsChecked == true;
         _settings.EnableCursorModeSingleFingerPan = ChkCursorSingleFingerPan.IsChecked == true;
-        _settings.DefaultOpenPenOnStartup = ChkDefaultOpenPen.IsChecked == true;
         _settings.EnableOutsideClickClosePopover = ChkOutsideClickClosePopover.IsChecked == true;
         _settings.EnablePptSync = ChkPptSync.IsChecked == true;
         _settings.AutoCloseSeewoPincoAnnotation = ChkAutoClosePinco.IsChecked == true;
         _settings.AutoKillSeewoPincoProcess = ChkAutoKillPinco.IsChecked == true;
         _settings.AutoReplaceSeewoWhiteboard = ChkAutoReplaceSeewoWb.IsChecked == true;
         _settings.AutoReplaceSeewoCamera = ChkAutoReplaceSeewoCam.IsChecked == true;
+        SyncHomeSeewoTakeover();
         _settings.MinimizeToTray = ChkMinimizeToTray.IsChecked == true;
         _settings.CloseToTray = ChkCloseToTray.IsChecked == true;
         _settings.ConfirmBeforeDeleteSticker = ChkConfirmDeleteSticker.IsChecked == true;
