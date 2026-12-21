@@ -718,6 +718,35 @@ details[open]::details-content{block-size:auto;opacity:1}
 .enhanced-note{color:#778d80!important;font-size:9px!important;line-height:1.7!important}
 @media(max-width:900px){#enhancedPanel{margin-top:14px}.enhanced-readout{grid-template-columns:repeat(4,minmax(0,1fr))}.enhanced-actions{display:grid;grid-template-columns:repeat(3,1fr)}}
 @media(max-width:500px){.enhanced-readout{grid-template-columns:1fr 1fr}.enhanced-actions{grid-template-columns:repeat(2,1fr)}}
+/* === Free Lab MnO2 O2 Standard, Failure Animations & Quick HUD === */
+#freeQuickBar{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:center;max-width:calc(100% - 20px);padding:6px 10px;border-radius:14px;background:rgba(16,26,30,.86);border:1px solid rgba(159,212,205,.24);backdrop-filter:blur(12px);box-shadow:0 10px 28px rgba(0,0,0,.38);z-index:8}
+#freeQuickBar[hidden]{display:none}
+#freeQuickBar button{height:28px;padding:0 10px;border-radius:8px;border:1px solid rgba(190,224,220,.2);background:rgba(255,255,255,.06);color:#e2f0ed;font:500 11px/1 "Manrope","Noto Sans SC",sans-serif;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,transform .12s}
+#freeQuickBar button:hover{background:rgba(125,214,198,.18);border-color:rgba(125,214,198,.52)}
+#freeQuickBar button:active{transform:scale(.95)}
+#freeQuickBar button.on{background:rgba(46,184,158,.28);border-color:#53d6be;color:#eafffa}
+#freeQuickBar button.danger{background:rgba(239,68,68,.22);border-color:rgba(248,113,113,.6);color:#ffd5d5}
+#freeQuickBar button.warn{background:rgba(245,158,11,.22);border-color:rgba(251,191,36,.58);color:#ffefc2}
+#freeQuickBar .qsep{width:1px;height:18px;background:rgba(255,255,255,.14);margin:0 2px}
+#freeQuickBar .qtilt{display:flex;align-items:center;gap:5px;color:#b8d0cc;font-size:10.5px;white-space:nowrap}
+#freeQuickBar .qtilt input[type=range]{width:68px;accent-color:#55d6bd;cursor:pointer}
+#failBanner{position:absolute;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:10px;max-width:min(640px,calc(100% - 24px));padding:9px 14px;border-radius:12px;background:rgba(46,16,18,.92);border:1px solid rgba(248,113,113,.65);color:#ffe4e4;backdrop-filter:blur(10px);box-shadow:0 12px 32px rgba(0,0,0,.46);z-index:12;animation:failSlide .28s cubic-bezier(.2,.8,.2,1)}
+#failBanner[hidden]{display:none}
+#failBanner.ok{background:rgba(12,42,35,.92);border-color:rgba(74,222,128,.62);color:#dcffea}
+#failBanner.info{background:rgba(18,34,46,.92);border-color:rgba(96,165,250,.58);color:#dceeff}
+#failBanner .ficon{font-size:18px;line-height:1;flex:none}
+#failBanner .ftext{display:flex;flex-direction:column;gap:2px;min-width:0}
+#failBanner .ftext b{font-size:12px;font-weight:700;letter-spacing:.2px}
+#failBanner .ftext span{font-size:10.5px;opacity:.9;line-height:1.4}
+#failBanner .factions{display:flex;gap:6px;flex:none;margin-left:4px}
+#failBanner .factions button{height:26px;padding:0 10px;border-radius:7px;border:1px solid rgba(255,255,255,.28);background:rgba(255,255,255,.12);color:#fff;font-size:10.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+#failBanner .factions button:hover{background:rgba(255,255,255,.22)}
+@keyframes failSlide{from{opacity:0;transform:translate(-50%,-10px) scale(.96)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
+.modes button.o2preset{border-color:rgba(82,214,190,.42)!important;color:#c9f7ee!important}
+.modes button.o2preset:hover{background:rgba(82,214,190,.16)!important}
+#stock button.new-tool{border-color:rgba(98,212,192,.26)}
+#o2PctRow{margin-top:8px}
+#surface{position:relative}
 </style>
 <body id="free"><header><a class="brand" href="元素实验室.html"><b>元素</b><span>化学实验室</span></a><nav class="mainnav"><a href="元素实验室.html">元素周期表</a><a href="experiments.html">实验目录</a><a class="active" href="free.html">自由实验</a></nav><div class="header-tools"><button id="undo">撤销</button><button id="blank">清空实验台</button></div></header>
 <div class="freegrid">
@@ -2138,7 +2167,7 @@ $$('.stock-tabs button').forEach(b=>b.onclick=()=>{
 })
 use=function(kind,index=selected){
  if(['tube','flask','gasjar','dish','cylinder'].includes(kind)){
- if(vessels.length>=6)return toast('台面最多放六件容器。可以移走或复制已有容器。')
+ if(vessels.length>=10)return toast('台面最多放十件容器。可以移走或复制已有容器。')
  remember();vessels.push(make({type:kind,capacity:kind==='tube'?50:kind==='cylinder'?100:kind==='dish'?100:250}));selected=vessels.length-1;arrange();running=false;sync();pulse('cup');return
  }
  let b=vessels[index]
@@ -2182,7 +2211,7 @@ use=function(kind,index=selected){
  if(next.volume>(b.capacity||140))return toast('超过容器可用容量。可调整容器容量或减少取液。')
  remember();selected=index;vessels[index]=preserve(b,next);running=false;sync();pulse(kind,b);return
  }
- if(kind==='cup'&&vessels.length>=6)return toast('台面最多六件容器。')
+ if(kind==='cup'&&vessels.length>=10)return toast('台面最多十件容器。')
  if(b&&(b.peroxide||b.marble||b.zinc||b.cuso4||b.metal||b.pigment||b.lime||b.dirty||b.carbon)&&['base','acid','dye','water','empty','salt'].includes(kind)){
  const next={...b},vol=+$('#dose').value
  if(kind==='empty'){for(let key of ['volume','base','acid','cuso4','lime','peroxide','pigment','dirty','carbon','marble','zinc','mno2','grams'])next[key]=0;next.dye=false;next.filtered=false}
@@ -2425,7 +2454,7 @@ desk.onpointermove=e=>{
 desk.onpointerup=desk.onpointercancel=e=>{if(freeMenuHold){clearTimeout(freeMenuHold.timer);freeMenuHold=null}pointerUp(e)}
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#longMenu')&&e.target!==desk)$('#longMenu').hidden=true})
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#longMenu').hidden=true})
-$('#duplicate').onclick=()=>{if(active()&&vessels.length<6){remember();vessels.push(structuredClone(active()));selected=vessels.length-1;arrange();running=false;sync();pulse('cup')}}
+$('#duplicate').onclick=()=>{if(active()&&vessels.length<10){remember();vessels.push(structuredClone(active()));selected=vessels.length-1;arrange();running=false;sync();pulse('cup')}}
 $('.shelf>p').textContent='拖放容器到台面，药品拖进选中容器。长按对象打开菜单。'
 $('.shelf>p:last-of-type').textContent='可组合制气、置换、沉淀、腐蚀、酸碱显色、过滤与加热。酸碱溶液 0.10 mol/L，过氧化氢约 3%。数值均为模型估算。'
 $('#hint').textContent='拖动摆放 · 双击放大 · 长按菜单'
@@ -2436,7 +2465,7 @@ sync()
 
 const independentEquipment=new Set(['balance','tongs','mesh'])
 function addStandaloneEquipment(kind,x,y){
- if(vessels.length>=6)return toast('台面最多六件器材。')
+ if(vessels.length>=10)return toast('台面最多十件器材。')
  remember()
  const b=make({type:kind,capacity:0,x,y})
  if(kind==='stand')b.stand=true
@@ -2547,7 +2576,7 @@ function connectTo(i){
 function mount(kind,i){
  let b=vessels[i]
  if(kind==='stand'&&(!b||b.type==='stand'||(!neck(b)&&b.type!=='stand'))){
- if(vessels.length>=6)return toast('请先移走一件器材。')
+ if(vessels.length>=10)return toast('请先移走一件器材。')
  remember();vessels.push(make({type:'stand',stand:true}));selected=vessels.length-1;arrange();sync();pulse('cup');return
  }
  if(!b||b.type==='stand')return toast('先在铁架台上夹好试管或锥形瓶。')
@@ -2855,7 +2884,7 @@ sync=function(){
  const capacity=$('#capacity')
  if(capacity)capacity.closest('label').hidden=!b||independent
  $('#ironControls').hidden=!b||independent||acidMode(b)||!b.nail
- $('#duplicate').disabled=!b||independent||vessels.length>=6
+ $('#duplicate').disabled=!b||independent||vessels.length>=10
  $('#remove').textContent=independent?(b.type==='stand'?'移走铁架台':'移走器材'):'移走容器'
  $('#rack').querySelectorAll('small').forEach((el,i)=>{
   const v=vessels[i]
@@ -2876,5 +2905,760 @@ sync=function(){
  }
  $('.runbar').hidden=!vessels.some(v=>v.nail||v.fuchsin||v.target!==undefined||chemInfo(v).gas||chemInfo(v).kind)
 }
+
+// ============================================================================
+// MnO2 制氧气标准实验 + 全面失败动画引擎 + 更自由交互操作层
+// ============================================================================
+;(()=>{
+ const extraEquip={funnel:'长颈漏斗',bath:'排水水槽',splint:'带火星木条',cotton:'管口棉花',solidStopper:'实心橡皮塞'}
+ const extraReagent={kmno4:'高锰酸钾'}
+ Object.assign(equipmentNames,extraEquip)
+ Object.assign(reagentNames,extraReagent)
+ Object.assign(stock,extraEquip,extraReagent)
+
+ // 补充新器材/药品 SVG 图标
+ const extraIcons={
+  '长颈漏斗':'<path d="M16 7h16l-5 10v24h-6V17z"/><ellipse cx="24" cy="7" rx="8" ry="2.2"/>',
+  '排水水槽':'<path d="M6 25h36v15H6z"/><path d="M15 27V13h18v14" opacity=".9"/><path d="M6 31h36" stroke-dasharray="3 2"/>',
+  '带火星木条':'<path d="M11 37L34 14" stroke-width="3"/><circle cx="35" cy="13" r="3.4" fill="#ff9f43" stroke="#fff3c4"/>',
+  '管口棉花':'<path d="M14 27c-3-4 0-9 5-9 1-4 8-5 11-1 4 0 7 4 4 8 2 4-2 8-7 7-3 3-9 2-11-1-3 0-4-2-2-4z"/>',
+  '实心橡皮塞':'<path d="M14 14h20l-3 18H17z"/><ellipse cx="24" cy="14" rx="10" ry="2.6"/>',
+  '高锰酸钾':'<path d="M15 35l4-9 6 3 4-7 5 13z" fill="#7c2ae855"/>'
+ }
+ for(const [k,v] of Object.entries({...extraEquip,...extraReagent})){
+  const b=document.createElement('button')
+  b.dataset.tool=k;b.draggable=true;b.className='functional-tool new-tool'
+  const ico=extraIcons[v]?'<svg viewBox="0 0 48 48" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+extraIcons[v]+'</svg>':toolIcon(extraEquip[k]?0:2,v)
+  b.innerHTML=ico+'<span>'+v+'</span>'
+  b.onclick=()=>use(k)
+  b.ondragstart=e=>e.dataTransfer.setData('text/plain',k)
+  b.ondragend=()=>{hover=-1;invalid=true}
+  $('#stock').append(b)
+ }
+
+ // 调整器材架切换逻辑，确保新器材也能正确分类筛选
+ $$('.stock-tabs button').forEach(btn=>{
+  btn.onclick=()=>{
+   reagentTab=btn.dataset.kind
+   $$('#stock button').forEach(a=>{
+    const k=a.dataset.tool
+    const isEq=['cup','nail',...Object.keys(equipmentNames)].includes(k)
+    a.hidden=reagentTab==='equipment'?!isEq:reagentTab==='reagent'?isEq:false
+   })
+   $$('.stock-tabs button').forEach(a=>a.classList.toggle('on',a===btn))
+  }
+ })
+
+ // 在 .modes 增加标准制氧预设按钮
+ const modes=$('.modes'),zoomDiv=modes.querySelector('.zoom')
+ const btnO2=document.createElement('button');btnO2.id='o2StdDemo';btnO2.className='o2preset';btnO2.textContent='双氧水制氧'
+ const btnKmn=document.createElement('button');btnKmn.id='kmno4Demo';btnKmn.className='o2preset';btnKmn.textContent='高锰酸钾制氧'
+ modes.insertBefore(btnO2,zoomDiv);modes.insertBefore(btnKmn,zoomDiv)
+
+ // 在右侧检视面板补充 H2O2 浓度滑条
+ const ironCtl=$('#ironControls')
+ const pctRow=document.createElement('label');pctRow.id='o2PctRow';pctRow.hidden=true
+ pctRow.innerHTML='过氧化氢浓度 <output id="o2PctVal">3.0%</output><input id="o2Pct" type="range" min="1" max="10" step="0.5" value="3">'
+ ironCtl.before(pctRow)
+ let h2o2Pct=3.0
+ $('#o2Pct').oninput=()=>{
+  h2o2Pct=+$('#o2Pct').value
+  $('#o2PctVal').textContent=h2o2Pct.toFixed(1)+'%'
+  const b=active();if(b){b.h2o2Pct=h2o2Pct}
+  invalid=true
+ }
+
+ // 在实验台添加失败诊断横幅 & 底部快捷操作栏
+ const surface=$('#surface')
+ const failBanner=document.createElement('div');failBanner.id='failBanner';failBanner.hidden=true
+ surface.append(failBanner)
+ const quickBar=document.createElement('div');quickBar.id='freeQuickBar';quickBar.hidden=true
+ surface.append(quickBar)
+
+ // 粒子 / 动画状态
+ const failAnims=[]
+ let bannerTimer=null
+ let shakeAmp=0,shakeT0=0
+ let sealCheckAnim=null
+ let splintAnim=null
+ let h2o2TipShown=false
+
+ function showBanner(level,icon,title,detail,actions=[]){
+  clearTimeout(bannerTimer)
+  failBanner.className=level==='ok'?'ok':level==='info'?'info':''
+  failBanner.innerHTML='<span class="ficon">'+icon+'</span><div class="ftext"><b>'+title+'</b><span>'+detail+'</span></div><div class="factions"></div>'
+  const actBox=failBanner.querySelector('.factions')
+  actions.forEach(([label,fn])=>{
+   const b=document.createElement('button');b.textContent=label;b.onclick=()=>{fn();failBanner.hidden=true};actBox.append(b)
+  })
+  const cls=document.createElement('button');cls.textContent='知道了';cls.onclick=()=>{failBanner.hidden=true};actBox.append(cls)
+  failBanner.hidden=false
+  if(level==='ok'||level==='info')bannerTimer=setTimeout(()=>{failBanner.hidden=true},6500)
+ }
+
+ function triggerShake(amp=12){
+  shakeAmp=max(shakeAmp,amp);shakeT0=performance.now()
+ }
+
+ function repairVessel(idx){
+  const v=vessels[idx];if(!v)return
+  v.cracked=false;v.crackSeed=0;v.failType='';v.heatDrySec=0;v.popperCooldown=0;v.clogged=false;v.purpleContam=0
+  v.overheating=false
+  invalid=true;sync();toast('已更换/修复仪器。')
+ }
+
+ function triggerFailure(idx,type,title,detail,extra={}){
+  const v=vessels[idx];if(!v)return
+  const now=performance.now()
+  if(failAnims.some(a=>a.idx===idx&&a.type===type&&now-a.t0<1300))return
+  const dur=type==='pop_stopper'?2100:type==='suckback'?2800:type==='dry_crack'?2400:type==='overflow'?2200:type==='h2_pop'?1900:type==='powder_clog'?2500:2200
+  failAnims.push({type,idx,targetIdx:extra.targetIdx,t0:now,dur,data:extra})
+  v.lastFail=title;v.lastFailType=type
+  if(type==='dry_crack'||type==='suckback'){
+   v.cracked=true;v.crackSeed=v.crackSeed||(Math.floor(Math.random()*900)+100)
+   v.burner=false
+   triggerShake(16)
+  }else if(type==='pop_stopper'){
+   v.stopper=null;v.glassTube=false;v.rubberTube=false;unhook(v)
+   v.cracked=extra.severe?true:v.cracked;v.crackSeed=v.crackSeed||(Math.floor(Math.random()*900)+100)
+   triggerShake(13)
+  }else if(type==='h2_pop'){
+   triggerShake(18)
+  }else if(type==='overflow'){
+   triggerShake(7)
+  }else if(type==='powder_clog'){
+   const dst=extra.targetIdx!==undefined?vessels[extra.targetIdx]:null
+   if(dst)dst.purpleContam=min(1,(dst.purpleContam||0)+0.65)
+   v.clogged=true
+   triggerShake(5)
+  }
+  const repairActions=(v.cracked||v.clogged)?[['修复仪器',()=>repairVessel(idx)]]:[]
+  if(type==='leak'&&v.funnel&&!isFunnelLiquidSealed(v)){
+   repairActions.push(['加水液封',()=>{v.volume=min(v.capacity||250,max(v.volume+25,Math.ceil((v.capacity||250)*0.36)));invalid=true;sync();showBanner('ok','✓','已完成液封','长颈漏斗下端已浸入液面以下，气体不会再从漏斗逸出。')}])
+  }
+  if(type==='suckback'){
+   repairActions.push(['记住规范',()=>showBanner('info','ℹ','正确撤除顺序','加热制气结束时，应先将导管移出水面，再熄灭酒精灯，防止冷水倒吸炸裂试管。')])
+  }
+  showBanner('fail','⚠',title,detail,repairActions)
+  invalid=true
+ }
+
+ function isFunnelLiquidSealed(b){
+  if(!b||!b.funnel)return true
+  const cap=b.capacity||140
+  return (b.volume/cap)>=0.20
+ }
+
+ function getGeneratorSealIssue(b){
+  if(!b)return ''
+  if(b.cracked)return '仪器已破裂漏气，无法继续收集'
+  if(!b.stopper)return '瓶口未塞橡皮塞，气体直接逸散'
+  if(b.stopper==='solidStopper')return '实心橡皮塞无通孔，内部压强过高'
+  if(b.funnel&&!isFunnelLiquidSealed(b))return '长颈漏斗下端未伸入液面以下，气体从漏斗口泄漏'
+  return ''
+ }
+
+ // 升级化学模型：支持高锰酸钾加热制氧、过氧化氢浓度调节、气密性/液封判定
+ const prevChemInfo=chemInfo
+ chemInfo=function(b){
+  if(!b)return {n:0,kind:'',gas:'',progress:0,gasVolume:0,extent:0,blueLeft:0}
+  if(b.kmno4>0){
+   const n=b.kmno4/316.06
+   const heated=!!b.burner&&!b.cracked
+   const activeSec=heated?max(0,day-(b.heatSince??b.since)):0
+   const p=heated?smooth(activeSec,0.2,3.2):0
+   const extent=heated?0.96:0
+   return {n,kind:'',gas:'O₂',progress:p,gasVolume:n*24000*extent*p,extent,blueLeft:0,needsHeat:true,heated}
+  }
+  if(b.peroxide>0){
+   const pct=b.h2o2Pct||h2o2Pct||3.0
+   const n=b.peroxide*(pct/100)/68.028
+   const hasCat=(b.mno2||0)>0
+   const catBoost=hasCat?min(1.0,0.68+b.mno2*0.18):0.008
+   const rateSec=hasCat?max(0.28,0.85-(pct-3)*0.05):3.0
+   const p=smooth(max(0,day-b.since),0,rateSec)
+   const heatBonus=b.burner?1.25:1.0
+   return {n,kind:'',gas:'O₂',progress:p,gasVolume:n*24000*catBoost*p*heatBonus,extent:catBoost,blueLeft:0,hasCat,pct}
+  }
+  return prevChemInfo(b)
+ }
+
+ // 升级 arrange：支持最多 10 件器材流畅排布
+ const prevArrange=arrange
+ arrange=function(){
+  if(vessels.length<=6){prevArrange();return}
+  const cols=min(5,Math.ceil(vessels.length/2))
+  const rows=Math.ceil(vessels.length/cols)
+  for(let i=0;i<vessels.length;i++){
+   const col=i%cols,row=Math.floor(i/cols)
+   vessels[i].x=(col-(cols-1)/2)*250
+   vessels[i].y=(row-(rows-1)/2)*285
+  }
+  scale=0.62
+  vessels.forEach(v=>{if(v.heldBy!==undefined&&vessels[v.heldBy]){v.x=vessels[v.heldBy].x;v.y=vessels[v.heldBy].y}})
+ }
+
+ // 检验气密性动画
+ function runSealCheck(idx){
+  const b=vessels[idx]
+  if(!b||b.type==='stand'||independentEquipment.has(b.type))return toast('请选择气体发生容器。')
+  if(b.target===undefined||!vessels[b.target])return toast('请先用导气管连接接收容器，再检查气密性。')
+  const dst=vessels[b.target]
+  const issue=getGeneratorSealIssue(b)
+  const submerged=(dst.bath&&dst.volume>0)||dst.volume>5
+  const ok=!issue&&submerged
+  const reason=issue||(!submerged?'导管末端未浸入水中，无法观察气泡':'装置气密性良好：手捂时导管口均匀冒出气泡，松手后形成稳定水柱')
+  sealCheckAnim={idx,targetIdx:b.target,t0:performance.now(),dur:3200,ok,reason}
+  if(ok)showBanner('ok','✓','气密性良好',reason)
+  else triggerFailure(idx,'leak','气密性异常',reason,{targetIdx:b.target})
+  invalid=true
+ }
+
+ // 带火星木条检验动画
+ function runSplintTest(idx){
+  const b=vessels[idx]
+  if(!b||b.type==='stand'||independentEquipment.has(b.type))return toast('请选择要检验气体的容器。')
+  const c=chemInfo(b)
+  const gas=b.received||c.gas
+  const vol=b.collected||c.gasVolume||0
+  let result='extinguish',reason='容器内无足够助燃气体，火星逐渐暗淡熄灭。'
+  if(gas==='H₂'&&vol>5){
+   result='h2_pop'
+   reason='氢气遇明火发生剧烈爆鸣（不纯时可能引起容器炸裂）！'
+   triggerFailure(idx,'h2_pop','氢气爆鸣闪爆',reason)
+  }else if(gas==='CO₂'&&vol>5){
+   result='co2'
+   reason='二氧化碳不支持燃烧，带火星的木条立即熄灭并冒出白烟。'
+   triggerFailure(idx,'splint_fail','木条熄灭（CO₂）',reason)
+  }else if(gas==='O₂'){
+   const genIdx=vessels.findIndex(v=>v.target===idx)
+   const gen=genIdx>=0?vessels[genIdx]:b
+   const sealErr=gen?getGeneratorSealIssue(gen):''
+   const method=b.collectMethod||(b.bath?'water':'upAir')
+   const fullEnough=vol>=max(35,(b.capacity||140)*0.30)
+   if(sealErr){
+    result='extinguish'
+    reason='制气端漏气（'+sealErr+'），集气瓶内氧气浓度过低，木条不能复燃。'
+    triggerFailure(idx,'splint_fail','验氧失败：装置漏气',reason)
+   }else if(!fullEnough){
+    result='extinguish'
+    reason='当前仅收集到 '+vol.toFixed(0)+' mL 氧气，含量不足，木条火星闪烁后熄灭。'
+    triggerFailure(idx,'splint_fail','验氧失败：氧气未满',reason)
+   }else if(method==='downAir'){
+    result='extinguish'
+    reason='氧气密度比空气大，向下排空气法无法收集到较纯氧气！应改用排水法或向上排空气法。'
+    triggerFailure(idx,'splint_fail','收集方法错误',reason)
+   }else{
+    result='reignite'
+    reason='带火星的木条剧烈复燃，发出明亮黄白火焰！证明收集到较纯的氧气（O₂ 具有助燃性）。'
+    showBanner('ok','🔥','木条复燃 · 氧气检验成功',reason)
+   }
+  }else{
+   triggerFailure(idx,'splint_fail','木条未复燃',reason)
+  }
+  splintAnim={idx,t0:performance.now(),dur:3100,result,reason}
+  invalid=true
+ }
+
+ // 释放限制，自由组合 + 触发真实失败动画
+ const prevUse=use
+ use=function(kind,index=selected){
+  const b=vessels[index]
+  if(kind==='splint'){
+   if(!b)return toast('请先选择一个需要检验气体的容器。')
+   runSplintTest(index);return
+  }
+  if(kind==='bath'){
+   if(!b||!['gasjar','cup','flask','tube'].includes(b.type||'cup'))return toast('请选择集气瓶或烧杯放置到排水水槽中。')
+   remember();b.bath=!b.bath
+   if(b.bath){
+    b.collectMethod='water'
+    if(b.volume<Math.floor((b.capacity||250)*0.85))b.volume=b.capacity||250
+    toast('已放入排水水槽并装满水，准备用排水法收集气体。')
+   }else toast('已移出排水水槽。')
+   invalid=true;sync();return
+  }
+  if(kind==='funnel'){
+   if(!b||!['flask','tube'].includes(b.type))return toast('长颈漏斗请安装在锥形瓶或试管上。')
+   remember();b.funnel=!b.funnel
+   if(b.funnel){
+    b.stopper=(b.glassTube||b.thermometer)?'stopper2':(b.stopper||'stopper')
+    if(!isFunnelLiquidSealed(b)){
+     triggerFailure(index,'leak','长颈漏斗未液封','漏斗下端高出液面，反应产生的气体会直接从漏斗口逸出！请继续加水或点击“加水液封”。')
+    }else toast('已安装长颈漏斗（已液封）。')
+   }
+   invalid=true;sync();pulse('funnel',b);return
+  }
+  if(kind==='cotton'){
+   if(!b||b.type!=='tube')return toast('管口棉花用于加热固体（如高锰酸钾）的试管口。')
+   remember();b.cotton=!b.cotton;invalid=true;sync();toast(b.cotton?'已在试管口放好一小团棉花。':'已取出管口棉花。');return
+  }
+  if(kind==='solidStopper'){
+   if(!b||!neck(b))return toast('请在试管、锥形瓶或集气瓶上安装橡皮塞。')
+   remember()
+   b.stopper='solidStopper';b.glassTube=false;b.rubberTube=false;unhook(b)
+   const c=chemInfo(b)
+   if(c.gas&&(c.gas!=='O₂'||b.mno2>0||b.kmno4>0&&b.burner)||b.burner){
+    triggerFailure(index,'pop_stopper','密闭容器压强骤增 · 橡皮塞弹出','产气或加热时用实心橡皮塞完全封闭容器极其危险！气体压强冲开瓶塞。',{severe:b.burner})
+   }else toast('已塞上实心橡皮塞（若开始产气或加热将触发崩塞动画）。')
+   invalid=true;sync();return
+  }
+  if(kind==='burner'){
+   if(!b||b.type==='stand'||independentEquipment.has(b.type))return toast('先选择一个容器。')
+   remember()
+   const turningOff=!!b.burner
+   if(turningOff){
+    const dst=(b.target!==undefined)?vessels[b.target]:null
+    const hot=(b.temperature||b.ambient||25)>=55
+    const submerged=dst&&(dst.bath||dst.volume>15)
+    b.burner=false
+    if(hot&&submerged&&!b.cracked){
+     triggerFailure(index,'suckback','冷水倒吸 · 仪器炸裂','熄灭酒精灯前未先将导管移出水面，热容器冷却气压骤降，冷水倒吸入高温容器导致炸裂！',{targetIdx:b.target})
+     invalid=true;sync();return
+    }
+    toast('已熄灭酒精灯。')
+   }else{
+    b.burner=true;b.heatSince=day;b.evapStart=b.volume;b.heatDrySec=0
+    if(b.stopper==='solidStopper'){
+     triggerFailure(index,'pop_stopper','密闭加热 · 橡皮塞弹出','密闭容器受热内部气压迅速升高，橡皮塞被猛烈顶飞！',{severe:true})
+    }else if(b.volume<=0&&!(b.kmno4>0||b.marble>0||b.zinc>0||b.cuo>0||b.fe2o3>0||b.sulfur>0||b.phosphorus>0)){
+     setTimeout(()=>{if(vessels[index]?.burner&&vessels[index].volume<=0)triggerFailure(index,'dry_crack','空容器干烧炸裂','空玻璃器皿直接用酒精灯加热，受热极度不均，底部迅速炸裂！')},1400)
+     toast('警告：正在干烧空容器！')
+    }else if(!b.type&&!b.mesh){
+     setTimeout(()=>{if(vessels[index]?.burner&&!vessels[index].mesh&&!vessels[index].type)triggerFailure(index,'dry_crack','未垫石棉网 · 烧杯炸裂','烧杯底面积较大，未垫石棉网直接加热容易受热不均炸裂！')},2600)
+     toast('提示：加热烧杯建议垫上石棉网。')
+    }else if(b.kmno4>0&&!b.cotton&&b.target!==undefined){
+     setTimeout(()=>{if(vessels[index]?.burner&&vessels[index].kmno4>0&&!vessels[index].cotton)triggerFailure(index,'powder_clog','高锰酸钾粉末冲入导管','试管口未放一小团棉花，加热时粉末随氧气吹入导管并染紫水槽！',{targetIdx:vessels[index].target})},1600)
+    }else if(b.kmno4>0&&b.type==='tube'&&(b.tilt||0)<-3){
+     setTimeout(()=>{if(vessels[index]?.burner&&(vessels[index].tilt||0)<-3)triggerFailure(index,'dry_crack','试管口朝上 · 冷凝水回流炸裂','加热固体时试管口略微向上倾斜，冷凝水倒流至灼热管底会导致试管炸裂！请将倾斜角调为向下（正值）。')},2100)
+    }
+   }
+   invalid=true;sync();return
+  }
+  if(kind==='kmno4'){
+   if(!b){prevUse('tube');index=selected}
+   const cur=vessels[index];if(!cur)return
+   remember()
+   cur.kmno4=(cur.kmno4||0)+ +$('#doseSalt').value
+   cur.since=day
+   running=false;invalid=true;sync();pulse('kmno4',cur)
+   toast('已加入高锰酸钾。安装棉花与导管并点燃酒精灯即可加热制氧。')
+   return
+  }
+  // 解锁过氧化氢/二氧化锰自由添加 & 溢液失败动画
+  if(kind==='peroxide'||kind==='mno2'||kind==='water'||kind==='acid'||kind==='base'||kind==='cuso4'||kind==='lime'||kind==='pigment'){
+   if(!b){prevUse('flask');index=selected}
+   const cur=vessels[index];if(!cur||cur.type==='stand'||independentEquipment.has(cur.type))return prevUse(kind,index)
+   const isLiq=['peroxide','water','acid','base','cuso4','lime','pigment'].includes(kind)
+   const vol=isLiq?+$('#dose').value:0
+   const g=+$('#doseSalt').value
+   const cap=cur.capacity||140
+   if(isLiq&&cur.volume+vol>cap){
+    remember()
+    cur.volume=cap
+    if(kind!=='water')cur[kind]=(cur[kind]||0)+vol
+    if(kind==='peroxide')cur.h2o2Pct=h2o2Pct
+    triggerFailure(index,'overflow','液体溢出台面','加入液体后超过容器最大容量（'+cap+' mL），液体从瓶口溅出！')
+    invalid=true;sync();return
+   }
+   if(kind==='peroxide'||kind==='mno2'){
+    remember()
+    if(kind==='peroxide'){cur.volume+=vol;cur.peroxide=(cur.peroxide||0)+vol;cur.h2o2Pct=h2o2Pct}
+    else{cur.mno2=(cur.mno2||0)+g}
+    cur.since=day
+    if(cur.type==='tube'&&cur.peroxide>=25&&(cur.mno2||0)>=0.8&&(cur.h2o2Pct||h2o2Pct)>=6){
+     triggerFailure(index,'overflow','反应过于剧烈 · 泡沫喷溢','过氧化氢浓度高且二氧化锰用量大，在小试管内产生大量泡沫喷涌而出！')
+    }else if(cur.stopper==='solidStopper'&&cur.peroxide>0&&(cur.mno2||0)>0){
+     triggerFailure(index,'pop_stopper','密闭产气 · 橡皮塞弹出','过氧化氢在二氧化锰催化下迅速分解产生大量氧气，密闭瓶塞被顶飞！')
+    }else if(cur.peroxide>0&&(cur.mno2||0)>0&&!cur.stopper&&!h2o2TipShown){
+     h2o2TipShown=true
+     showBanner('info','💡','已开始催化分解制氧','当前容器敞口未接导管。可点击下方“连导管”并添加“排水水槽”来收集氧气。')
+    }
+    running=true;invalid=true;sync();pulse(kind,cur);return
+   }
+   if((cur.peroxide||cur.base||cur.acid||cur.marble||cur.cuso4||cur.lime||cur.zinc)&&isLiq){
+    remember()
+    cur.volume=min(cap,cur.volume+vol)
+    if(kind!=='water')cur[kind]=(cur[kind]||0)+vol
+    invalid=true;sync();pulse(kind,cur);return
+   }
+  }
+  if(kind==='empty'&&b){
+   remember()
+   b.kmno4=0;b.clogged=false;b.purpleContam=0;b.cracked=false;b.received='';b.collected=0;b.h2o2Pct=h2o2Pct
+  }
+  return prevUse(kind,index)
+ }
+
+ // 标准制氧预设
+ btnO2.onclick=()=>{
+  remember();binding=pourBinding=null;failAnims.length=0;sealCheckAnim=null;splintAnim=null
+  vessels=[
+   make({type:'flask',capacity:250,volume:35,peroxide:35,h2o2Pct:3.0,mno2:0.5,stopper:'stopper2',funnel:true,glassTube:true,rubberTube:true,target:1,startGas:0}),
+   make({type:'gasjar',capacity:250,volume:250,bath:true,collectMethod:'water'})
+  ]
+  selected=0;scale=0.95;arrange();day=0;running=true;invalid=true;sync()
+  showBanner('info','🧪','已搭建：过氧化氢 + 二氧化锰制氧气（标准装置）','双孔橡皮塞 · 长颈漏斗已液封 · 排水法收集。点击“开始观察”或等待收满后点“木条检验”。')
+ }
+ btnKmn.onclick=()=>{
+  remember();binding=pourBinding=null;failAnims.length=0;sealCheckAnim=null;splintAnim=null
+  vessels=[
+   make({type:'tube',capacity:50,volume:0,kmno4:2.5,cotton:true,stand:true,tilt:12,burner:true,heatSince:0,stopper:'stopper',glassTube:true,rubberTube:true,target:1,startGas:0}),
+   make({type:'gasjar',capacity:250,volume:250,bath:true,collectMethod:'water'})
+  ]
+  selected=0;scale=0.95;arrange();day=0;running=true;invalid=true;sync()
+  showBanner('info','🔥','已搭建：加热高锰酸钾制氧气（标准装置）','试管口略向下倾斜（12°）· 管口已放棉花。熄灭酒精灯前记得先断开导管防止倒吸！')
+ }
+
+ // 升级状态文案 & 观察笔记
+ const prevState=state
+ state=function(b){
+  if(!b)return ''
+  if(b.cracked)return '仪器破裂 · 需修复'
+  if(b.kmno4>0&&b.burner)return 'O₂ '+chemInfo(b).gasVolume.toFixed(0)+' mL（加热分解）'
+  if(b.kmno4>0&&!b.burner)return '高锰酸钾 · 未加热'
+  if(b.peroxide>0&&b.mno2>0)return 'O₂ '+chemInfo(b).gasVolume.toFixed(0)+' mL（MnO₂催化）'
+  if(b.bath&&b.collected>0)return '排水集气 '+b.collected.toFixed(0)+' mL '+(b.received||'O₂')
+  if(b.bath)return '排水水槽 · 待收集'
+  return prevState(b)
+ }
+ const prevObserve=observe
+ observe=function(b){
+  if(!b)return prevObserve(b)
+  if(b.cracked)return '当前仪器已破裂（'+(b.lastFail||'受热不均/倒吸/爆鸣')+'）。点击右上角“修复仪器”可更换继续实验。'
+  if(b.kmno4>0)return b.burner?'2KMnO₄ → K₂MnO₄ + MnO₂ + O₂↑。加热高锰酸钾分解产生氧气；结束时应先撤导管再熄灭酒精灯。':'已加入紫黑色高锰酸钾固体。建议略向下倾斜试管、管口放棉花后点燃酒精灯加热。'
+  if(b.peroxide>0&&b.mno2>0){
+   const si=getGeneratorSealIssue(b)
+   return '2H₂O₂ → 2H₂O + O₂↑（MnO₂ 作催化剂，质量与化学性质不变）。'+(si?'⚠ 异常：'+si:'当前装置密封良好，导管口持续冒出氧气气泡。')
+  }
+  if(b.bath)return '集气瓶装满水倒置于水槽中（排水法）。收集到的气体会把瓶内水排出；瓶口连续冒出大气泡时表示已集满。'
+  return prevObserve(b)
+ }
+
+ // 绘制单件器皿增强层（排水水槽、长颈漏斗、棉花、高锰酸钾、裂纹、倾斜角）
+ const prevDrawVessel=drawFreeVessel
+ drawFreeVessel=function(v,b,d,animation){
+  const tiltRad=((v.tilt||0)*PI)/180
+  ctx.save()
+  if(tiltRad)ctx.rotate(tiltRad)
+
+  if(v.bath){
+   const fillFrac=clamp((v.collected||0)/max(1,v.capacity||250))
+   const purple=v.purpleContam||0
+   rect(-138,48,276,120,'#17303888',8,'#a3ced499',1.6)
+   const troughColor=purple>0.05?'rgba('+Math.round(mix(68,142,purple))+','+Math.round(mix(168,62,purple))+','+Math.round(mix(198,176,purple))+',0.46)':'#44a8c655'
+   rect(-134,88,268,76,troughColor,5)
+   ctx.save()
+   ctx.translate(0,-18)
+   path('M-64 110V-78Q-64 -102 -36 -108H36Q64 -102 64 -78V110Z','#9be0f012','#c9ecf5',1.8)
+   ctx.save();ctx.beginPath();ctx.roundRect(-60,-104,120,210,16);ctx.clip()
+   const waterTop=-96+fillFrac*198
+   if(waterTop<108)rect(-62,waterTop,124,112-waterTop,troughColor,0)
+   if(fillFrac>0.02)rect(-62,-104,124,max(0,waterTop+104),'#aef4ff18',0)
+   const src=vessels.find(x=>x.target===vessels.indexOf(v))
+   if(src&&chemInfo(src).gas&&chemInfo(src).gasVolume>0&&!getGeneratorSealIssue(src)&&fillFrac<0.999){
+    for(let j=0;j<8;j++){
+     const u=((performance.now()/780)+j*0.13)%1
+     const bx=sin(j*2.4+performance.now()/450)*18
+     const by=102-u*(102-waterTop)
+     if(by>waterTop-2)circle(bx,by,2.6+(j%3)*1.1,'#e8ffffb8','#9de8f5',0.8)
+    }
+   }
+   ctx.restore()
+   if(fillFrac>=0.98){
+    for(let j=0;j<5;j++){
+     const u=((performance.now()/620)+j*0.2)%1
+     const side=j%2===0?-1:1
+     circle(side*(68+u*16),104-u*22,4.5+u*2,'#efffffa8','#9be7f2',0.9)
+    }
+   }
+   label(fillFrac>=0.98?'已集满 O₂':'排水法 '+Math.round(fillFrac*100)+'%',0,-118,12,fillFrac>=0.98?'#6df7c4':'#cde7ef','center')
+   ctx.restore()
+   line(-134,88,134,88,'#c8f1fa99',2)
+  }else{
+   prevDrawVessel(v,b,d,animation)
+  }
+
+  if(v.kmno4>0){
+   const cnt=min(65,Math.ceil(v.kmno4*24))
+   const baseY=v.type==='tube'?140:150
+   const spread=v.type==='tube'?20:55
+   for(let j=0;j<cnt;j++){
+    const px=(rnd(j+17)-.5)*spread*2
+    const py=baseY-rnd(j+41)*18
+    circle(px,py,2.2+rnd(j)*1.8,j%3===0?'#4b1d70':'#280e3b','#7c38b066',0.6)
+   }
+  }
+  if(v.cotton&&v.type==='tube'){
+   ctx.save();ctx.translate(0,-150)
+   for(let j=0;j<7;j++)circle((rnd(j)-.5)*28,(rnd(j+9)-.5)*10,8+rnd(j)*4,'#f1f5f4e0','#c9d6d4',0.8)
+   ctx.restore()
+  }
+  if(v.funnel){
+   const fx=v.stopper==='stopper2'?13:0
+   const sealed=isFunnelLiquidSealed(v)
+   ctx.save();ctx.translate(fx,0)
+   line(0,-252,0,120,'#dff6ffaa',6)
+   line(0,-252,0,120,'#2b485299',2.4)
+   path('M-24 -282H24L7 -248H-7Z','#b4e8f53d','#d7f3fa',1.5)
+   oval(0,-282,24,5,'#d9f4fb2c','#e6fbff',1.3)
+   if(!sealed&&chemInfo(v).gas){
+    for(let j=0;j<4;j++){
+     const u=((performance.now()/700)+j*0.25)%1
+     ctx.save();ctx.globalAlpha=1-u
+     circle(sin(u*8+j)*9,-292-u*38,5+u*8,'#f8717188')
+     ctx.restore()
+    }
+    label('未液封漏气!',0,-312,11,'#fca5a5','center')
+   }
+   ctx.restore()
+  }
+  if(v.cracked){
+   const seed=v.crackSeed||101
+   ctx.save()
+   ctx.strokeStyle='#eaffffdc';ctx.lineWidth=1.7
+   const cx=0,cy=v.type==='tube'?95:110
+   for(let k=0;k<7;k++){
+    const ang=k*T/7+rnd(seed+k)*0.6
+    let x=cx,y=cy
+    ctx.beginPath();ctx.moveTo(x,y)
+    for(let s=1;s<=4;s++){
+     const r=s*(14+rnd(seed+k*11+s)*16)
+     x=cx+cos(ang+(rnd(seed+s*7+k)-.5)*0.45)*r
+     y=cy+sin(ang+(rnd(seed+s*7+k)-.5)*0.45)*r
+     ctx.lineTo(x,y)
+    }
+    ctx.stroke()
+   }
+   ctx.restore()
+  }
+  if(!v.stopper&&chemInfo(v).gas&&chemInfo(v).gasVolume>0&&!v.cracked){
+   for(let j=0;j<4;j++){
+    const u=((performance.now()/720)+j*0.25)%1
+    ctx.save();ctx.globalAlpha=(1-u)*0.65
+    circle(sin(u*7+j)*14,-196-u*42,6+u*10,'#d7f2f899')
+    ctx.restore()
+   }
+  }
+  ctx.restore()
+ }
+
+ // 全局动画层：震动、崩塞、炸裂、倒吸、溢液、粉尘、爆鸣、气密性检查、带火星木条
+ const prevArtwork=artwork
+ artwork=function(now,dt){
+  let sx=0,sy=0
+  if(shakeAmp>0.2){
+   const elapsed=(now-shakeT0)/1000
+   const decay=Math.exp(-elapsed*6.5)
+   if(decay<0.02)shakeAmp=0
+   else{sx=sin(now*0.09)*shakeAmp*decay;sy=cos(now*0.13)*shakeAmp*decay*0.75}
+  }
+  ctx.save();ctx.translate(sx,sy)
+  prevArtwork(now,dt)
+
+  for(let i=failAnims.length-1;i>=0;i--){
+   const a=failAnims[i],p=clamp((now-a.t0)/a.dur)
+   const v=vessels[a.idx]
+   if(!v||p>=1){failAnims.splice(i,1);continue}
+   invalid=true
+   if(a.type==='pop_stopper'){
+    const y=v.y-185-p*260+p*p*90,x=v.x+p*65,rot=p*7.5
+    ctx.save();ctx.translate(x,y);ctx.rotate(rot)
+    path('M-26 -18H26L20 14H-20Z','#454a48','#a8b3ad',1.4);ctx.restore()
+    ctx.save();ctx.globalAlpha=(1-p)*0.8
+    for(let j=0;j<10;j++){const ang=j*T/10;circle(v.x+cos(ang)*p*75,v.y-190+sin(ang)*p*45,7+p*14,'#e2f5f766')}
+    ctx.restore()
+   }else if(a.type==='dry_crack'){
+    ctx.save();ctx.globalAlpha=(1-p)*0.95
+    glow(v.x,v.y+115,95+p*40,'#ff6a2b',1-p)
+    circle(v.x,v.y+110,18+p*110,null,'#ffd8a8',3*(1-p))
+    ctx.restore()
+   }else if(a.type==='suckback'){
+    const dst=a.targetIdx!==undefined?vessels[a.targetIdx]:null
+    if(dst){
+     const bx=mix(dst.x,v.x,smooth(p,0,0.58))
+     const by=mix(dst.y+40,v.y-120,smooth(p,0,0.58))
+     glow(bx,by,26,'#38bdf8',0.85)
+     circle(bx,by,10,'#7dd3fc','#e0f2fe',1.2)
+    }
+    if(p>0.5){
+     const sp=(p-0.5)*2
+     ctx.save();ctx.globalAlpha=1-sp
+     glow(v.x,v.y+60,120*sp,'#e0f7ff',0.9)
+     for(let j=0;j<14;j++){const ang=j*T/14;circle(v.x+cos(ang)*sp*110,v.y+40+sin(ang)*sp*85,9+sp*18,'#ffffffaa')}
+     ctx.restore()
+    }
+   }else if(a.type==='overflow'){
+    ctx.save();ctx.globalAlpha=1-p*0.7
+    for(let j=0;j<16;j++){
+     const side=j%2===0?-1:1
+     const sp=(p*1.4+rnd(j)*0.3)%1
+     const ox=v.x+side*(18+sp*95+rnd(j+3)*20)
+     const oy=v.y-150+sp*sp*290-sin(sp*PI)*55
+     circle(ox,oy,4+rnd(j)*4,'#93e3f5cc')
+    }
+    oval(v.x,v.y+178,60+p*90,10+p*4,'#6ec7e244')
+    ctx.restore()
+   }else if(a.type==='powder_clog'){
+    const dst=a.targetIdx!==undefined?vessels[a.targetIdx]:null
+    for(let j=0;j<14;j++){
+     const u=(p*1.8+j*0.08)%1
+     const px=dst?mix(v.x,dst.x,u):v.x-40-u*80
+     const py=dst?mix(v.y-160,dst.y+40,u)-sin(u*PI)*80:v.y-160-u*40
+     circle(px,py,3.2,'#6b21a8cc')
+    }
+   }else if(a.type==='h2_pop'){
+    ctx.save();ctx.globalAlpha=1-p
+    glow(v.x,v.y-130,60+p*210,'#ff922b',1-p)
+    circle(v.x,v.y-130,24+p*175,null,'#fef08a',5*(1-p))
+    circle(v.x,v.y-130,12+p*125,null,'#38bdf8',3*(1-p))
+    ctx.restore()
+   }
+  }
+
+  if(sealCheckAnim){
+   const a=sealCheckAnim,p=(now-a.t0)/a.dur
+   const v=vessels[a.idx],dst=vessels[a.targetIdx]
+   if(p>=1||!v||!dst)sealCheckAnim=null
+   else{
+    invalid=true
+    ctx.save();ctx.globalAlpha=sin(clamp(p)*PI)*0.85
+    oval(v.x-78,v.y-20,26,56,'#f2c29b44','#f5d0b5',1.5)
+    oval(v.x+78,v.y-20,26,56,'#f2c29b44','#f5d0b5',1.5)
+    ctx.restore()
+    if(a.ok){
+     for(let j=0;j<6;j++){
+      const u=((now/420)+j*0.18)%1
+      circle(dst.x+sin(j+now/200)*10,dst.y+90-u*70,4,'#e8ffffcc')
+     }
+     label('导管口均匀冒气泡 ✓',dst.x,dst.y-145,12,'#6ef7be','center')
+    }else{
+     label('气密性泄漏 ⚠',v.x,v.y-250,12,'#fca5a5','center')
+    }
+   }
+  }
+
+  if(splintAnim){
+   const a=splintAnim,p=(now-a.t0)/a.dur
+   const v=vessels[a.idx]
+   if(p>=1||!v)splintAnim=null
+   else{
+    invalid=true
+    const enter=smooth(p,0,0.28),exit=smooth(p,0.82,1)
+    const tipX=v.x+8
+    const tipY=mix(v.y-260,v.y-(v.bath?70:95),enter-exit)
+    line(tipX+85,tipY-115,tipX,tipY,'#c8a06a',6)
+    line(tipX+85,tipY-115,tipX,tipY,'#7f5930',2)
+    if(a.result==='reignite'&&p>0.24&&p<0.86){
+     const flick=0.85+sin(now*0.04)*0.18
+     glow(tipX,tipY,54*flick,'#ff9f43',0.92)
+     path('M'+(tipX-12)+' '+tipY+'Q'+tipX+' '+(tipY-48*flick)+' '+(tipX+12)+' '+tipY+'Q'+tipX+' '+(tipY+8)+' '+(tipX-12)+' '+tipY,'#ffcf5c','#fff4cc',1)
+     for(let j=0;j<6;j++){
+      const u=((now/360)+j*0.17)%1
+      circle(tipX+sin(j*3+now/150)*22*u,tipY-18-u*52,2.2*(1-u),'#ffe8a3')
+     }
+    }else if(a.result==='extinguish'||a.result==='co2'){
+     const dim=1-smooth(p,0.3,0.65)
+     circle(tipX,tipY,4.2,'#ff6b2b'+Math.round(dim*255).toString(16).padStart(2,'0'))
+     for(let j=0;j<4;j++){
+      const u=((now/600)+j*0.25)%1
+      ctx.save();ctx.globalAlpha=(1-u)*0.55
+      circle(tipX+sin(u*6+j)*10,tipY-u*46,5+u*8,'#cbd5e188')
+      ctx.restore()
+     }
+    }
+   }
+  }
+
+  ctx.restore()
+ }
+
+ // 拖拽直接倒液（拖一个有液体的容器到另一个容器上松手）
+ const prevUpForPour=desk.onpointerup
+ desk.onpointerup=desk.onpointercancel=e=>{
+  const movedIdx=drag?selected:null
+  if(movedIdx!==null){
+   const item=vessels[movedIdx],[x,y]=point(e)
+   const receiver=vessels.map((v,i)=>({v,i,d:Math.hypot(v.x-x,v.y-y)})).filter(o=>o.i!==movedIdx&&o.v.type!=='stand'&&!independentEquipment.has(o.v.type)).sort((a,b)=>a.d-b.d)[0]
+   if(receiver&&receiver.d<92&&item?.volume>0&&!item.cracked&&!item.bath&&!receiver.v.stopper){
+    const amount=min(+$('#dose').value,item.volume)
+    if(receiver.v.volume+amount>(receiver.v.capacity||140)){
+     receiver.v.volume=receiver.v.capacity||140
+     triggerFailure(receiver.i,'overflow','倒液过满 · 液体溢出','倒入液体超过接收容器最大容量，液体溅出到实验台上。')
+    }else{
+     transferLiquid(movedIdx,receiver.i)
+    }
+   }
+  }
+  prevUpForPour(e)
+ }
+
+ // 更新快捷操作栏与 H2O2 浓度控件
+ function refreshQuickBar(){
+  const b=active()
+  const isFreeVessel=b&&b.type!=='stand'&&!independentEquipment.has(b.type)
+  pctRow.hidden=!(isFreeVessel&&(b.peroxide>0))
+  if(isFreeVessel&&b.peroxide>0){
+   const p=b.h2o2Pct||h2o2Pct
+   $('#o2Pct').value=p;$('#o2PctVal').textContent=p.toFixed(1)+'%'
+  }
+  if(!isFreeVessel){quickBar.hidden=true;return}
+  quickBar.hidden=false
+  const hasPipe=b.target!==undefined
+  const buttons=[
+   ['加热/熄灭',b.burner?'on':'',()=>use('burner')],
+   ['排水水槽',b.bath?'on':'',()=>use('bath')],
+   ['长颈漏斗',b.funnel?'on':'',()=>use('funnel')],
+   ['棉花',b.cotton?'on':'',()=>use('cotton')],
+   ['带火星木条','',()=>runSplintTest(selected)],
+   ['查气密性','',()=>runSealCheck(selected)],
+   [hasPipe?'断开导管':'连导管',hasPipe?'on':'',()=>use('lead')]
+  ]
+  quickBar.innerHTML=''
+  buttons.forEach(([txt,cls,fn])=>{
+   const bt=document.createElement('button');bt.textContent=txt;if(cls)bt.className=cls
+   bt.onclick=fn;quickBar.append(bt)
+  })
+  if(b.type==='tube'){
+   const sep=document.createElement('span');sep.className='qsep';quickBar.append(sep)
+   const wrap=document.createElement('label');wrap.className='qtilt'
+   const tval=b.tilt||0
+   wrap.innerHTML='倾角 <span>'+tval+'°</span><input type="range" min="-25" max="25" step="1" value="'+tval+'">'
+   wrap.querySelector('input').oninput=ev=>{
+    b.tilt=+ev.target.value;wrap.querySelector('span').textContent=b.tilt+'°';invalid=true
+   }
+   quickBar.append(wrap)
+  }
+  if(b.cracked||b.clogged){
+   const rep=document.createElement('button');rep.className='danger';rep.textContent='修复仪器'
+   rep.onclick=()=>repairVessel(selected);quickBar.append(rep)
+  }
+ }
+
+ const prevSyncFinal=sync
+ sync=function(){
+  prevSyncFinal()
+  refreshQuickBar()
+ }
+
+ // 右键/长按菜单补充新操作
+ const prevOpenMenu=openFreeMenu
+ openFreeMenu=function(e){
+  prevOpenMenu(e)
+  const items=$('#menuItems'),b=active()
+  if(!b||b.type==='stand'||independentEquipment.has(b.type))return
+  const extras=[
+   ['带火星木条检验',()=>runSplintTest(selected)],
+   ['检查气密性',()=>runSealCheck(selected)],
+   ['切换排水水槽',()=>use('bath')],
+   ['安装/拆下长颈漏斗',()=>use('funnel')]
+  ]
+  if(b.cracked||b.clogged)extras.push(['修复破裂仪器',()=>repairVessel(selected)])
+  extras.forEach(([label,fn])=>{
+   const bt=document.createElement('button');bt.setAttribute('role','menuitem');bt.textContent=label
+   bt.onclick=()=>{$('#longMenu').hidden=true;fn()};items.append(bt)
+  })
+ }
+})()
 sync()
 </script></body></html>
