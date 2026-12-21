@@ -4,8 +4,6 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Automation.Peers;
-using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -241,37 +239,32 @@ public static class TouchNumericDrag
 
     private static void InvokeButtonDirect(ButtonBase btn)
     {
-        try
+        if (btn is RadioButton rb)
         {
-            if (btn is RadioButton rb)
-            {
-                var peer = new RadioButtonAutomationPeer(rb);
-                if (peer.GetPattern(PatternInterface.SelectionItem) is ISelectionItemProvider sel)
-                {
-                    sel.Select();
-                    return;
-                }
-            }
-            if (btn is ToggleButton tb)
-            {
-                var peer = new ToggleButtonAutomationPeer(tb);
-                if (peer.GetPattern(PatternInterface.Toggle) is IToggleProvider tog)
-                {
-                    tog.Toggle();
-                    return;
-                }
-            }
-            if (btn is Button b)
-            {
-                var peer = new ButtonAutomationPeer(b);
-                if (peer.GetPattern(PatternInterface.Invoke) is IInvokeProvider inv)
-                {
-                    inv.Invoke();
-                    return;
-                }
-            }
+            if (rb.IsChecked != true)
+                rb.IsChecked = true;
+            RaiseClickAndCommand(rb);
+            return;
         }
-        catch { }
+
+        if (btn is ToggleButton tb)
+        {
+            if (tb.IsThreeState)
+            {
+                tb.IsChecked = tb.IsChecked switch
+                {
+                    true => null,
+                    null => false,
+                    false => true
+                };
+            }
+            else
+            {
+                tb.IsChecked = !(tb.IsChecked == true);
+            }
+            RaiseClickAndCommand(tb);
+            return;
+        }
 
         RaiseClickAndCommand(btn);
     }
